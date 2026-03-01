@@ -300,4 +300,39 @@ window.CampaignMaster = {
 
   /** Grid offset → merged config { tags, tagsWithSource, encounter } */
   getResolvedConfig(i, j) { return getResolvedConfig(i, j); },
+
+  // ── Party movement API ──────────────────────────────────────────────────
+
+  /**
+   * Returns the current remaining overland movement for the active party,
+   * or for a specific party by ID. Returns null if the party hasn't rested yet.
+   * @param {string} [partyId] - Party ID; defaults to the active party.
+   * @returns {number|null}
+   */
+  getMovementRemaining(partyId) {
+    const id = partyId ?? getActivePartyId();
+    if (!id) return null;
+    // Return from in-memory cache if populated (authoritative during session)
+    if (_partyMovementCache.has(id)) return _partyMovementCache.get(id);
+    return getParties()[id]?.movementRemaining ?? null;
+  },
+
+  /**
+   * Sets the remaining overland movement for the active party (or a specific
+   * party by ID) and updates both the in-memory cache and persistent storage.
+   * Pass null to clear the value (marks party as "not yet rested").
+   * @param {number|null} value
+   * @param {string} [partyId] - Party ID; defaults to the active party.
+   */
+  async setMovementRemaining(value, partyId) {
+    const id = partyId ?? getActivePartyId();
+    if (!id) return;
+    const allParties = foundry.utils.deepClone(getParties());
+    if (!allParties[id]) return;
+    allParties[id].movementRemaining = value ?? null;
+    // Update in-memory cache immediately so the next move uses the new value
+    if (value == null) _partyMovementCache.delete(id);
+    else               _partyMovementCache.set(id, value);
+    await saveParties(allParties);
+  },
 };
