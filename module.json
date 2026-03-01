@@ -1,7 +1,7 @@
 {
   "id": "campaign-master",
   "title": "Campaign Master",
-  "description": "Hex grid utilities for FoundryVTT — hex hover highlighting, token movement tracking, and more.",
+  "description": "A Campaign Management Suit focusing on easing Hex crawl/Sandbox styled OSR play.",
   "version": "0.1.0",
   "compatibility": {
     "minimum": "13",
@@ -20,6 +20,6 @@
   ],
   "languages": [],
   "url": "",
-  "manifest": "",
-  "download": ""
+  "manifest": "https://github.com/bmgraves/campaign-master/latest/download/module.json",
+  "download": "https://github.com/bmgraves/campaign-master/latest/download/module.zip"
 }
