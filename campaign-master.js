@@ -3,9 +3,10 @@
    FoundryVTT V13 — Entry point
    ============================================================ */
 
-import { startHighlighter, stopHighlighter }             from "./tools/hex-highlighter.js";
+import { startHexPreview, stopHexPreview }               from "./tools/hex-preview.js";
 import { startTracker, stopTracker }                     from "./tools/token-tracker.js";
 import { toggleMapManagerUI, refreshPanelLists }         from "./tools/map-manager-ui.js";
+import { togglePartyManagerUI }                          from "./tools/party-manager-ui.js";
 import { startEncounterWatcher }                          from "./tools/encounter-manager.js";
 import {
   MODULE_ID,
@@ -22,7 +23,7 @@ import {
 // ── Settings ──────────────────────────────────────────────────────────────────
 
 Hooks.once("init", () => {
-  game.settings.register(MODULE_ID, "highlighterActive", {
+  game.settings.register(MODULE_ID, "hexPreviewActive", {
     scope: "client", config: false, type: Boolean, default: false,
   });
   game.settings.register(MODULE_ID, "trackerActive", {
@@ -33,6 +34,15 @@ Hooks.once("init", () => {
   });
   game.settings.register(MODULE_ID, "regionVisible", {
     scope: "client", config: false, type: Boolean, default: true,
+  });
+  game.settings.register(MODULE_ID, "parties", {
+    scope: "world", config: false, type: Object, default: {},
+  });
+  game.settings.register(MODULE_ID, "activePartyId", {
+    scope: "world", config: false, type: String, default: "",
+  });
+  game.settings.register(MODULE_ID, "partyConfig", {
+    scope: "world", config: false, type: Object, default: {},
   });
 });
 
@@ -45,19 +55,22 @@ Hooks.on("getSceneControlButtons", (controls) => {
     icon:        "fa-solid fa-hexagon",
     order:       99,
     visible:     true,
-    activeTool:  "hex-highlight",
+    activeTool:  "map-manager",
     tools: {
-      "hex-highlight": {
-        name:    "hex-highlight",
-        title:   "Hex Highlighter",
-        icon:    "fa-solid fa-highlighter",
+      "hex-preview": {
+        name:    "hex-preview",
+        title:   "Hex Preview",
+        icon:    "fa-solid fa-magnifying-glass",
         order:   1,
         toggle:  true,
-        active:  game.settings.get(MODULE_ID, "highlighterActive"),
+        active:  game.settings.get(MODULE_ID, "hexPreviewActive"),
         visible: true,
         onChange: (event, active) => {
-          game.settings.set(MODULE_ID, "highlighterActive", active);
-          if (active) startHighlighter(); else stopHighlighter();
+          // Guard: only act when the state actually changes, preventing Foundry
+          // from auto-starting the preview when the control group tab is opened.
+          if (!!active === game.settings.get(MODULE_ID, "hexPreviewActive")) return;
+          game.settings.set(MODULE_ID, "hexPreviewActive", active);
+          if (active) startHexPreview(); else stopHexPreview();
         },
       },
       "token-tracker": {
@@ -82,6 +95,15 @@ Hooks.on("getSceneControlButtons", (controls) => {
         visible: game.user.isGM,
         onChange: () => toggleMapManagerUI(),
       },
+      "party-manager": {
+        name:    "party-manager",
+        title:   "Party Manager",
+        icon:    "fa-solid fa-users",
+        order:   4,
+        button:  true,
+        visible: game.user.isGM,
+        onChange: () => togglePartyManagerUI(),
+      },
     },
   };
 });
@@ -90,7 +112,7 @@ Hooks.on("getSceneControlButtons", (controls) => {
 
 Hooks.once("ready", () => {
   console.log("Campaign Master | Ready.");
-  if (game.settings.get(MODULE_ID, "highlighterActive")) startHighlighter();
+  if (game.settings.get(MODULE_ID, "hexPreviewActive")) startHexPreview();
   if (game.settings.get(MODULE_ID, "trackerActive"))     startTracker({ getTerrainAtPoint, getRegionAtPoint, getResolvedConfig });
   startEncounterWatcher({ getResolvedConfig, getMapConfig });
 });

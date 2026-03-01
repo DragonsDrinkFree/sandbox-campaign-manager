@@ -1,0 +1,79 @@
+/* ============================================================
+   Campaign Master — Party Manager (data layer)
+   Parties are world-scoped settings so they persist across
+   all scenes and survive scene switches.
+
+   Party shape:
+   {
+     id:           string,
+     name:         string,
+     timestamp:    number | null,   // saved world-time (seconds)
+     members:      string[],        // actor IDs
+     partyTokenId: string | null,   // single actor ID
+   }
+   ============================================================ */
+
+import { MODULE_ID } from "./map-manager.js";
+
+// ── Settings getters ──────────────────────────────────────────────────────────
+
+export function getParties()       { return game.settings.get(MODULE_ID, "parties")      ?? {}; }
+export function getActivePartyId() { return game.settings.get(MODULE_ID, "activePartyId") ?? ""; }
+export function getPartyConfig()   { return game.settings.get(MODULE_ID, "partyConfig")   ?? {}; }
+
+export function getActiveParty() {
+  const id = getActivePartyId();
+  return id ? (getParties()[id] ?? null) : null;
+}
+
+// ── Settings setters ──────────────────────────────────────────────────────────
+
+export async function saveParties(parties)   { return game.settings.set(MODULE_ID, "parties",      parties); }
+export async function saveActivePartyId(id)  { return game.settings.set(MODULE_ID, "activePartyId", id ?? ""); }
+export async function savePartyConfig(cfg)   { return game.settings.set(MODULE_ID, "partyConfig",   cfg); }
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+
+export function newPartyId() { return foundry.utils.randomID(8); }
+
+/** Deep property read from an Actor document using a dot-path. */
+export function getActorStat(actor, path) {
+  if (!actor || !path?.trim()) return null;
+  const val = foundry.utils.getProperty(actor, path);
+  return val ?? null;
+}
+
+/**
+ * Formats world-time seconds into a human-readable string.
+ * Uses a standard 24-hour day (86 400 s). Display only — no calendar
+ * system assumed, so it's always useful for relative comparison.
+ */
+export function formatWorldTime(secs) {
+  if (secs == null || !Number.isFinite(Number(secs))) return "—";
+  const s   = Math.floor(Math.abs(Number(secs)));
+  const min = Math.floor(s / 60) % 60;
+  const hr  = Math.floor(s / 3600) % 24;
+  const day = Math.floor(s / 86400) + 1;
+  return `Day ${day},  ${String(hr).padStart(2, "0")}:${String(min).padStart(2, "0")}`;
+}
+
+/**
+ * Returns a human-readable delta between a party's saved timestamp and the
+ * current world time. e.g. "6 Days, 2 Hrs Ahead of World" / "In Sync with World"
+ */
+export function formatTimeDelta(partyTs, worldTs) {
+  if (partyTs == null) return null;
+  const delta = partyTs - worldTs;
+  if (Math.abs(delta) < 2) return "In Sync with World";
+  const abs  = Math.abs(delta);
+  const days = Math.floor(abs / 86400);
+  const hrs  = Math.floor((abs % 86400) / 3600);
+  const mins = Math.floor((abs % 3600) / 60);
+  const parts = [];
+  if (days > 0) parts.push(`${days} Day${days !== 1 ? "s" : ""}`);
+  if (hrs  > 0) parts.push(`${hrs} Hr${hrs  !== 1 ? "s" : ""}`);
+  if (days === 0 && hrs === 0 && mins > 0) parts.push(`${mins} Min`);
+  if (parts.length === 0) parts.push("< 1 Min");
+  const dir = delta > 0 ? "Ahead of" : "Behind";
+  return `${parts.join(", ")} ${dir} World`;
+}
