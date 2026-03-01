@@ -1422,6 +1422,7 @@
   cursor: pointer;
   user-select: none;
 }
+.cm-cfg-rest-macro-row { margin-top: 4px; }
 .cm-cfg-label-color-row input[type="color"] {
   width: 26px;
   height: 20px;

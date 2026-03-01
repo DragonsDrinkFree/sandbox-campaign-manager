@@ -497,23 +497,34 @@ async function _rest() {
   const party = getActiveParty();
   if (!party) return;
 
-  // Compute the daily movement budget from the active movement type's derived field
-  const cfg          = getPartyConfig();
-  const movementType = (getMapConfig() ?? {}).movementType ?? "untracked";
-  let budget = null;
-  if (movementType !== "untracked") {
-    const fields = _mergeDefaultDerived(cfg.derivedFields ?? []);
-    const field  = fields.find(f => f.id === movementType && f.path?.trim());
-    if (field) budget = _computeDerived(field, party);
+  const cfg = getPartyConfig();
+
+  // Run the configured rest macro, if any
+  if (cfg.restMacro?.trim()) {
+    const macro = game.macros.getName(cfg.restMacro.trim()) ?? game.macros.get(cfg.restMacro.trim());
+    if (macro) await macro.execute();
+    else ui.notifications.warn(`Campaign Master | Rest macro "${cfg.restMacro}" not found.`);
   }
 
-  const parties = foundry.utils.deepClone(getParties());
-  if (!parties[party.id]) return;
-  parties[party.id].movementRemaining = budget;
-  await saveParties(parties);
-  Hooks.call("cm:partyRest", party.id);
-  _renderToken();
-  ui.notifications.info(`Campaign Master | ${party.name} rested — movement refreshed${budget != null ? ` to ${budget}` : ""}.`);
+  // Restore movement unless the option is disabled
+  if (cfg.restRestoresMovement !== false) {
+    const movementType = (getMapConfig() ?? {}).movementType ?? "untracked";
+    let budget = null;
+    if (movementType !== "untracked") {
+      const fields = _mergeDefaultDerived(cfg.derivedFields ?? []);
+      const field  = fields.find(f => f.id === movementType && f.path?.trim());
+      if (field) budget = _computeDerived(field, party);
+    }
+    const parties = foundry.utils.deepClone(getParties());
+    if (!parties[party.id]) return;
+    parties[party.id].movementRemaining = budget;
+    await saveParties(parties);
+    Hooks.call("cm:partyRest", party.id);
+    _renderToken();
+    ui.notifications.info(`Campaign Master | ${party.name} rested — movement refreshed${budget != null ? ` to ${budget}` : ""}.`);
+  } else {
+    ui.notifications.info(`Campaign Master | ${party.name} rested.`);
+  }
 }
 
 // ── Members ───────────────────────────────────────────────────────────────────
@@ -729,6 +740,66 @@ function _openAttributeInspector(targetInput) {
   }, 80);
 }
 
+// ── Macro picker ──────────────────────────────────────────────────────────────
+
+function _openMacroPicker(targetInput) {
+  const macros = Array.from(game.macros).sort((a, b) => a.name.localeCompare(b.name));
+  if (!macros.length) {
+    ui.notifications.warn("No macros found in this world.");
+    return;
+  }
+
+  const rowsHtml = macros.map(m =>
+    `<div class="cm-attr-row" data-name="${m.name.replace(/"/g, "&quot;")}">
+      <span class="cm-attr-path">${m.name}</span>
+      <span class="cm-attr-val" style="color:#666">${m.type ?? "script"}</span>
+      <button class="cm-attr-use" type="button" title="Use this macro"><i class="fa-solid fa-plus"></i></button>
+    </div>`
+  ).join("");
+
+  const content = `<div class="cm-attr-inspector">
+    <div class="cm-attr-search-row">
+      <i class="fa-solid fa-magnifying-glass"></i>
+      <input id="cm-macro-search" type="text" placeholder="Filter macros…" />
+    </div>
+    <div id="cm-macro-list" class="cm-attr-list">${rowsHtml}</div>
+  </div>`;
+
+  const picker = new Dialog({
+    title: "Pick a Macro",
+    content,
+    buttons: { close: { label: "Close" } },
+    default: "close",
+  }, { classes: ["cm-config-dialog-app"], width: 380, height: 360, resizable: true });
+
+  picker.render(true);
+
+  setTimeout(() => {
+    const root = picker.element?.[0];
+    if (!root) return;
+
+    const searchInput = root.querySelector("#cm-macro-search");
+    const list        = root.querySelector("#cm-macro-list");
+
+    searchInput?.addEventListener("input", () => {
+      const q = searchInput.value.toLowerCase();
+      list.querySelectorAll(".cm-attr-row").forEach(row => {
+        row.style.display = row.dataset.name.toLowerCase().includes(q) ? "" : "none";
+      });
+    });
+    searchInput?.focus();
+
+    list?.addEventListener("click", (e) => {
+      const btn = e.target.closest(".cm-attr-use");
+      if (!btn) return;
+      const name = btn.closest(".cm-attr-row")?.dataset.name;
+      if (!name) return;
+      targetInput.value = name;
+      picker.close();
+    });
+  }, 80);
+}
+
 // ── Config dialog ─────────────────────────────────────────────────────────────
 
 function _openConfigDialog() {
@@ -740,7 +811,29 @@ function _openConfigDialog() {
     `<div class="cm-pm-empty" id="cm-cfg-tracked-empty">No fields — click + to add one.</div>`;
   const derivedHtml = derived.map(f => _derivedFieldRowHtml(f, RESERVED_DERIVED_IDS.has(f.id))).join("");
 
+  const restRestoresMovement = cfg.restRestoresMovement !== false;  // default true
+
   const content = `<div class="cm-cfg-dialog">
+    <div class="cm-cfg-section">
+      <div class="cm-cfg-section-hdr">
+        <span>Party Rest</span>
+        <span class="cm-cfg-hint">Actions triggered by the Rest button</span>
+      </div>
+      <label class="cm-cfg-label-color-row">
+        <input type="checkbox" id="cm-cfg-rest-movement" ${restRestoresMovement ? "checked" : ""} />
+        <span>Restore movement on Rest</span>
+      </label>
+      <div class="cm-cfg-rest-macro-row">
+        <div class="cm-cfg-path-row">
+          <input type="text" id="cm-cfg-rest-macro" class="cm-cfg-path"
+                 value="${(cfg.restMacro || "").replace(/"/g, "&quot;")}"
+                 placeholder="Macro name or ID (optional)" />
+          <button id="cm-cfg-rest-macro-pick" class="cm-cfg-path-inspect" type="button" title="Pick a macro">
+            <i class="fa-solid fa-scroll"></i>
+          </button>
+        </div>
+      </div>
+    </div>
     <div class="cm-cfg-section">
       <div class="cm-cfg-section-hdr">
         <span>Tracked Fields</span>
@@ -794,8 +887,10 @@ function _openConfigDialog() {
               path:       row.querySelector(".cm-cfg-path").value.trim(),
             });
           });
-          const labelColor = root.querySelector("#cm-cfg-label-color")?.value ?? "#555555";
-          await savePartyConfig({ trackedFields: newTracked, derivedFields: newDerived, labelColor });
+          const labelColor           = root.querySelector("#cm-cfg-label-color")?.value ?? "#555555";
+          const restMacro            = root.querySelector("#cm-cfg-rest-macro")?.value.trim() ?? "";
+          const restRestoresMovement = root.querySelector("#cm-cfg-rest-movement")?.checked ?? true;
+          await savePartyConfig({ trackedFields: newTracked, derivedFields: newDerived, labelColor, restMacro, restRestoresMovement });
           _renderMembers();
           _renderToken();
         },
@@ -836,10 +931,16 @@ function _openConfigDialog() {
     // Bind all existing tracked rows
     root.querySelectorAll(".cm-cfg-field-row").forEach(row => _bindTrackedRowEvents(row));
 
+    // Macro picker button
+    root.querySelector("#cm-cfg-rest-macro-pick")?.addEventListener("click", (e) => {
+      e.preventDefault();
+      _openMacroPicker(root.querySelector("#cm-cfg-rest-macro"));
+    });
+
     // Inspect buttons — open attribute browser for the sibling path input
     root.addEventListener("click", (e) => {
       const btn = e.target.closest(".cm-cfg-path-inspect");
-      if (!btn) return;
+      if (!btn || btn.id === "cm-cfg-rest-macro-pick") return;
       e.preventDefault();
       const inp = btn.closest(".cm-cfg-path-row")?.querySelector("input");
       if (inp) _openAttributeInspector(inp);
