@@ -56,8 +56,15 @@ Hooks.on("getSceneControlButtons", (controls) => {
     icon:        "fa-solid fa-hexagon",
     order:       99,
     visible:     true,
-    activeTool:  "map-manager",
+    activeTool:  "select",
     tools: {
+      "select": {
+        name:    "select",
+        title:   "Select",
+        icon:    "fa-solid fa-arrow-pointer",
+        order:   0,
+        visible: true,
+      },
       "hex-preview": {
         name:    "hex-preview",
         title:   "Hex Preview",

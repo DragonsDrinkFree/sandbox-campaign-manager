@@ -258,9 +258,9 @@ function _renderToken() {
         if (f.id === movementType && party?.movementRemaining != null) {
           valStr = `${party.movementRemaining} / ${f.computed}`;
         }
-        return `<div class="cm-pm-derived-row">
+        return `<div class="cm-pm-derived-row" style="color:${f.color || "#8899bb"}">
           <span class="cm-pm-derived-lbl">${f.label}</span>
-          <span class="cm-pm-derived-val" style="color:${f.color || "#8899bb"}">${valStr}</span>
+          <span class="cm-pm-derived-val">${valStr}</span>
           <span class="cm-pm-derived-deriv">${f.derivation}</span>
         </div>`;
       }).join("")}

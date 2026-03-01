@@ -510,7 +510,7 @@
 
 .cm-pm-section-label {
   font-size: 10px;
-  color: #555;
+  color: #888;
   text-transform: uppercase;
   letter-spacing: 0.07em;
   margin-bottom: 6px;
@@ -871,7 +871,7 @@
 
 .cm-pm-derived-lbl {
   font-size: 10px;
-  color: #555;
+  color: inherit;
   flex-shrink: 0;
   min-width: 100px;
 }
