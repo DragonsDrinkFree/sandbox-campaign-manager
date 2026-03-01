@@ -14,14 +14,16 @@ import {
   saveParties, saveActivePartyId, savePartyConfig,
   newPartyId, getActorStat, formatTimeDelta,
 } from "./party-manager.js";
+import { MODULE_ID, getMapConfig } from "./map-manager.js";
 
 // ── Module state ──────────────────────────────────────────────────────────────
 
 const PM = {
-  panelEl:      null,
-  visible:      false,
-  _timeHookId:  null,
-  _actorHookId: null,
+  panelEl:        null,
+  visible:        false,
+  _timeHookId:    null,
+  _actorHookId:   null,
+  _settingHookId: null,
 };
 
 // ── Derived field constants ────────────────────────────────────────────────────
@@ -48,6 +50,11 @@ function _showPanel() {
   _render();
   // Keep live time display + sync dot updated
   PM._timeHookId  = Hooks.on("updateWorldTime", () => _refreshTimeSection());
+  // Re-render token zone when movement tracking changes
+  PM._settingHookId = Hooks.on("updateSetting", (setting) => {
+    if (!PM.visible) return;
+    if (setting.key?.includes("parties")) _renderToken();
+  });
   // Re-render member rows when any tracked actor updates (HP changes, etc.)
   PM._actorHookId = Hooks.on("updateActor", (actor) => {
     if (!PM.visible) return;
@@ -69,6 +76,10 @@ function _hidePanel() {
   if (PM._actorHookId !== null) {
     Hooks.off("updateActor", PM._actorHookId);
     PM._actorHookId = null;
+  }
+  if (PM._settingHookId !== null) {
+    Hooks.off("updateSetting", PM._settingHookId);
+    PM._settingHookId = null;
   }
 }
 
@@ -130,6 +141,11 @@ function _ensurePanel() {
         </div>
         <div id="cm-pm-token-zone" class="cm-pm-drop-zone cm-pm-single-zone">
           <div class="cm-pm-empty">No party token — drag an actor here.</div>
+        </div>
+        <div class="cm-pm-time-row" style="margin-top:4px;">
+          <button id="cm-pm-rest-btn" class="cm-pm-btn-sm" title="Rest party — resets movement to full budget">
+            <i class="fa-solid fa-campground" style="margin-right:4px;"></i>Rest
+          </button>
         </div>
       </div>
 
@@ -234,13 +250,20 @@ function _renderToken() {
   let html = party?.partyTokenId ? _memberRowHtml(party.partyTokenId, { trackedFields: [] }, "token") : "";
 
   if (derived.length) {
+    const movementType = (getMapConfig() ?? {}).movementType ?? "untracked";
     html += `<div class="cm-pm-derived-section">
       <div class="cm-pm-derived-hdr">Derived Party Resources</div>
-      ${derived.map(f => `<div class="cm-pm-derived-row">
-        <span class="cm-pm-derived-lbl">${f.label}</span>
-        <span class="cm-pm-derived-val" style="color:${f.color || "#8899bb"}">${f.computed}</span>
-        <span class="cm-pm-derived-deriv">${f.derivation}</span>
-      </div>`).join("")}
+      ${derived.map(f => {
+        let valStr = String(f.computed);
+        if (f.id === movementType && party?.movementRemaining != null) {
+          valStr = `${party.movementRemaining} / ${f.computed}`;
+        }
+        return `<div class="cm-pm-derived-row">
+          <span class="cm-pm-derived-lbl">${f.label}</span>
+          <span class="cm-pm-derived-val" style="color:${f.color || "#8899bb"}">${valStr}</span>
+          <span class="cm-pm-derived-deriv">${f.derivation}</span>
+        </div>`;
+      }).join("")}
     </div>`;
   }
 
@@ -323,6 +346,7 @@ function _bindEvents(el) {
 
   el.querySelector("#cm-pm-time-save").addEventListener("click",  () => _saveTime());
   el.querySelector("#cm-pm-time-load").addEventListener("click",  () => _loadTime());
+  el.querySelector("#cm-pm-rest-btn")?.addEventListener("click",  () => _rest());
 
   // Delegated remove buttons
   el.addEventListener("click", async (e) => {
@@ -467,6 +491,29 @@ async function _loadTime() {
       _refreshTimeSection();
     },
   });
+}
+
+async function _rest() {
+  const party = getActiveParty();
+  if (!party) return;
+
+  // Compute the daily movement budget from the active movement type's derived field
+  const cfg          = getPartyConfig();
+  const movementType = (getMapConfig() ?? {}).movementType ?? "untracked";
+  let budget = null;
+  if (movementType !== "untracked") {
+    const fields = _mergeDefaultDerived(cfg.derivedFields ?? []);
+    const field  = fields.find(f => f.id === movementType && f.path?.trim());
+    if (field) budget = _computeDerived(field, party);
+  }
+
+  const parties = foundry.utils.deepClone(getParties());
+  if (!parties[party.id]) return;
+  parties[party.id].movementRemaining = budget;
+  await saveParties(parties);
+  Hooks.call("cm:partyRest", party.id);
+  _renderToken();
+  ui.notifications.info(`Campaign Master | ${party.name} rested — movement refreshed${budget != null ? ` to ${budget}` : ""}.`);
 }
 
 // ── Members ───────────────────────────────────────────────────────────────────

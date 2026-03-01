@@ -4,7 +4,20 @@
 
 const CM_TT = { tracker: null };
 
-export function startTracker({ getTerrainAtPoint, getRegionAtPoint, getResolvedConfig }) {
+function _hexesBetween(x0, y0, x1, y1) {
+  const dx = x1 - x0, dy = y1 - y0;
+  const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) / (canvas.grid.size * 0.4)));
+  const seen = new Set(), result = [];
+  for (let s = 0; s <= steps; s++) {
+    const t = s / steps;
+    const off = canvas.grid.getOffset({ x: x0 + dx * t, y: y0 + dy * t });
+    const key = `${off.i},${off.j}`;
+    if (!seen.has(key)) { seen.add(key); result.push(off); }
+  }
+  return result;
+}
+
+export function startTracker({ getTerrainAtPoint, getRegionAtPoint, getResolvedConfig, getMapConfig, getMovementRemaining }) {
   if (CM_TT.tracker) return;
   const pending = {};
 
@@ -58,6 +71,27 @@ export function startTracker({ getTerrainAtPoint, getRegionAtPoint, getResolvedC
       encLine = `<div><span style="color:#777;">Enc Table:</span> <b>${docName}</b>${details ? ` <span style="color:#777;font-size:11px;">(${details})</span>` : ""} <span style="color:#555;font-size:11px;">via ${enc.inheritedFrom}</span></div>`;
     }
 
+    // Movement cost for this path
+    let movementLine = "";
+    const mapCfg = getMapConfig?.() ?? {};
+    if ((mapCfg.movementType ?? "untracked") !== "untracked" && data.actorId) {
+      let totalCost = 0;
+      for (const seg of segments) {
+        const hexes = _hexesBetween(seg.from.x, seg.from.y, seg.to.x, seg.to.y).slice(1);
+        for (const { i, j } of hexes) {
+          const c       = canvas.grid.getCenterPoint({ i, j });
+          const terrain = getTerrainAtPoint(c.x, c.y);
+          const cost    = terrain ? Number(terrain.data?.movementCost ?? 1) : 1;
+          if (cost > 0) totalCost += cost;
+        }
+      }
+      if (totalCost > 0) {
+        const remaining = getMovementRemaining?.() ?? null;
+        const remStr    = remaining != null ? ` (${remaining} remaining)` : "";
+        movementLine = `<div><span style="color:#777;">Movement:</span> <b>${totalCost}${remStr}</b></div>`;
+      }
+    }
+
     ChatMessage.create({
       content: `<div style="border:1px solid #4a7c4e;border-radius:6px;padding:8px 12px;
                   background:#f4f9f4;font-family:sans-serif;font-size:13px;line-height:1.9;">
@@ -67,6 +101,7 @@ export function startTracker({ getTerrainAtPoint, getRegionAtPoint, getResolvedC
         <div style="border-top:1px solid #ddd;margin-top:4px;padding-top:4px;">
           <span style="color:#777;">Total:</span> <b>${totalSpaces} space${totalSpaces!==1?"s":""}</b>
         </div>
+        ${movementLine}
       </div>`,
       speaker: { alias: "Campaign Master" },
       whisper: [game.user.id]
@@ -81,7 +116,7 @@ export function startTracker({ getTerrainAtPoint, getRegionAtPoint, getResolvedC
   const hookPre = Hooks.on("preUpdateToken", (tokenDoc, changes) => {
     if (changes.x === undefined && changes.y === undefined) return;
     const id = tokenDoc.id;
-    if (!pending[id]) pending[id] = { name: tokenDoc.name, segments: [], flushTimer: null };
+    if (!pending[id]) pending[id] = { name: tokenDoc.name, actorId: tokenDoc.actor?.id, segments: [], flushTimer: null };
     pending[id]._segmentStart = _tokenCenter(tokenDoc, tokenDoc.x, tokenDoc.y);
   });
 
