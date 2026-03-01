@@ -6,6 +6,7 @@
 import { startHexPreview, stopHexPreview }               from "./tools/hex-preview.js";
 import { startTracker, stopTracker }                     from "./tools/token-tracker.js";
 import { toggleMapManagerUI, refreshPanelLists }         from "./tools/map-manager-ui.js";
+import { togglePartyManagerUI }                          from "./tools/party-manager-ui.js";
 import { startEncounterWatcher }                          from "./tools/encounter-manager.js";
 import {
   MODULE_ID,
@@ -33,6 +34,15 @@ Hooks.once("init", () => {
   });
   game.settings.register(MODULE_ID, "regionVisible", {
     scope: "client", config: false, type: Boolean, default: true,
+  });
+  game.settings.register(MODULE_ID, "parties", {
+    scope: "world", config: false, type: Object, default: {},
+  });
+  game.settings.register(MODULE_ID, "activePartyId", {
+    scope: "world", config: false, type: String, default: "",
+  });
+  game.settings.register(MODULE_ID, "partyConfig", {
+    scope: "world", config: false, type: Object, default: {},
   });
 });
 
@@ -84,6 +94,15 @@ Hooks.on("getSceneControlButtons", (controls) => {
         button:  true,
         visible: game.user.isGM,
         onChange: () => toggleMapManagerUI(),
+      },
+      "party-manager": {
+        name:    "party-manager",
+        title:   "Party Manager",
+        icon:    "fa-solid fa-users",
+        order:   4,
+        button:  true,
+        visible: game.user.isGM,
+        onChange: () => togglePartyManagerUI(),
       },
     },
   };
