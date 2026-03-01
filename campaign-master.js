@@ -7,6 +7,7 @@ import { startHexPreview, stopHexPreview }               from "./tools/hex-previ
 import { startTracker, stopTracker }                     from "./tools/token-tracker.js";
 import { toggleMapManagerUI, refreshPanelLists }         from "./tools/map-manager-ui.js";
 import { togglePartyManagerUI }                          from "./tools/party-manager-ui.js";
+import { getActiveParty, getParties, saveParties } from "./tools/party-manager.js";
 import { startEncounterWatcher }                          from "./tools/encounter-manager.js";
 import {
   MODULE_ID,
@@ -83,7 +84,7 @@ Hooks.on("getSceneControlButtons", (controls) => {
         visible: true,
         onChange: (event, active) => {
           game.settings.set(MODULE_ID, "trackerActive", active);
-          if (active) startTracker({ getTerrainAtPoint, getRegionAtPoint, getResolvedConfig }); else stopTracker();
+          if (active) startTracker({ getTerrainAtPoint, getRegionAtPoint, getResolvedConfig, getMapConfig, getMovementRemaining: () => { const p = getActiveParty(); if (!p) return null; return _partyMovementCache.has(p.id) ? _partyMovementCache.get(p.id) : (getParties()[p.id]?.movementRemaining ?? null); }}); else stopTracker();
         },
       },
       "map-manager": {
@@ -113,7 +114,7 @@ Hooks.on("getSceneControlButtons", (controls) => {
 Hooks.once("ready", () => {
   console.log("Campaign Master | Ready.");
   if (game.settings.get(MODULE_ID, "hexPreviewActive")) startHexPreview();
-  if (game.settings.get(MODULE_ID, "trackerActive"))     startTracker({ getTerrainAtPoint, getRegionAtPoint, getResolvedConfig });
+  if (game.settings.get(MODULE_ID, "trackerActive"))     startTracker({ getTerrainAtPoint, getRegionAtPoint, getResolvedConfig, getMapConfig, getMovementRemaining: () => { const p = getActiveParty(); if (!p) return null; return _partyMovementCache.has(p.id) ? _partyMovementCache.get(p.id) : (getParties()[p.id]?.movementRemaining ?? null); }});
   startEncounterWatcher({ getResolvedConfig, getMapConfig });
 });
 
@@ -142,6 +143,119 @@ Hooks.on("updateScene", (scene, changes) => {
   renderTerrainOverlay();
   renderRegionOverlay();
   refreshPanelLists();
+});
+
+// ── Movement cache ────────────────────────────────────────────────────────────
+// Keyed by partyId. Authoritative for the session; party.movementRemaining is
+// the persistent store (in the "parties" world setting). Cleared on cm:partyRest.
+
+const _partyMovementCache = new Map();
+
+Hooks.on("cm:partyRest", (partyId) => {
+  _partyMovementCache.delete(partyId);
+});
+
+
+// Sample pixel positions along the move line and convert to unique grid offsets.
+// Fine enough sampling (every 40% of a cell) ensures no hex is skipped.
+function _getHexesBetween(x0, y0, x1, y1) {
+  const dx = x1 - x0, dy = y1 - y0;
+  const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) / (canvas.grid.size * 0.4)));
+  const seen = new Set(), result = [];
+  for (let s = 0; s <= steps; s++) {
+    const t = s / steps;
+    const offset = canvas.grid.getOffset({ x: x0 + dx * t, y: y0 + dy * t });
+    const key = `${offset.i},${offset.j}`;
+    if (!seen.has(key)) { seen.add(key); result.push(offset); }
+  }
+  return result;
+}
+
+// Store token centers just before each move so we can compute the full path.
+const _tokenPreMoveCenter = new Map();
+
+Hooks.on("preUpdateToken", (tokenDoc, changes) => {
+  if (changes.x === undefined && changes.y === undefined) return;
+  const gs = canvas.grid.size;
+  _tokenPreMoveCenter.set(tokenDoc.id, {
+    x: tokenDoc.x + tokenDoc.width  * gs / 2,
+    y: tokenDoc.y + tokenDoc.height * gs / 2,
+  });
+});
+
+Hooks.on("updateToken", async (tokenDoc, changes) => {
+  if (!game.user.isGM) return;
+  if (changes.x === undefined && changes.y === undefined) return;
+
+  const mapCfg       = getMapConfig() ?? {};
+  const movementType = mapCfg.movementType ?? "untracked";
+  if (movementType !== "overland") return;   // exploration handled separately
+
+  const actor = tokenDoc.actor;
+  if (!actor) return;
+
+  // Only track party members and the party token
+  const party = getActiveParty();
+  if (!party) return;
+  if (!party.members?.includes(actor.id) && party.partyTokenId !== actor.id) return;
+
+  const gs    = canvas.grid.size;
+  // Use changes.x/y for the new position — tokenDoc.x/y still holds the old value at hook time
+  const newCX = (changes.x ?? tokenDoc.x) + tokenDoc.width  * gs / 2;
+  const newCY = (changes.y ?? tokenDoc.y) + tokenDoc.height * gs / 2;
+  const old   = _tokenPreMoveCenter.get(tokenDoc.id) ?? { x: newCX, y: newCY };
+  _tokenPreMoveCenter.delete(tokenDoc.id);
+
+  // All hexes along the path; skip index 0 (starting hex — not entered, already there)
+  const path          = _getHexesBetween(old.x, old.y, newCX, newCY);
+  const enteredHexes  = path.slice(1);
+  if (!enteredHexes.length) return;
+
+  // Sum movement costs for each entered hex.
+  // Unpainted hexes cost 1 (base); terrain types can override that cost.
+  let totalCost = 0;
+  const terrainCounts = {};
+  for (const { i, j } of enteredHexes) {
+    const center  = canvas.grid.getCenterPoint({ i, j });
+    const terrain = getTerrainAtPoint(center.x, center.y);
+    const cost    = terrain ? Number(terrain.data?.movementCost ?? 1) : 1;
+    if (cost <= 0) continue;
+    totalCost += cost;
+    if (terrain) {
+      if (!terrainCounts[terrain.name]) terrainCounts[terrain.name] = { cost, count: 0 };
+      terrainCounts[terrain.name].count++;
+    }
+  }
+  if (totalCost <= 0) return;
+
+  // Init cache from party's stored remaining — bail if not yet set (Rest initialises it)
+  if (!_partyMovementCache.has(party.id)) {
+    const stored = getParties()[party.id]?.movementRemaining;
+    if (stored == null) return;
+    _partyMovementCache.set(party.id, stored);
+  }
+  const remaining = Math.max(0, _partyMovementCache.get(party.id) - totalCost);
+  _partyMovementCache.set(party.id, remaining);
+
+  // Persist to party data (fire-and-forget; cache is authoritative)
+  const allParties = foundry.utils.deepClone(getParties());
+  if (allParties[party.id]) {
+    allParties[party.id].movementRemaining = remaining;
+    saveParties(allParties);
+  }
+
+  // Whisper breakdown to GM
+  const breakdown = Object.entries(terrainCounts)
+    .map(([name, { cost, count }]) => `${name} ×${count} (${cost * count})`)
+    .join(", ");
+  const content = `<b>${actor.name}</b> — movement used: <b>${totalCost}</b>`
+    + (breakdown ? `<br><span style="font-size:11px;color:#aaa">${breakdown}</span>` : "")
+    + `<br>Party Remaining: <b>${remaining}</b>`;
+  ChatMessage.create({
+    content,
+    whisper: ChatMessage.getWhisperRecipients("GM"),
+    speaker: { alias: "Campaign Master" },
+  });
 });
 
 // ── Public API ────────────────────────────────────────────────────────────────

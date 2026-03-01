@@ -1401,6 +1401,16 @@
 }
 .cm-attr-use:hover { background: #1a3a1a; border-color: #4a7c4e; color: #6dbf72; }
 
+/* ── Movement note ── */
+.cm-movement-note {
+  font-size: 11px;
+  color: #6699aa;
+  font-style: italic;
+  margin: 0 0 4px;
+  padding: 0;
+  min-height: 14px;
+}
+
 /* ── Label colour picker row ── */
 .cm-cfg-label-color-row {
   display: flex;

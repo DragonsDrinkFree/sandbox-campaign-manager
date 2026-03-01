@@ -574,11 +574,37 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
       <button id="dlg-tag-add" type="button">+</button>
     </div>`;
 
-  const hoursPerDayRow = isMapLevel ? `
+  const MOVE_NOTES = {
+    untracked:   "",
+    overland:    "Resets daily. Tracks token movement against Party Overland Movement speed.",
+    exploration: "Tracks to maximum then resets. Represents one full exploration turn of movement.",
+  };
+
+  const basicSettingsSection = isMapLevel ? `
+    <div class="cm-config-section-title">Basic Settings</div>
     <div class="cm-config-row"><label>Hours per Day</label>
       <input id="dlg-hours-per-day" type="number" min="1" max="48" step="1"
-        value="${data.hoursPerDay ?? 24}">
-    </div>` : "";
+        value="${data.hoursPerDay ?? 24}" style="width:44px">
+    </div>
+    <div class="cm-config-row"><label>Movement Type</label>
+      <select id="dlg-movement-type">
+        <option value="untracked"   ${(data.movementType ?? "untracked") === "untracked"   ? "selected" : ""}>Untracked</option>
+        <option value="overland"    ${data.movementType === "overland"    ? "selected" : ""}>Overland</option>
+        <option value="exploration" ${data.movementType === "exploration" ? "selected" : ""}>Exploration</option>
+      </select>
+    </div>
+    <p id="dlg-movement-note" class="cm-movement-note">${MOVE_NOTES[data.movementType ?? "untracked"]}</p>
+  ` : "";
+
+  const isTerrainLevel = currentLabel === "Terrain";
+  const movementCostSection = isTerrainLevel ? `
+    <div class="cm-config-section-title">Movement</div>
+    <div class="cm-config-row"><label>Movement Cost</label>
+      <input id="dlg-movement-cost" type="number" min="0" step="0.5"
+        value="${data.movementCost ?? 1}" style="width:44px"
+        title="Movement units consumed when a token enters this terrain">
+    </div>
+  ` : "";
 
   const chainDisplay = !isMapLevel ? `
     <div id="dlg-chain-display" class="cm-chain-display"></div>
@@ -597,10 +623,11 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
   const content = `<div class="cm-config-dialog">
     ${nameRow}
     ${hexNameRow}
+    ${basicSettingsSection}
+    ${movementCostSection}
     ${tagsSection}
     <div class="cm-config-section-title">Encounter Tables</div>
     <div class="cm-encounter-section">
-      ${hoursPerDayRow}
       ${chainDisplay}
       ${inheritedPrimaryHtml}
       ${overrideRow}
@@ -640,7 +667,11 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
               });
             const result = { data: { tags: tList, encounters } };
             if (isMapLevel) {
-              result.data.hoursPerDay = parseInt(el.querySelector("#dlg-hours-per-day")?.value) || 24;
+              result.data.hoursPerDay  = parseInt(el.querySelector("#dlg-hours-per-day")?.value)  || 24;
+              result.data.movementType = el.querySelector("#dlg-movement-type")?.value ?? "untracked";
+            }
+            if (isTerrainLevel) {
+              result.data.movementCost = parseFloat(el.querySelector("#dlg-movement-cost")?.value) || 1;
             }
             if (hasName) {
               result.name  = el.querySelector("#dlg-cfg-name")?.value.trim() || name;
@@ -669,6 +700,15 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
         const listEl     = el.querySelector("#dlg-enc-list");
         const addBtn     = el.querySelector("#dlg-enc-add");
         const ipEl       = el.querySelector("#dlg-inherited-primary");
+
+        // ── Movement type note ───────────────────────────────────────────────
+        const movTypeSel = el.querySelector("#dlg-movement-type");
+        const movNoteEl  = el.querySelector("#dlg-movement-note");
+        if (movTypeSel && movNoteEl) {
+          movTypeSel.addEventListener("change", () => {
+            movNoteEl.textContent = MOVE_NOTES[movTypeSel.value] ?? "";
+          });
+        }
 
         // ── Chain display ────────────────────────────────────────────────────
         function buildChainNodes(isOverrideChecked) {
