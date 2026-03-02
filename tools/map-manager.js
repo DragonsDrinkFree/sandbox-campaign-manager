@@ -150,10 +150,13 @@ export function initMapGfx() {
 }
 
 export function destroyMapGfx() {
-  if (MM.terrainGfx)   { MM.terrainGfx.destroy();   MM.terrainGfx   = null; }
-  if (MM.regionGfx)    { MM.regionGfx.destroy();    MM.regionGfx    = null; }
-  if (MM.hexConfigGfx) { MM.hexConfigGfx.destroy(); MM.hexConfigGfx = null; }
-  if (MM.cursorGfx)    { MM.cursorGfx.destroy();    MM.cursorGfx    = null; }
+  // Foundry's canvas teardown may already have destroyed these as children of
+  // canvas.interface. Wrap each call so the null-assignment always runs even
+  // if destroy() throws on a zombie object.
+  if (MM.terrainGfx)   { try { MM.terrainGfx.destroy();   } catch(e) {} MM.terrainGfx   = null; }
+  if (MM.regionGfx)    { try { MM.regionGfx.destroy();    } catch(e) {} MM.regionGfx    = null; }
+  if (MM.hexConfigGfx) { try { MM.hexConfigGfx.destroy(); } catch(e) {} MM.hexConfigGfx = null; }
+  if (MM.cursorGfx)    { try { MM.cursorGfx.destroy();    } catch(e) {} MM.cursorGfx    = null; }
 }
 
 // ── Terrain overlay ───────────────────────────────────────────────────────────

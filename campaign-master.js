@@ -141,6 +141,7 @@ Hooks.on("canvasReady", async () => {
   renderTerrainOverlay();
   renderRegionOverlay();
   renderHexConfigOverlay();
+  refreshPanelLists();
 });
 
 Hooks.on("updateScene", (scene, changes) => {
