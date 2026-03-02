@@ -96,11 +96,12 @@ Hooks.on("getSceneControlButtons", (controls) => {
       },
       "map-manager": {
         name:    "map-manager",
-        title:   "Map Manager",
+        title:   "Overland Map Manager",
         icon:    "fa-solid fa-map",
         order:   3,
         button:  true,
-        visible: game.user.isGM,
+        visible: game.user.isGM && (canvas.scene?.getFlag(MODULE_ID, "sceneSettings")?.enabled === true
+                   && canvas.scene?.getFlag(MODULE_ID, "sceneSettings")?.sceneType === "overland"),
         onChange: () => toggleMapManagerUI(),
       },
       "party-manager": {
@@ -143,6 +144,7 @@ Hooks.on("canvasReady", async () => {
   renderRegionOverlay();
   renderHexConfigOverlay();
   refreshPanelLists();
+  ui.controls.render({ reset: true }); // rebuild controls so map-manager visibility reflects this scene
 });
 
 Hooks.on("updateScene", (scene, changes) => {
@@ -152,6 +154,94 @@ Hooks.on("updateScene", (scene, changes) => {
   renderTerrainOverlay();
   renderRegionOverlay();
   refreshPanelLists();
+  if (changes.flags[MODULE_ID].sceneSettings !== undefined) {
+    ui.controls.render({ reset: true }); // sceneSettings changed — rebuild button visibility
+  }
+});
+
+// ── Scene Configuration UI ────────────────────────────────────────────────────
+
+Hooks.on("renderSceneConfig", (app, html) => {
+  if (!game.user.isGM) return;
+  const root  = html instanceof HTMLElement ? html : (html[0] ?? html);
+  const scene = app.document ?? app.object;
+  if (!root || !scene) return;
+
+  const ss       = scene.getFlag(MODULE_ID, "sceneSettings") ?? {};
+  const enabled  = !!ss.enabled;
+  const sType    = ss.sceneType      ?? "overland";
+  const movLims  = ss.movementLimits ?? "untracked";
+
+  const fieldset = document.createElement("fieldset");
+  fieldset.className = "cm-scene-fieldset";
+  fieldset.innerHTML = `
+    <legend>Campaign Master Scene Settings</legend>
+    <div class="form-group">
+      <label>Enable Map Manager</label>
+      <div class="form-fields">
+        <label class="checkbox">
+          <input type="checkbox" id="cm-ss-enabled" ${enabled ? "checked" : ""}>
+        </label>
+      </div>
+    </div>
+    <div id="cm-ss-body" ${enabled ? "" : 'style="display:none"'}>
+      <div class="form-group">
+        <label>Scene Type</label>
+        <div class="form-fields">
+          <select id="cm-ss-type">
+            <option value="overland"   ${sType === "overland"   ? "selected" : ""}>Overland</option>
+            <option value="exploration" ${sType === "exploration" ? "selected" : ""}>Exploration</option>
+          </select>
+        </div>
+      </div>
+      <div id="cm-ss-overland" ${sType !== "overland"   ? 'style="display:none"' : ""}>
+        <div class="form-group">
+          <label>Movement Limits</label>
+          <div class="form-fields">
+            <select id="cm-ss-movement">
+              <option value="untracked" ${movLims === "untracked" ? "selected" : ""}>Untracked</option>
+              <option value="tracked"   ${movLims === "tracked"   ? "selected" : ""}>Tracked</option>
+            </select>
+          </div>
+        </div>
+      </div>
+      <div id="cm-ss-exploration" ${sType !== "exploration" ? 'style="display:none"' : ""}>
+        <p class="cm-dev-warning">THIS FEATURE IS IN DEVELOPMENT AND CURRENTLY DOES NOTHING.</p>
+      </div>
+    </div>`;
+
+  // Show/hide wiring
+  const enabledCb = fieldset.querySelector("#cm-ss-enabled");
+  const body      = fieldset.querySelector("#cm-ss-body");
+  const typeEl    = fieldset.querySelector("#cm-ss-type");
+  const ovEl      = fieldset.querySelector("#cm-ss-overland");
+  const exEl      = fieldset.querySelector("#cm-ss-exploration");
+  enabledCb.addEventListener("change", () => {
+    body.style.display = enabledCb.checked ? "" : "none";
+  });
+  typeEl.addEventListener("change", () => {
+    ovEl.style.display = typeEl.value === "overland"   ? "" : "none";
+    exEl.style.display = typeEl.value === "exploration" ? "" : "none";
+  });
+
+  // Inject before footer
+  const footer = root.querySelector("footer")
+    ?? root.querySelector(".form-footer")
+    ?? root.querySelector(".sheet-footer");
+  if (footer) footer.before(fieldset);
+  else (root.querySelector("form") ?? root).appendChild(fieldset);
+
+  // Save when the config form submits
+  const form = root.querySelector("form") ?? root.closest("form");
+  if (form) {
+    form.addEventListener("submit", () => {
+      scene.setFlag(MODULE_ID, "sceneSettings", {
+        enabled:        enabledCb.checked,
+        sceneType:      typeEl.value,
+        movementLimits: fieldset.querySelector("#cm-ss-movement")?.value ?? "untracked",
+      });
+    });
+  }
 });
 
 // ── Movement cache ────────────────────────────────────────────────────────────

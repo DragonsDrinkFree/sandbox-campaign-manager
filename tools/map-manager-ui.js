@@ -58,7 +58,7 @@ function buildMapManagerUI() {
 function _panelHTML() {
   return `
   <div class="cm-panel-header">
-    <span><i class="fa-solid fa-map"></i> Map Manager</span>
+    <span><i class="fa-solid fa-map"></i> Overland Map Manager</span>
     <div class="cm-header-actions">
       <button id="cm-toggle-terrain-vis" title="Toggle terrain fills"
         class="${MM.terrainVisible ? "active" : ""}">
@@ -582,26 +582,12 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
       <button id="dlg-tag-add" type="button">+</button>
     </div>`;
 
-  const MOVE_NOTES = {
-    untracked:   "",
-    overland:    "Resets daily. Tracks token movement against Party Overland Movement speed.",
-    exploration: "Tracks to maximum then resets. Represents one full exploration turn of movement.",
-  };
-
   const basicSettingsSection = isMapLevel ? `
     <div class="cm-config-section-title">Basic Settings</div>
     <div class="cm-config-row"><label>Hours per Day</label>
       <input id="dlg-hours-per-day" type="number" min="1" max="48" step="1"
         value="${data.hoursPerDay ?? 24}" style="width:44px">
     </div>
-    <div class="cm-config-row"><label>Movement Type</label>
-      <select id="dlg-movement-type">
-        <option value="untracked"   ${(data.movementType ?? "untracked") === "untracked"   ? "selected" : ""}>Untracked</option>
-        <option value="overland"    ${data.movementType === "overland"    ? "selected" : ""}>Overland</option>
-        <option value="exploration" ${data.movementType === "exploration" ? "selected" : ""}>Exploration</option>
-      </select>
-    </div>
-    <p id="dlg-movement-note" class="cm-movement-note">${MOVE_NOTES[data.movementType ?? "untracked"]}</p>
   ` : "";
 
   const isTerrainLevel = currentLabel === "Terrain";
@@ -675,8 +661,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
               });
             const result = { data: { tags: tList, encounters } };
             if (isMapLevel) {
-              result.data.hoursPerDay  = parseInt(el.querySelector("#dlg-hours-per-day")?.value)  || 24;
-              result.data.movementType = el.querySelector("#dlg-movement-type")?.value ?? "untracked";
+              result.data.hoursPerDay = parseInt(el.querySelector("#dlg-hours-per-day")?.value) || 24;
             }
             if (isTerrainLevel) {
               result.data.movementCost = parseFloat(el.querySelector("#dlg-movement-cost")?.value) || 1;
@@ -708,15 +693,6 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
         const listEl     = el.querySelector("#dlg-enc-list");
         const addBtn     = el.querySelector("#dlg-enc-add");
         const ipEl       = el.querySelector("#dlg-inherited-primary");
-
-        // ── Movement type note ───────────────────────────────────────────────
-        const movTypeSel = el.querySelector("#dlg-movement-type");
-        const movNoteEl  = el.querySelector("#dlg-movement-note");
-        if (movTypeSel && movNoteEl) {
-          movTypeSel.addEventListener("change", () => {
-            movNoteEl.textContent = MOVE_NOTES[movTypeSel.value] ?? "";
-          });
-        }
 
         // ── Chain display ────────────────────────────────────────────────────
         function buildChainNodes(isOverrideChecked) {

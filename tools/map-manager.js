@@ -82,8 +82,18 @@ export function getRegions()       { return getSceneFlag("regions",        {}); 
 export function getTerrainCells()  { return getSceneFlag("terrainCells",   {}); }
 export function getRegionCells()   { return getSceneFlag("regionCells",    {}); }
 export function getHexConfigs()    { return getSceneFlag("hexConfigs",     {}); }
-export function getMapConfig()     { return getSceneFlag("mapConfig",      {}); }
+export function getSceneSettings() { return getSceneFlag("sceneSettings",  {}); }
 export function cellKey(i, j)      { return `${i},${j}`; }
+
+// movementType is derived from sceneSettings rather than stored in mapConfig,
+// so all existing callers of getMapConfig().movementType continue to work.
+export function getMapConfig() {
+  const cfg = getSceneFlag("mapConfig", {}) ?? {};
+  const ss  = getSceneSettings();
+  const movementType = (ss.enabled && ss.sceneType === "overland" && ss.movementLimits === "tracked")
+    ? "overland" : "untracked";
+  return { ...cfg, movementType };
+}
 
 // ── Migration: paintedCells → terrainCells ───────────────────────────────────
 
