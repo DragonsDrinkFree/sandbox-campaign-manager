@@ -7,7 +7,7 @@ import { startHexPreview, stopHexPreview }               from "./tools/hex-previ
 import { startTracker, stopTracker }                     from "./tools/token-tracker.js";
 import { toggleMapManagerUI, refreshPanelLists }         from "./tools/map-manager-ui.js";
 import { togglePartyManagerUI }                          from "./tools/party-manager-ui.js";
-import { getActiveParty, getParties, saveParties } from "./tools/party-manager.js";
+import { getActiveParty, getActivePartyId, getParties, saveParties, getPartyConfig } from "./tools/party-manager.js";
 import { startEncounterWatcher }                          from "./tools/encounter-manager.js";
 import {
   MODULE_ID,
@@ -162,6 +162,17 @@ Hooks.on("cm:partyRest", (partyId) => {
   _partyMovementCache.delete(partyId);
 });
 
+// Pending exceed-limit prompts: key -> { tokenId, changes, totalCost, partyId }
+const _pendingMoves = new Map();
+// Undo data for the most recent move per token: key -> { tokenId, oldX, oldY, cost, remainingBefore, partyId }
+const _undoData     = new Map();
+// Most recent undo key per token (so a new move invalidates the old undo button)
+const _tokenUndoKey = new Map();
+// Token IDs whose next preUpdateToken limit-check should be skipped (Allow button)
+const _moveAllowed  = new Set();
+// Token IDs whose next updateToken deduction should be skipped entirely (undo return trip)
+const _moveBypass   = new Set();
+
 
 // Sample pixel positions along the move line and convert to unique grid offsets.
 // Fine enough sampling (every 40% of a cell) ensures no hex is skipped.
@@ -183,14 +194,81 @@ const _tokenPreMoveCenter = new Map();
 
 Hooks.on("preUpdateToken", (tokenDoc, changes) => {
   if (changes.x === undefined && changes.y === undefined) return;
+
+  // Undo return trips bypass everything — skip center storage and limit check
+  if (_moveBypass.has(tokenDoc.id)) return;
+
   const gs = canvas.grid.size;
   _tokenPreMoveCenter.set(tokenDoc.id, {
     x: tokenDoc.x + tokenDoc.width  * gs / 2,
     y: tokenDoc.y + tokenDoc.height * gs / 2,
   });
+
+  // ── Overland movement limit check (GM only) ───────────────────────────────
+  if (!game.user.isGM) return;
+  if ((getMapConfig()?.movementType ?? "untracked") !== "overland") return;
+
+  const actor = tokenDoc.actor;
+  if (!actor) return;
+  const party = getActiveParty();
+  if (!party) return;
+  if (!party.members?.includes(actor.id) && party.partyTokenId !== actor.id) return;
+
+  // "Allow" button was clicked for this token — let the move through this once
+  if (_moveAllowed.has(tokenDoc.id)) { _moveAllowed.delete(tokenDoc.id); return; }
+
+  // Get current remaining (null = party hasn't rested, don't gate)
+  const storedRemaining = _partyMovementCache.has(party.id)
+    ? _partyMovementCache.get(party.id)
+    : (getParties()[party.id]?.movementRemaining ?? null);
+  if (storedRemaining == null) return;
+
+  // Compute cost using the same hex-sampling logic as updateToken (all sync)
+  const oldCX = tokenDoc.x + tokenDoc.width  * gs / 2;
+  const oldCY = tokenDoc.y + tokenDoc.height * gs / 2;
+  const newCX = (changes.x ?? tokenDoc.x) + tokenDoc.width  * gs / 2;
+  const newCY = (changes.y ?? tokenDoc.y) + tokenDoc.height * gs / 2;
+  const enteredHexes = _getHexesBetween(oldCX, oldCY, newCX, newCY).slice(1);
+  if (!enteredHexes.length) return;
+
+  let totalCost = 0;
+  for (const { i, j } of enteredHexes) {
+    const center  = canvas.grid.getCenterPoint({ i, j });
+    const terrain = getTerrainAtPoint(center.x, center.y);
+    const cost    = terrain ? Number(terrain.data?.movementCost ?? 1) : 1;
+    if (cost > 0) totalCost += cost;
+  }
+  if (totalCost <= 0 || totalCost <= storedRemaining) return;
+
+  // ── Exceeds limit: cancel move and send GM prompt ─────────────────────────
+  const cfg   = getPartyConfig();
+  const label = cfg.derivedFields?.find(f => f.id === "overland")?.label ?? "Overland Movement";
+  const key   = foundry.utils.randomID(8);
+  _pendingMoves.set(key, { tokenId: tokenDoc.id, changes: { x: changes.x, y: changes.y }, totalCost, partyId: party.id });
+
+  ChatMessage.create({
+    content: `<div style="border:1px solid #a06020;border-radius:6px;padding:6px 10px;background:#1a1000;font-size:12px;line-height:1.8;color:#aaa;">
+      <b style="color:#e8a040;">⚠️ Movement Exceeds Daily ${label}</b>
+      <div><span style="color:#666;">Token:</span> ${tokenDoc.name}
+        &nbsp;·&nbsp; <span style="color:#666;">Cost:</span> <b style="color:#ccc;">${totalCost}</b>
+        &nbsp;·&nbsp; <span style="color:#666;">Remaining:</span> <b style="color:#ccc;">${storedRemaining}</b>
+      </div>
+      <div style="display:flex;gap:6px;margin-top:5px;">
+        <button data-cm-allow="${key}" style="padding:2px 12px;background:#1a3a1a;border:1px solid #4a7c4e;color:#8bc78e;border-radius:3px;cursor:pointer;">Allow</button>
+        <button data-cm-cancel="${key}" style="padding:2px 12px;background:#2a1a1a;border:1px solid #7c4a4a;color:#c78b8b;border-radius:3px;cursor:pointer;">Cancel</button>
+      </div>
+    </div>`,
+    whisper: ChatMessage.getWhisperRecipients("GM"),
+    speaker: { alias: "Campaign Master" },
+  });
+
+  return false; // cancel the token update
 });
 
 Hooks.on("updateToken", async (tokenDoc, changes) => {
+  // Undo return trips bypass all movement logic
+  if (_moveBypass.has(tokenDoc.id)) { _moveBypass.delete(tokenDoc.id); return; }
+
   if (!game.user.isGM) return;
   if (changes.x === undefined && changes.y === undefined) return;
 
@@ -241,7 +319,8 @@ Hooks.on("updateToken", async (tokenDoc, changes) => {
     if (stored == null) return;
     _partyMovementCache.set(party.id, stored);
   }
-  const remaining = Math.max(0, _partyMovementCache.get(party.id) - totalCost);
+  const remainingBefore = _partyMovementCache.get(party.id);
+  const remaining       = Math.max(0, remainingBefore - totalCost);
   _partyMovementCache.set(party.id, remaining);
 
   // Persist to party data (fire-and-forget; cache is authoritative)
@@ -251,18 +330,99 @@ Hooks.on("updateToken", async (tokenDoc, changes) => {
     saveParties(allParties);
   }
 
-  // Whisper breakdown to GM
+  // Store undo data; a new move for the same token invalidates the previous entry
+  const prevKey = _tokenUndoKey.get(tokenDoc.id);
+  if (prevKey) _undoData.delete(prevKey);
+  const undoKey = foundry.utils.randomID(8);
+  _undoData.set(undoKey, {
+    tokenId:         tokenDoc.id,
+    oldX:            old.x - tokenDoc.width  * gs / 2,  // token top-left before move
+    oldY:            old.y - tokenDoc.height * gs / 2,
+    cost:            totalCost,
+    remainingBefore,                                      // restore to this on undo
+    partyId:         party.id,
+  });
+  _tokenUndoKey.set(tokenDoc.id, undoKey);
+
+  // Whisper breakdown to GM with Undo button
   const breakdown = Object.entries(terrainCounts)
     .map(([name, { cost, count }]) => `${name} ×${count} (${cost * count})`)
     .join(", ");
   const content = `<b>${actor.name}</b> — movement used: <b>${totalCost}</b>`
     + (breakdown ? `<br><span style="font-size:11px;color:#aaa">${breakdown}</span>` : "")
-    + `<br>Party Remaining: <b>${remaining}</b>`;
+    + `<br>Party Remaining: <b>${remaining}</b>`
+    + `<br><button data-cm-undo="${undoKey}" style="margin-top:4px;padding:2px 10px;`
+    +   `background:#1a1a2a;border:1px solid #4a4a7c;color:#8b8bc7;border-radius:3px;cursor:pointer;">`
+    +   `↩ Undo</button>`;
   ChatMessage.create({
     content,
     whisper: ChatMessage.getWhisperRecipients("GM"),
     speaker: { alias: "Campaign Master" },
   });
+});
+
+// ── Chat button listener ──────────────────────────────────────────────────────
+// Handles Allow / Cancel (exceed-limit prompt) and Undo (movement card).
+// Bound per-message via renderChatMessage so listeners are attached to the
+// actual DOM node — event delegation on #chat-log is unreliable in Foundry.
+
+Hooks.on("renderChatMessage", (_message, html) => {
+  const root = html instanceof HTMLElement ? html : html[0];
+  if (!root) return;
+
+  // ── Allow: re-apply a move that was cancelled for exceeding the limit ──────
+  const allowBtn = root.querySelector("[data-cm-allow]");
+  if (allowBtn) {
+    allowBtn.addEventListener("click", async () => {
+      if (allowBtn.disabled) return;
+      const key     = allowBtn.dataset.cmAllow;
+      const pending = _pendingMoves.get(key);
+      if (!pending) { allowBtn.disabled = true; allowBtn.style.opacity = "0.4"; return; }
+      _pendingMoves.delete(key);
+      root.querySelectorAll("button[data-cm-allow], button[data-cm-cancel]")
+        .forEach(b => { b.disabled = true; b.style.opacity = "0.4"; });
+      _moveAllowed.add(pending.tokenId);
+      await canvas.scene?.tokens.get(pending.tokenId)?.update(pending.changes);
+    });
+  }
+
+  // ── Cancel: dismiss the exceed-limit prompt ────────────────────────────────
+  const cancelBtn = root.querySelector("[data-cm-cancel]");
+  if (cancelBtn) {
+    cancelBtn.addEventListener("click", () => {
+      if (cancelBtn.disabled) return;
+      _pendingMoves.delete(cancelBtn.dataset.cmCancel);
+      root.querySelectorAll("button[data-cm-allow], button[data-cm-cancel]")
+        .forEach(b => { b.disabled = true; b.style.opacity = "0.4"; });
+    });
+  }
+
+  // ── Undo: return token to pre-move position and refund movement ────────────
+  const undoBtn = root.querySelector("[data-cm-undo]");
+  if (undoBtn) {
+    undoBtn.addEventListener("click", async () => {
+      if (undoBtn.disabled) return;
+      const key  = undoBtn.dataset.cmUndo;
+      const undo = _undoData.get(key);
+      if (!undo) { undoBtn.disabled = true; undoBtn.style.opacity = "0.4"; return; }
+      _undoData.delete(key);
+      _tokenUndoKey.delete(undo.tokenId);
+      undoBtn.disabled      = true;
+      undoBtn.style.opacity = "0.4";
+
+      // Refund movement immediately so the cache is correct before the return trip
+      _partyMovementCache.set(undo.partyId, undo.remainingBefore);
+      const allParties = foundry.utils.deepClone(getParties());
+      if (allParties[undo.partyId]) {
+        allParties[undo.partyId].movementRemaining = undo.remainingBefore;
+        saveParties(allParties);
+      }
+
+      // Move token back — bypass flag prevents deduction on the return trip
+      _moveBypass.add(undo.tokenId);
+      await canvas.scene?.tokens.get(undo.tokenId)?.update({ x: undo.oldX, y: undo.oldY });
+    });
+  }
 });
 
 // ── Public API ────────────────────────────────────────────────────────────────
