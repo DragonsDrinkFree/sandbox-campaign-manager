@@ -502,6 +502,19 @@
   margin-top: 1px;
 }
 
+/* ── Dark select dropdowns — color-scheme + explicit option styling for Electron ── */
+#cm-map-manager select,
+#cm-party-manager select,
+.cm-config-dialog-app select {
+  color-scheme: dark;
+}
+#cm-map-manager option,
+#cm-party-manager option,
+.cm-config-dialog-app option {
+  background: #1e1e1e;
+  color: #ccc;
+}
+
 /* ── Party Manager Panel ── */
 #cm-party-manager {
   position: fixed;
@@ -881,7 +894,7 @@
   font-size: 9px;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: #444;
+  color: #888;
   margin-bottom: 3px;
   padding: 0 3px;
 }
@@ -907,7 +920,7 @@
 
 .cm-pm-derived-deriv {
   font-size: 9px;
-  color: #3a3a3a;
+  color: #666;
   margin-left: auto;
   font-style: italic;
   text-transform: capitalize;
@@ -1003,6 +1016,7 @@
   padding: 4px 7px;
   font-size: 12px;
   width: 100%;
+  color-scheme: dark;
 }
 
 .cm-config-row input[type="text"]:focus,
@@ -1210,6 +1224,7 @@
   font-size: 11px;
   height: 22px;
   box-sizing: border-box;
+  color-scheme: dark;
 }
 
 .cm-enc-row select:focus,
@@ -1292,7 +1307,7 @@
 .cm-enc-no-inherit {
   background: #111;
   border-color: #2a2a2a;
-  color: #444;
+  color: #777;
   font-style: italic;
 }
 
