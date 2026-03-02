@@ -17,7 +17,7 @@ function _hexesBetween(x0, y0, x1, y1) {
   return result;
 }
 
-export function startTracker({ getTerrainAtPoint, getRegionAtPoint, getResolvedConfig, getMapConfig, getMovementRemaining }) {
+export function startTracker({ getTerrainAtPoint, getRegionAtPoint, getResolvedConfig, getMapConfig, getSceneSettings, getMovementRemaining }) {
   if (CM_TT.tracker) return;
   const pending = {};
 
@@ -39,14 +39,22 @@ export function startTracker({ getTerrainAtPoint, getRegionAtPoint, getResolvedC
       totalSpaces = result.spaces ?? Math.round(result.distance / canvas.grid.distance);
     } catch(e) {}
 
-    const toOffset    = canvas.grid.getOffset({ x: toLast.x, y: toLast.y });
-    const destTerrain = getTerrainAtPoint(toLast.x, toLast.y);
-    const destRegion  = getRegionAtPoint(toLast.x, toLast.y);
-    const resolved    = getResolvedConfig(toOffset.i, toOffset.j);
+    const toOffset = canvas.grid.getOffset({ x: toLast.x, y: toLast.y });
+    const mapCfg   = getMapConfig?.() ?? {};
+    const ss       = getSceneSettings?.() ?? {};
+    const mmEnabled = ss.enabled === true && ss.sceneType === "overland";
+
+    // MM-specific lookups — only when Map Manager is active on this scene
+    let destTerrain = null, destRegion = null, resolved = null;
+    if (mmEnabled) {
+      destTerrain = getTerrainAtPoint(toLast.x, toLast.y);
+      destRegion  = getRegionAtPoint(toLast.x, toLast.y);
+      resolved    = getResolvedConfig(toOffset.i, toOffset.j);
+    }
 
     // Hex name from hex config, or coordinates fallback
-    const hexCfgName  = resolved?.hexName ?? null;
-    const hexLabel    = hexCfgName
+    const hexCfgName = resolved?.hexName ?? null;
+    const hexLabel   = hexCfgName
       ? `<b>${hexCfgName}</b> <span style="color:#555;font-size:11px;">[${toOffset.i},${toOffset.j}]</span>`
       : `<code>[${toOffset.i},${toOffset.j}]</code>`;
 
@@ -71,10 +79,9 @@ export function startTracker({ getTerrainAtPoint, getRegionAtPoint, getResolvedC
       encLine = `<div><span style="color:#777;">Enc Table:</span> <b>${docName}</b>${details ? ` <span style="color:#777;font-size:11px;">(${details})</span>` : ""} <span style="color:#555;font-size:11px;">via ${enc.inheritedFrom}</span></div>`;
     }
 
-    // Movement cost for this path
+    // Movement cost — only on MM-enabled scenes with tracked movement
     let movementLine = "";
-    const mapCfg = getMapConfig?.() ?? {};
-    if ((mapCfg.movementType ?? "untracked") !== "untracked" && data.actorId) {
+    if (mmEnabled && (mapCfg.movementType ?? "untracked") !== "untracked" && data.actorId) {
       let totalCost = 0;
       for (const seg of segments) {
         const hexes = _hexesBetween(seg.from.x, seg.from.y, seg.to.x, seg.to.y).slice(1);

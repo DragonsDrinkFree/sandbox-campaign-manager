@@ -19,6 +19,7 @@ import {
   getRegionAtPoint, getRegionAtOffset,
   getResolvedConfig,
   getMapConfig,
+  getSceneSettings,
 } from "./tools/map-manager.js";
 
 // ── Settings ──────────────────────────────────────────────────────────────────
@@ -49,6 +50,23 @@ Hooks.once("init", () => {
 
 // ── Scene Controls ────────────────────────────────────────────────────────────
 
+function _isOverlandScene() {
+  const ss = getSceneSettings();
+  return ss.enabled === true && ss.sceneType === "overland";
+}
+
+// Extracted helper — avoids repeating the long dependency object everywhere.
+function _startTracker() {
+  startTracker({
+    getTerrainAtPoint, getRegionAtPoint, getResolvedConfig, getMapConfig, getSceneSettings,
+    getMovementRemaining: () => {
+      const p = getActiveParty();
+      if (!p) return null;
+      return _partyMovementCache.has(p.id) ? _partyMovementCache.get(p.id) : (getParties()[p.id]?.movementRemaining ?? null);
+    },
+  });
+}
+
 Hooks.on("getSceneControlButtons", (controls) => {
   controls[MODULE_ID] = {
     name:        MODULE_ID,
@@ -72,7 +90,7 @@ Hooks.on("getSceneControlButtons", (controls) => {
         order:   1,
         toggle:  true,
         active:  game.settings.get(MODULE_ID, "hexPreviewActive"),
-        visible: true,
+        visible: _isOverlandScene(),
         onChange: (event, active) => {
           // Guard: only act when the state actually changes, preventing Foundry
           // from auto-starting the preview when the control group tab is opened.
@@ -88,10 +106,10 @@ Hooks.on("getSceneControlButtons", (controls) => {
         order:   2,
         toggle:  true,
         active:  game.settings.get(MODULE_ID, "trackerActive"),
-        visible: true,
+        visible: _isOverlandScene(),
         onChange: (event, active) => {
           game.settings.set(MODULE_ID, "trackerActive", active);
-          if (active) startTracker({ getTerrainAtPoint, getRegionAtPoint, getResolvedConfig, getMapConfig, getMovementRemaining: () => { const p = getActiveParty(); if (!p) return null; return _partyMovementCache.has(p.id) ? _partyMovementCache.get(p.id) : (getParties()[p.id]?.movementRemaining ?? null); }}); else stopTracker();
+          if (active) _startTracker(); else stopTracker();
         },
       },
       "map-manager": {
@@ -121,8 +139,10 @@ Hooks.on("getSceneControlButtons", (controls) => {
 
 Hooks.once("ready", () => {
   console.log("Campaign Master | Ready.");
-  if (game.settings.get(MODULE_ID, "hexPreviewActive")) startHexPreview();
-  if (game.settings.get(MODULE_ID, "trackerActive"))     startTracker({ getTerrainAtPoint, getRegionAtPoint, getResolvedConfig, getMapConfig, getMovementRemaining: () => { const p = getActiveParty(); if (!p) return null; return _partyMovementCache.has(p.id) ? _partyMovementCache.get(p.id) : (getParties()[p.id]?.movementRemaining ?? null); }});
+  // canvasReady fires after ready and is authoritative for MM-gated tools;
+  // these handle the case where canvasReady fires first on initial load.
+  if (game.settings.get(MODULE_ID, "hexPreviewActive") && _isOverlandScene()) startHexPreview();
+  if (_isOverlandScene()) { game.settings.set(MODULE_ID, "trackerActive", true); _startTracker(); }
   startEncounterWatcher({ getResolvedConfig, getMapConfig });
 });
 
@@ -137,8 +157,22 @@ Hooks.on("canvasReady", async () => {
 
   MM.terrainVisible = game.settings.get(MODULE_ID, "terrainVisible");
   MM.regionVisible  = game.settings.get(MODULE_ID, "regionVisible");
-  if (MM.terrainGfx) MM.terrainGfx.visible = MM.terrainVisible;
-  if (MM.regionGfx)  MM.regionGfx.visible  = MM.regionVisible;
+  const mmEnabled = _isOverlandScene();
+  if (MM.terrainGfx)   MM.terrainGfx.visible   = mmEnabled && MM.terrainVisible;
+  if (MM.regionGfx)    MM.regionGfx.visible     = mmEnabled && MM.regionVisible;
+  if (MM.hexConfigGfx) MM.hexConfigGfx.visible  = mmEnabled;
+
+  // Auto-manage tools: tracker on by default for overland, both off+hidden otherwise
+  if (mmEnabled) {
+    game.settings.set(MODULE_ID, "trackerActive", true);
+    _startTracker();
+  } else {
+    stopTracker();
+    if (game.settings.get(MODULE_ID, "hexPreviewActive")) {
+      game.settings.set(MODULE_ID, "hexPreviewActive", false);
+      stopHexPreview();
+    }
+  }
 
   renderTerrainOverlay();
   renderRegionOverlay();
@@ -155,6 +189,20 @@ Hooks.on("updateScene", (scene, changes) => {
   renderRegionOverlay();
   refreshPanelLists();
   if (changes.flags[MODULE_ID].sceneSettings !== undefined) {
+    const mmEnabled = _isOverlandScene();
+    if (MM.terrainGfx)   MM.terrainGfx.visible   = mmEnabled && MM.terrainVisible;
+    if (MM.regionGfx)    MM.regionGfx.visible     = mmEnabled && MM.regionVisible;
+    if (MM.hexConfigGfx) MM.hexConfigGfx.visible  = mmEnabled;
+    if (mmEnabled) {
+      game.settings.set(MODULE_ID, "trackerActive", true);
+      _startTracker();
+    } else {
+      stopTracker();
+      if (game.settings.get(MODULE_ID, "hexPreviewActive")) {
+        game.settings.set(MODULE_ID, "hexPreviewActive", false);
+        stopHexPreview();
+      }
+    }
     ui.controls.render({ reset: true }); // sceneSettings changed — rebuild button visibility
   }
 });
@@ -290,6 +338,9 @@ Hooks.on("preUpdateToken", (tokenDoc, changes) => {
   // Undo return trips bypass everything — skip center storage and limit check
   if (_moveBypass.has(tokenDoc.id)) return;
 
+  // No movement tracking on non-overland scenes
+  if (!_isOverlandScene()) return;
+
   const gs = canvas.grid.size;
   _tokenPreMoveCenter.set(tokenDoc.id, {
     x: tokenDoc.x + tokenDoc.width  * gs / 2,
@@ -363,6 +414,9 @@ Hooks.on("updateToken", async (tokenDoc, changes) => {
 
   if (!game.user.isGM) return;
   if (changes.x === undefined && changes.y === undefined) return;
+
+  // No movement deduction on non-overland scenes
+  if (!_isOverlandScene()) return;
 
   const mapCfg       = getMapConfig() ?? {};
   const movementType = mapCfg.movementType ?? "untracked";
