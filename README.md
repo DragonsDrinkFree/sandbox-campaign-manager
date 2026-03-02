@@ -1,305 +1,41 @@
-# Campaign Master
+# Overview
+Campaign Master is a FoundryVTT module for managing OSR style Sandbox campaigns. It currently provides tools to:
 
-A FoundryVTT module for overland and hex-grid campaign management. Provides terrain painting, region marking, encounter tables, party tracking, and overland movement budgets — all stored as scene flags or world settings so everything persists across sessions and scene switches.
+- Manage Multiple Parties in a single world. 
+ - Create multiple parties, save the foundry world time stamp for each, load the timestamp of the active party, allowing different parties to exist at different calendar dates/times without having to manually track/adjust.
+ - A Universal and customizable party sheet. Drag actors into a party sheet, and configure resources you want tracked with a search feature to find token attributes. Can be used to Find HP/AC/Any Exposed attribute available in the Foundry Console, allowing this to be fully system agnostic.
+ - Assign an actor as a party token, the module remains aware that this actor represents the party. You can assign configure what party resources you want to track: Movement, Encumbrance, etc. And tell the tracker to display either: Total, Lowest, Highest, or Average of the attribute accross all party members. IE Assign Overland movement attribute with the lowest option, and the party token becomes aware of the lowest speed of the entire group.
+- Overland Map manager: This tool allows you to set up an overland map (Default assumption is a Hex map, but square grids work too).
+ - Allows you to assign One or more RollTable/Macros to a map that can be triggered: Daily, On Entering the Grid, On leaving the Grid as well as assigning a die size (d6, d8, 2d6,etc) to be rolled when an encounter check is triggered, and a result that signifies when the encounter table/Macro should be rolled/ran. IE on a 1-2, 1-3, etc.
+ - Three levels of configuration Map Level -> Terrain Level -> Region Level -> Individual Hex Level. Encounter tables can be defined at any/all of these levels, 
+  - A single primary table can be defined at the top, and over ridden at lower levels. 
+  - Secondary tables can also be defined that will trigger their logic independently of the primary table.
+  - Sub-tables can be defined that will roll only when specific results are rolled. IE your map level may define a generic encounter table with a specific text entry "region" at some point. You then define in the Overland Map manager different regions to be painted on your map which each have their own sub-tables using the 'region' key word. When the generic table rolls the result "region" it will trigger it to roll a defined sub-table based on where the party token is located when the check occured. 
 
-**Requires:** Foundry V13+
 
----
+## Getting Started
+All tools are located in the "Campaign Master" toolbox in foundry's scene tools on the left.
 
-## Tools
+### The Party Manager
+Always Enabled. The party Manager allows you to create/manage parties. 
 
-Campaign Master adds a **Campaign Master** control group to the scene toolbar (hexagon icon). It contains five tools:
+Actors can be dragged in from the Actors tab to fill the party.
 
-| Tool | Icon | Description |
-|------|------|-------------|
-| Select | Arrow | Default inert tool — no action on click |
-| Hex Preview | Magnifying glass | Toggle hex highlight under the cursor |
-| Token Movement Tracker | Route | Toggle per-move chat summaries for token movement |
-| Map Manager | Map | GM-only floating panel for painting terrain, regions, and hex configs |
-| Party Manager | Users | GM-only floating panel for managing parties and overland movement |
+The gear Icon allows you to configure tracked fields to customize your view.
 
----
 
-## Feature Reference
+### The Map Manager
+This is disabled by default. In your scene configuration -> basics tab -> Campaign Master Scene Settings
+Check "Enable Map Manager"
 
-### Hex Preview
+- Scene type: 
+ - Overland: This tells Campaign master that this scene will work based on the Overland map style. Allows you to define terrains/Regions.
 
-A PIXI overlay that highlights the hex cell currently under the mouse cursor. Purely visual — no data stored. State persists across page reloads (client setting).
+- Tracked/Untracked: Tracked enables tracking/depletion of a movement resource. IE Your overland movement speed will deplete each time you move based on the terrain. Resets on rest. Untracked means that Campaign Master wont treat movement as a resource, but will still allow you to use other Map features. Note that even when tracked, movement tracking can be quickly toggled on/off in the scene. leaving it untracked is just if the feature is completely unwanted on the scene.
 
----
+The Tool allows you to define Terrain/ Regions/Modify singular hex configurations. 
 
-### Token Movement Tracker
+**Terain**: Holds Terrain specific configuration. 
+  **NOTE**: This layer is where movement speed costs are tracked. Movement speed costs are calculated based on the cost to enter a new space, Leaving a space is considered free.
 
-When active, a GM-whisper chat message is sent after every token move containing:
 
-- Total spaces moved (using `canvas.grid.measurePath`)
-- Terrain types crossed and their individual costs
-- Remaining overland movement if an active party with a rested budget exists
-
----
-
-### Map Manager *(GM only)*
-
-A floating, draggable panel. All data is stored as **scene flags** so each scene has its own independent map.
-
-#### Terrain Types
-
-- Create named terrain types with a colour
-- Paint terrain onto hex cells using a variable brush size (1–7)
-- Click a terrain type row to select it as the active brush
-- Edit a terrain type's name, colour, movement cost, and encounter configuration via the edit (pencil) button
-- Each terrain type carries a `data` object with: `movementCost`, tags, and encounter settings
-
-#### Regions
-
-- Create named regions with a colour
-- Paint region outlines onto hex cells independently of terrain
-- Region borders are rendered as thick coloured outlines using a border-detection algorithm
-- Each region carries a `data` object with the same tag/encounter shape as terrain types
-
-#### Paint / Erase Modes
-
-- **Paint mode** — click or drag to fill cells with the active terrain or region
-- **Erase mode** — click or drag to remove terrain, region, and/or hex config data; individual layers can be excluded via checkboxes
-- **Hard terrain borders** checkbox — renders a thin separator between adjacent terrain cells of different types
-- **Configure Hex mode** — clicking a cell opens the per-hex config dialog instead of painting
-
-#### Map Config
-
-The **Map Config** button opens a scene-level configuration dialog with:
-
-- **Movement type** — `untracked`, `overland`, or `exploration` (controls which derived field is used by the party movement system)
-- **Hours per day** — used by the daily encounter check
-- **Tags** — scene-level tags included in resolved config for any hex
-- **Primary and secondary encounter tables** — UUID, roll die, threshold, frequency, and check hour
-
-#### Hex Config
-
-Clicking a hex in Configure Hex mode opens a per-cell dialog with:
-
-- **Tags** — additional tags for this specific hex (inherited tags from Map/Terrain/Region are shown read-only)
-- **Override** checkbox — if checked, this hex's encounter settings replace the inherited ones
-- **Encounter** — UUID, roll die, threshold, and frequency (only editable when Override is checked)
-
-A ⚙ glyph is drawn on any cell that has a per-hex config saved.
-
-#### Inheritance / Resolved Config
-
-Encounter and tag data resolves through a four-level hierarchy:
-
-```
-Map Config → Terrain Type → Region → Hex Config
-```
-
-Each level can override the level above by setting `override: true`. Tags accumulate from all levels. The resolved result (used by the encounter system and accessible via the public API) includes `inheritedFrom` so you know which level supplied the effective encounter.
-
-#### Clear All
-
-A **Clear** button in the panel footer offers per-layer checkboxes to wipe terrain fills, region borders, and hex configs for the current scene.
-
----
-
-### Party Manager *(GM only)*
-
-A floating, draggable panel. Party data is stored as a **world setting** so it is shared across all scenes.
-
-#### Party CRUD
-
-- Create, rename, and delete parties
-- A single party is marked *active* at a time; the active party is used by the movement tracker and token tracker
-
-#### World Time
-
-- Save the current world time to the active party
-- Load a party's saved time back to the world (advances/rewinds `game.time`)
-- A sync dot shows whether the current world time matches the party's saved time
-
-#### Party Members
-
-- Drag actors from the sidebar into the Members drop zone
-- Click an actor's avatar to open their sheet
-- Tracked fields (HP, saves, etc.) are shown on each member row — configured via the gear icon
-
-#### Party Token
-
-- Drag a single actor into the Party Token drop zone
-- The party token is used to identify which token triggers overland movement deduction
-- Derived party resources (computed from member stats) are shown below the token
-
-#### Configuration
-
-The gear icon opens the **Field Configuration** dialog:
-
-- **Tracked Fields** — dot-path fields shown on each member; supports Single value or Current/Max pairs with optional % display; customisable label and value colours
-- **Derived Party Resources** — dot-path fields aggregated across all members; aggregation mode is Lowest / Highest / Average / Total; includes built-in Overland Movement and Exploration Movement slots
-- **Attribute Inspector** — the eye button next to any path input opens a searchable list of all attributes on the currently-selected token
-
-#### Rest & Overland Movement
-
-Pressing **Rest** resets the active party's `movementRemaining` to the current derived value of the map's active movement type (as configured in Map Config). Movement is **not tracked** until the party has rested at least once.
-
-After Rest, every move by a party member or party token on a scene with `movementType = "overland"` deducts the hex cost from `movementRemaining` and sends a GM whisper with the breakdown. The remaining balance is shown in the Derived Party Resources section as `remaining / budget`.
-
----
-
-### Encounter System
-
-Always running in the background (GM client only). Checks for encounters based on the resolved config of each hex using three trigger types:
-
-| Frequency | Trigger |
-|-----------|---------|
-| `daily` | World time crosses the configured check hour (per-entry `checkHour`, default 06:00) on any day |
-| `entering` | A token moves into a hex |
-| `leaving` | A token moves out of a hex |
-
-#### Roll Flow
-
-1. If a **die formula** is configured (e.g. `1d6`), the die is rolled
-2. The result is compared to the **threshold** (e.g. `1,2` or `1-3`); an empty threshold always triggers
-3. On trigger: posts an encounter announcement whisper and draws from the linked **RollTable** (or executes a **Macro**)
-4. **Sub-tables** with keyword matching — if the draw result text contains a configured keyword, the linked sub-table is automatically drawn
-
-All encounter messages are GM-whispered only.
-
----
-
-## Public API
-
-The `window.CampaignMaster` object is available after Foundry's `ready` hook.
-
-### Terrain
-
-```js
-// World pixel coordinates → terrain type object or null
-CampaignMaster.getTerrainAtPoint(x, y)
-
-// Grid offset → terrain type object or null
-CampaignMaster.getTerrainAtOffset(i, j)
-
-// Token object → terrain type at its centre or null
-CampaignMaster.getTerrainForToken(token)
-```
-
-### Regions
-
-```js
-// World pixel coordinates → region object or null
-CampaignMaster.getRegionAtPoint(x, y)
-
-// Grid offset → region object or null
-CampaignMaster.getRegionAtOffset(i, j)
-
-// Token object → region at its centre or null
-CampaignMaster.getRegionForToken(token)
-```
-
-### Combined Cell State
-
-```js
-// World pixel coordinates → { terrain, region } (both objects or null)
-CampaignMaster.getCellStateAtPoint(x, y)
-```
-
-### Resolved Config
-
-```js
-// Grid offset → merged config object
-const cfg = CampaignMaster.getResolvedConfig(i, j);
-// {
-//   tags: string[],
-//   tagsWithSource: [{ tag, source }],
-//   primary:    { uuid, die, threshold, frequency, checkHour, inheritedFrom } | null,
-//   secondaries: [...],
-//   subtables:   [...],
-//   hexName:     string | null,
-// }
-```
-
-### Party Movement
-
-```js
-// Get remaining movement for the active party (null = not yet rested)
-const remaining = CampaignMaster.getMovementRemaining();
-
-// Get remaining movement for a specific party by ID
-const remaining = CampaignMaster.getMovementRemaining(partyId);
-
-// Set remaining movement (updates in-memory cache + persisted setting)
-await CampaignMaster.setMovementRemaining(50);
-
-// Set for a specific party
-await CampaignMaster.setMovementRemaining(50, partyId);
-
-// Clear (sets to null — party must rest again before movement is tracked)
-await CampaignMaster.setMovementRemaining(null);
-```
-
----
-
-## Custom Hooks
-
-```js
-// Fired by the Rest button and by setMovementRemaining(null)
-// partyId: string
-Hooks.on("cm:partyRest", (partyId) => { ... });
-
-// Fired before a hex config dialog opens (Configure Hex mode)
-// i, j: grid offset integers
-Hooks.on("cm:openHexConfig", (i, j) => { ... });
-```
-
----
-
-## Data Structures
-
-### Scene Flags (`scene.flags["campaign-master"]`)
-
-```js
-terrainTypes: {
-  [id]: { id, name, color, data: { movementCost, tags, encounter: { ... } } }
-}
-
-paintedCells: {
-  "i,j": terrainTypeId
-}
-
-regions: {
-  [id]: { id, name, color, data: { tags, encounter: { ... } } }
-}
-
-regionCells: {
-  "i,j": regionId
-}
-
-hexConfigs: {
-  "i,j": { tags: [], encounter: { override, uuid, frequency, die, threshold, checkHour } }
-}
-
-mapConfig: {
-  movementType: "untracked" | "overland" | "exploration",
-  hoursPerDay: number,
-  tags: [],
-  encounter: { uuid, frequency, die, threshold, checkHour },
-  secondaries: [...],
-  subtables: [{ uuid, keyword }]
-}
-```
-
-### World Settings (`game.settings.get("campaign-master", ...)`)
-
-```js
-// "parties"
-{
-  [partyId]: {
-    id:               string,
-    name:             string,
-    timestamp:        number | null,   // saved world-time (seconds)
-    members:          string[],        // actor IDs
-    partyTokenId:     string | null,   // single actor ID
-    movementRemaining: number | null,  // null until first Rest
-  }
-}
-
-// "activePartyId"  — string
-// "partyConfig"    — { trackedFields: [...], derivedFields: [...], labelColor: string }
-```
