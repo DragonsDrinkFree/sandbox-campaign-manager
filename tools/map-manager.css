@@ -1423,6 +1423,35 @@
   user-select: none;
 }
 .cm-cfg-rest-macro-row { margin-top: 4px; }
+.cm-cfg-field-label {
+  font-size: 11px;
+  color: #666;
+  white-space: nowrap;
+  padding-right: 4px;
+}
+
+/* Override movement max — inputs next to Rest button */
+.cm-pm-override-lbl {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 6px;
+  font-size: 11px;
+  color: #888;
+  cursor: default;
+  user-select: none;
+}
+.cm-pm-override-input {
+  width: 52px;
+  background: #1a1a1a;
+  border: 1px solid #3a3a3a;
+  border-radius: 3px;
+  color: #ccc;
+  font-size: 11px;
+  padding: 1px 4px;
+  text-align: center;
+}
+.cm-pm-override-input:focus { outline: none; border-color: #4a7c4e; }
 .cm-cfg-label-color-row input[type="color"] {
   width: 26px;
   height: 20px;

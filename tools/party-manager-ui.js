@@ -53,7 +53,8 @@ function _showPanel() {
   // Re-render token zone when movement tracking changes
   PM._settingHookId = Hooks.on("updateSetting", (setting) => {
     if (!PM.visible) return;
-    if (setting.key?.includes("parties")) _renderToken();
+    if (setting.key?.includes("parties"))    _renderToken();
+    if (setting.key?.includes("partyConfig")) _refreshRestControls();
   });
   // Re-render member rows when any tracked actor updates (HP changes, etc.)
   PM._actorHookId = Hooks.on("updateActor", (actor) => {
@@ -146,6 +147,14 @@ function _ensurePanel() {
           <button id="cm-pm-rest-btn" class="cm-pm-btn-sm" title="Rest party — resets movement to full budget">
             <i class="fa-solid fa-campground" style="margin-right:4px;"></i>Rest
           </button>
+          <label id="cm-pm-overland-label" class="cm-pm-override-lbl" style="display:none;">
+            <span>Overland</span>
+            <input type="number" id="cm-pm-overland-max" class="cm-pm-override-input" min="0" step="1" placeholder="—" />
+          </label>
+          <label id="cm-pm-exploration-label" class="cm-pm-override-lbl" style="display:none;">
+            <span>Explore</span>
+            <input type="number" id="cm-pm-exploration-max" class="cm-pm-override-input" min="0" step="1" placeholder="—" />
+          </label>
         </div>
       </div>
 
@@ -166,6 +175,7 @@ function _render() {
   _refreshTimeSection();
   _renderMembers();
   _renderToken();
+  _refreshRestControls();
 }
 
 // ── Selector ──────────────────────────────────────────────────────────────────
@@ -237,8 +247,18 @@ function _renderToken() {
   const cfg   = getPartyConfig();
 
   const derived = _mergeDefaultDerived(cfg.derivedFields ?? [])
-    .filter(f => f.path?.trim())
-    .map(f => ({ ...f, computed: _computeDerived(f, party) }))
+    .filter(f => {
+      if (f.id === "overland"    && cfg.overrideOverland    && cfg.overlandMax)    return true;
+      if (f.id === "exploration" && cfg.overrideExploration && cfg.explorationMax) return true;
+      return !!f.path?.trim();
+    })
+    .map(f => {
+      let computed;
+      if      (f.id === "overland"    && cfg.overrideOverland    && cfg.overlandMax)    computed = Number(cfg.overlandMax);
+      else if (f.id === "exploration" && cfg.overrideExploration && cfg.explorationMax) computed = Number(cfg.explorationMax);
+      else computed = _computeDerived(f, party);
+      return { ...f, computed };
+    })
     .filter(f => f.computed != null);
 
   if (!party?.partyTokenId && !derived.length) {
@@ -268,6 +288,29 @@ function _renderToken() {
   }
 
   zone.innerHTML = html;
+}
+
+function _refreshRestControls() {
+  if (!PM.panelEl) return;
+  const cfg = getPartyConfig();
+
+  const overlandLabel    = PM.panelEl.querySelector("#cm-pm-overland-label");
+  const explorationLabel = PM.panelEl.querySelector("#cm-pm-exploration-label");
+  const overlandInput    = PM.panelEl.querySelector("#cm-pm-overland-max");
+  const explorationInput = PM.panelEl.querySelector("#cm-pm-exploration-max");
+
+  if (overlandLabel) {
+    const show = !!(cfg.overrideOverland);
+    overlandLabel.style.display = show ? "" : "none";
+    if (show && overlandInput && overlandInput !== document.activeElement)
+      overlandInput.value = cfg.overlandMax ?? "";
+  }
+  if (explorationLabel) {
+    const show = !!(cfg.overrideExploration);
+    explorationLabel.style.display = show ? "" : "none";
+    if (show && explorationInput && explorationInput !== document.activeElement)
+      explorationInput.value = cfg.explorationMax ?? "";
+  }
 }
 
 function _memberRowHtml(actorId, cfg, slot) {
@@ -347,6 +390,17 @@ function _bindEvents(el) {
   el.querySelector("#cm-pm-time-save").addEventListener("click",  () => _saveTime());
   el.querySelector("#cm-pm-time-load").addEventListener("click",  () => _loadTime());
   el.querySelector("#cm-pm-rest-btn")?.addEventListener("click",  () => _rest());
+
+  el.querySelector("#cm-pm-overland-max")?.addEventListener("change", async (e) => {
+    const cfg = foundry.utils.deepClone(getPartyConfig());
+    cfg.overlandMax = e.target.value;
+    await savePartyConfig(cfg);
+  });
+  el.querySelector("#cm-pm-exploration-max")?.addEventListener("change", async (e) => {
+    const cfg = foundry.utils.deepClone(getPartyConfig());
+    cfg.explorationMax = e.target.value;
+    await savePartyConfig(cfg);
+  });
 
   // Delegated remove buttons
   el.addEventListener("click", async (e) => {
@@ -511,9 +565,14 @@ async function _rest() {
     const movementType = (getMapConfig() ?? {}).movementType ?? "untracked";
     let budget = null;
     if (movementType !== "untracked") {
-      const fields = _mergeDefaultDerived(cfg.derivedFields ?? []);
-      const field  = fields.find(f => f.id === movementType && f.path?.trim());
-      if (field) budget = _computeDerived(field, party);
+      // Use manual override max if configured, otherwise derive from member stats
+      if      (movementType === "overland"    && cfg.overrideOverland    && cfg.overlandMax)    budget = Number(cfg.overlandMax);
+      else if (movementType === "exploration" && cfg.overrideExploration && cfg.explorationMax) budget = Number(cfg.explorationMax);
+      else {
+        const fields = _mergeDefaultDerived(cfg.derivedFields ?? []);
+        const field  = fields.find(f => f.id === movementType && f.path?.trim());
+        if (field) budget = _computeDerived(field, party);
+      }
     }
     const parties = foundry.utils.deepClone(getParties());
     if (!parties[party.id]) return;
@@ -825,6 +884,7 @@ function _openConfigDialog() {
       </label>
       <div class="cm-cfg-rest-macro-row">
         <div class="cm-cfg-path-row">
+          <span class="cm-cfg-field-label">Run on Rest</span>
           <input type="text" id="cm-cfg-rest-macro" class="cm-cfg-path"
                  value="${(cfg.restMacro || "").replace(/"/g, "&quot;")}"
                  placeholder="Macro name or ID (optional)" />
@@ -833,6 +893,20 @@ function _openConfigDialog() {
           </button>
         </div>
       </div>
+    </div>
+    <div class="cm-cfg-section">
+      <div class="cm-cfg-section-hdr">
+        <span>Movement Overrides</span>
+        <span class="cm-cfg-hint">Fixed maximums — bypasses derived calculation</span>
+      </div>
+      <label class="cm-cfg-label-color-row">
+        <input type="checkbox" id="cm-cfg-override-overland" ${cfg.overrideOverland ? "checked" : ""} />
+        <span>Override Overland Movement max</span>
+      </label>
+      <label class="cm-cfg-label-color-row">
+        <input type="checkbox" id="cm-cfg-override-exploration" ${cfg.overrideExploration ? "checked" : ""} />
+        <span>Override Exploration Movement max</span>
+      </label>
     </div>
     <div class="cm-cfg-section">
       <div class="cm-cfg-section-hdr">
@@ -890,9 +964,20 @@ function _openConfigDialog() {
           const labelColor           = root.querySelector("#cm-cfg-label-color")?.value ?? "#555555";
           const restMacro            = root.querySelector("#cm-cfg-rest-macro")?.value.trim() ?? "";
           const restRestoresMovement = root.querySelector("#cm-cfg-rest-movement")?.checked ?? true;
-          await savePartyConfig({ trackedFields: newTracked, derivedFields: newDerived, labelColor, restMacro, restRestoresMovement });
+          const overrideOverland     = root.querySelector("#cm-cfg-override-overland")?.checked ?? false;
+          const overrideExploration  = root.querySelector("#cm-cfg-override-exploration")?.checked ?? false;
+          // Preserve any stored override max values (edited live in the panel, not in config dialog)
+          const existing = getPartyConfig();
+          await savePartyConfig({
+            trackedFields: newTracked, derivedFields: newDerived, labelColor,
+            restMacro, restRestoresMovement,
+            overrideOverland, overrideExploration,
+            overlandMax:    existing.overlandMax    ?? "",
+            explorationMax: existing.explorationMax ?? "",
+          });
           _renderMembers();
           _renderToken();
+          _refreshRestControls();
         },
       },
       cancel: { label: "Cancel" },
