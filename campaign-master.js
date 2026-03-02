@@ -5,7 +5,7 @@
 
 import { startHexPreview, stopHexPreview }               from "./tools/hex-preview.js";
 import { startTracker, stopTracker }                     from "./tools/token-tracker.js";
-import { toggleMapManagerUI, refreshPanelLists }         from "./tools/map-manager-ui.js";
+import { toggleMapManagerUI, refreshPanelLists, closeMapManagerUI } from "./tools/map-manager-ui.js";
 import { togglePartyManagerUI }                          from "./tools/party-manager-ui.js";
 import { getActiveParty, getActivePartyId, getParties, saveParties, getPartyConfig } from "./tools/party-manager.js";
 import { startEncounterWatcher }                          from "./tools/encounter-manager.js";
@@ -128,7 +128,8 @@ Hooks.once("ready", () => {
 // ── Canvas hooks ──────────────────────────────────────────────────────────────
 
 Hooks.on("canvasReady", async () => {
-  destroyMapGfx();
+  destroyMapGfx();     // null zombie refs first (try-catch safe)
+  closeMapManagerUI(); // cursorGfx is null now, so clearCursorPreview() is a no-op
   initMapGfx();
 
   await migrateIfNeeded();

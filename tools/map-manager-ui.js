@@ -25,6 +25,14 @@ export function toggleMapManagerUI() {
   buildMapManagerUI();
 }
 
+export function closeMapManagerUI() {
+  const existing = document.getElementById("cm-map-manager");
+  if (!existing) return;
+  existing.remove();
+  stopPainting();
+  destroyHoverTooltip();
+}
+
 // ── Build panel ───────────────────────────────────────────────────────────────
 
 function buildMapManagerUI() {
