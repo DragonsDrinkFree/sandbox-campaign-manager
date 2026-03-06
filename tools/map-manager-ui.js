@@ -15,6 +15,7 @@ import {
   renderTerrainOverlay, renderRegionOverlay, renderHexConfigOverlay,
   flushPaint,
   destroyHoverTooltip,
+  DEFAULT_STATUS_OPTIONS,
 } from "./map-manager.js";
 
 // ── Open / close ──────────────────────────────────────────────────────────────
@@ -620,6 +621,38 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
     </div>
   ` : "";
 
+  const journalSection = isMapLevel ? `
+    <div class="cm-config-section-title">${game.i18n.localize("CM.Config.HexJournal")}</div>
+    <div class="cm-config-row cm-journal-row">
+      <label>${game.i18n.localize("CM.Config.HexJournalLabel")}</label>
+      <div class="cm-journal-input-group">
+        <input id="dlg-hex-journal-uuid" type="text" placeholder="JournalEntry.XXXXXXXX"
+          value="${_esc(data.hexJournalId ?? '')}">
+        <span id="dlg-hex-journal-name" class="cm-journal-resolve"></span>
+      </div>
+    </div>` : "";
+
+  const statusOptionsSection = isMapLevel ? (() => {
+    const opts = data.statusOptions ?? DEFAULT_STATUS_OPTIONS;
+    const rows = opts.map(s =>
+      `<div class="cm-status-row" data-id="${_esc(s.id)}">
+        <input class="cm-status-label" type="text" value="${_esc(s.label)}" maxlength="32">
+        <button class="cm-status-delete" type="button" title="Remove">×</button>
+      </div>`
+    ).join("");
+    return `
+    <div class="cm-config-section-title">${game.i18n.localize("CM.Config.StatusOptions")}</div>
+    <div id="dlg-status-list" class="cm-status-list">${rows}</div>
+    <div class="cm-status-add-row">
+      <div class="cm-status-add-top">
+        <input id="dlg-status-new" type="text"
+          placeholder="${game.i18n.localize("CM.Config.StatusNewPlaceholder")}" maxlength="32">
+        <button id="dlg-status-add" type="button" class="cm-status-add-btn">+</button>
+      </div>
+      <button id="dlg-status-restore" type="button" class="cm-status-restore-btn">${game.i18n.localize("CM.Config.StatusRestore")}</button>
+    </div>`;
+  })() : "";
+
   const isTerrainLevel = currentLabel === "Terrain";
   const movementCostSection = isTerrainLevel ? `
     <div class="cm-config-section-title">${game.i18n.localize("CM.Config.MovementCost")}</div>
@@ -648,6 +681,8 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
     ${nameRow}
     ${hexNameRow}
     ${basicSettingsSection}
+    ${journalSection}
+    ${statusOptionsSection}
     ${movementCostSection}
     ${tagsSection}
     <div class="cm-config-section-title">${game.i18n.localize("CM.Config.EncounterTables")}</div>
@@ -692,6 +727,15 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
             const result = { data: { tags: tList, encounters } };
             if (isMapLevel) {
               result.data.hoursPerDay = parseInt(el.querySelector("#dlg-hours-per-day")?.value) || 24;
+              const journalUuid = el.querySelector("#dlg-hex-journal-uuid")?.value.trim();
+              if (journalUuid) result.data.hexJournalId = journalUuid;
+              else delete result.data.hexJournalId;
+              const statusRows = [...el.querySelectorAll("#dlg-status-list .cm-status-row")];
+              const statusOpts = statusRows.map(r => ({
+                id:    r.dataset.id,
+                label: r.querySelector(".cm-status-label")?.value.trim() || "Status",
+              })).filter(s => s.id && s.label);
+              result.data.statusOptions = statusOpts.length ? statusOpts : DEFAULT_STATUS_OPTIONS;
             }
             if (isTerrainLevel) {
               result.data.movementCost = parseFloat(el.querySelector("#dlg-movement-cost")?.value) || 1;
@@ -885,6 +929,57 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
         el.querySelectorAll(".cm-tag-remove").forEach(btn =>
           btn.addEventListener("click", () => btn.closest(".cm-tag-chip").remove())
         );
+
+        // ── Journal resolve ──────────────────────────────────────────────────
+        const journalInput = el.querySelector("#dlg-hex-journal-uuid");
+        const journalName  = el.querySelector("#dlg-hex-journal-name");
+        function resolveJournalName() {
+          if (!journalInput || !journalName) return;
+          const v = journalInput.value.trim();
+          if (!v) { journalName.textContent = ""; journalName.className = "cm-journal-resolve"; return; }
+          let doc = null;
+          try { doc = game.journal?.get(v) ?? fromUuidSync?.(v) ?? null; } catch(e) {}
+          journalName.textContent = doc?.name
+            ? `✓ ${doc.name}`
+            : game.i18n.localize("CM.Config.HexJournalNotFound");
+          journalName.className = `cm-journal-resolve ${doc ? "cm-journal-found" : "cm-journal-error"}`;
+        }
+        journalInput?.addEventListener("input", resolveJournalName);
+        resolveJournalName();
+
+        // ── Status options CRUD ──────────────────────────────────────────────
+        const statusList = el.querySelector("#dlg-status-list");
+        function _bindStatusRow(row) {
+          row.querySelector(".cm-status-delete")?.addEventListener("click", () => row.remove());
+        }
+        statusList?.querySelectorAll(".cm-status-row").forEach(_bindStatusRow);
+
+        el.querySelector("#dlg-status-add")?.addEventListener("click", () => {
+          const inp   = el.querySelector("#dlg-status-new");
+          const label = inp?.value.trim();
+          if (!label || !statusList) return;
+          const slug = label.toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, "");
+          const id   = slug || foundry.utils.randomID(6);
+          const row  = document.createElement("div");
+          row.className  = "cm-status-row";
+          row.dataset.id = id;
+          row.innerHTML  = `<input class="cm-status-label" type="text" value="${_esc(label)}" maxlength="32">
+            <button class="cm-status-delete" type="button" title="Remove">×</button>`;
+          _bindStatusRow(row);
+          statusList.appendChild(row);
+          if (inp) inp.value = "";
+        });
+
+        el.querySelector("#dlg-status-restore")?.addEventListener("click", () => {
+          if (!statusList) return;
+          statusList.innerHTML = DEFAULT_STATUS_OPTIONS.map(s =>
+            `<div class="cm-status-row" data-id="${_esc(s.id)}">
+              <input class="cm-status-label" type="text" value="${_esc(s.label)}" maxlength="32">
+              <button class="cm-status-delete" type="button" title="Remove">×</button>
+            </div>`
+          ).join("");
+          statusList.querySelectorAll(".cm-status-row").forEach(_bindStatusRow);
+        });
       },
     });
     dlg.render(true);
@@ -919,11 +1014,19 @@ Hooks.on("cm:openHexConfig", async (i, j) => {
   const parents = _getParentConfigs(i, j);
   const result  = await _showConfigDialog(game.i18n.format("CM.Config.HexConfigTitle", {i, j}), null, null, cfg, parents, "Hex");
   if (result === null) return;
-  const all = foundry.utils.deepClone(getHexConfigs());
-  const d         = result.data;
-  const hasEnc    = d?.encounters?.length > 0;
-  const isEmpty   = !d || ((!d.tags || !d.tags.length) && !d.name && !hasEnc);
-  if (isEmpty) delete all[key]; else all[key] = d;
+  const all      = foundry.utils.deepClone(getHexConfigs());
+  const d        = result.data;
+  // Preserve fields managed outside the config dialog (Location Viewer will own these)
+  const existing = all[key] ?? {};
+  const merged   = { ...d };
+  for (const f of ["hexNumber", "status", "journalPageUuid", "notes"]) {
+    if (existing[f] !== undefined) merged[f] = existing[f];
+  }
+  const hasEnc  = merged.encounters?.length > 0;
+  const isEmpty = !merged.tags?.length && !merged.name && !hasEnc
+    && merged.hexNumber === undefined && merged.status === undefined
+    && merged.journalPageUuid === undefined && !merged.notes?.length;
+  if (isEmpty) delete all[key]; else all[key] = merged;
   MM._sentHexConfig = foundry.utils.deepClone(all);
   await setSceneFlag("hexConfigs", all);
   renderHexConfigOverlay();

@@ -102,6 +102,12 @@
       "NoInheritedPrimary": "No inherited primary",
       "OnlyOnePrimary": "Only one Primary encounter entry is allowed per level.",
       "TerrainInheritanceUncertain": "Terrain inheritance uncertain in configuration",
+      "HexJournal": "Hex Journal",
+      "HexJournalLabel": "Journal UUID",
+      "HexJournalNotFound": "Journal not found",
+      "StatusOptions": "Hex Status Options",
+      "StatusNewPlaceholder": "New status\u2026",
+      "StatusRestore": "Restore Defaults",
       "Save": "Save",
       "Cancel": "Cancel"
     },

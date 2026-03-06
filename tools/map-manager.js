@@ -729,3 +729,64 @@ export function getRegionAtPoint(x, y) {
   const regionId = getRegionCells()[cellKey(offset.i, offset.j)];
   return regionId ? (getRegions()[regionId] ?? null) : null;
 }
+
+// ── Hex data model ────────────────────────────────────────────────────────────
+//
+// Per-hex data lives in hexConfigs[cellKey(i,j)] alongside the existing
+// encounter/tag config.  These fields are managed outside the paint dialog:
+//   hexNumber      — campaign reference string (e.g. "0412")
+//   status         — string id from mapConfig.statusOptions
+//   journalPageUuid— UUID of a linked JournalEntryPage
+//   notes          — [{ worldTime, partyId, partyName, text }]
+
+export const DEFAULT_STATUS_OPTIONS = [
+  { id: "hidden",     label: "Hidden"     },
+  { id: "discovered", label: "Discovered" },
+  { id: "visited",    label: "Visited"    },
+  { id: "explored",   label: "Explored"   },
+];
+
+/** Returns the configured status options for this map, falling back to defaults. */
+export function getMapStatusOptions() {
+  const cfg = getSceneFlag("mapConfig", {}) ?? {};
+  return cfg.statusOptions ?? DEFAULT_STATUS_OPTIONS;
+}
+
+/** Returns all stored data for a hex cell (may be empty object). */
+export function getHexData(i, j) {
+  return getHexConfigs()[cellKey(i, j)] ?? {};
+}
+
+/**
+ * Merges data into a hex cell's stored record and persists it.
+ * Pass null as data to delete the cell's record entirely.
+ */
+export async function setHexData(i, j, data) {
+  const key     = cellKey(i, j);
+  const configs = foundry.utils.deepClone(getHexConfigs());
+  if (data === null) {
+    delete configs[key];
+  } else {
+    configs[key] = { ...(configs[key] ?? {}), ...data };
+  }
+  await setSceneFlag("hexConfigs", configs);
+}
+
+/**
+ * Appends a note to a hex cell and persists it.
+ * @param {number} i
+ * @param {number} j
+ * @param {string} text        - Note body
+ * @param {string|null} partyId   - Active party id at time of note
+ * @param {string|null} partyName - Active party name at time of note
+ * @returns {Array} The updated notes array
+ */
+export async function addHexNote(i, j, text, partyId = null, partyName = null) {
+  const key     = cellKey(i, j);
+  const configs = foundry.utils.deepClone(getHexConfigs());
+  if (!configs[key]) configs[key] = {};
+  if (!Array.isArray(configs[key].notes)) configs[key].notes = [];
+  configs[key].notes.push({ worldTime: game.time.worldTime, partyId, partyName, text });
+  await setSceneFlag("hexConfigs", configs);
+  return configs[key].notes;
+}
