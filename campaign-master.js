@@ -85,7 +85,7 @@ Hooks.on("getSceneControlButtons", (controls) => {
     title:       game.i18n.localize("CM.Controls.CampaignMaster"),
     icon:        "fa-solid fa-hexagon",
     order:       99,
-    visible:     true,
+    visible:     game.user.isGM,
     activeTool:  "select",
     tools: {
       "select": {

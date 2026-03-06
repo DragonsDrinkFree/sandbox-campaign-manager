@@ -1,6 +1,8 @@
 # v0.x.x
 
 ## Major
-
+- Implemented Localization baseline (Currently English Only)
+- 
 ## Minor
 - Various CSS Changes for visibility.
+- GM control over player view of map overlays.
