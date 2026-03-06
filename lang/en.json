@@ -1,7 +1,7 @@
 {
   "CM": {
     "Controls": {
-      "CampaignMaster": "Campaign Master",
+      "CampaignMaster": "Campaign Manager",
       "Select": "Select",
       "HexPreview": "Hex Preview",
       "TokenTracker": "Token Movement Tracker",
@@ -9,7 +9,7 @@
       "PartyManager": "Party Manager"
     },
     "SceneConfig": {
-      "Title": "Campaign Master Scene Settings",
+      "Title": "Campaign Manager Scene Settings",
       "EnableMapManager": "Enable Map Manager",
       "SceneType": "Scene Type",
       "SceneTypeOverland": "Overland",
@@ -117,7 +117,7 @@
       "Undo": "\u21a9 Undo"
     },
     "TokenTracker": {
-      "Speaker": "Campaign Master",
+      "Speaker": "Campaign Manager",
       "MovedLabel": "{name} moved",
       "Hex": "Hex:",
       "Total": "Total:",
@@ -131,7 +131,7 @@
       "RemainingLabel": "remaining"
     },
     "Encounter": {
-      "Speaker": "Campaign Master",
+      "Speaker": "Campaign Manager",
       "NoEncounterTitle": "No Encounter",
       "Rolled": "Rolled:",
       "Threshold": "threshold:",
@@ -175,9 +175,9 @@
       "ExplorationLabel": "Explore",
       "DerivedResources": "Derived Party Resources",
       "SelectTokenFirst": "Select a token on the canvas first to browse its attributes.",
-      "RestMacroNotFound": "Campaign Master | Rest macro \"{name}\" not found.",
-      "RestSuccess": "Campaign Master | {party} rested \u2014 movement refreshed{budget}.",
-      "RestSuccessNoBudget": "Campaign Master | {party} rested.",
+      "RestMacroNotFound": "Campaign Manager | Rest macro \"{name}\" not found.",
+      "RestSuccess": "Campaign Manager | {party} rested \u2014 movement refreshed{budget}.",
+      "RestSuccessNoBudget": "Campaign Manager | {party} rested.",
       "RestBudget": " to {budget}",
       "NameBlank": "Party name cannot be blank.",
       "NewPartyTitle": "New Party",

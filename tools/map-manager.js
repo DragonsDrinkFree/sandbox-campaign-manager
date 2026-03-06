@@ -3,7 +3,7 @@
    Data model, PIXI layers, paint engine, region border algorithm
    ============================================================ */
 
-export const MODULE_ID = "campaign-master";
+export const MODULE_ID = "sandbox-campaign-manager";
 
 // ── Shared state ──────────────────────────────────────────────────────────────
 
