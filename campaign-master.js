@@ -37,6 +37,12 @@ Hooks.once("init", () => {
   game.settings.register(MODULE_ID, "regionVisible", {
     scope: "client", config: false, type: Boolean, default: true,
   });
+  game.settings.register(MODULE_ID, "terrainVisiblePlayers", {
+    scope: "world", config: false, type: Boolean, default: false,
+  });
+  game.settings.register(MODULE_ID, "regionVisiblePlayers", {
+    scope: "world", config: false, type: Boolean, default: false,
+  });
   game.settings.register(MODULE_ID, "parties", {
     scope: "world", config: false, type: Object, default: {},
   });
@@ -53,6 +59,12 @@ Hooks.once("init", () => {
 function _isOverlandScene() {
   const ss = getSceneSettings();
   return ss.enabled === true && ss.sceneType === "overland";
+}
+
+// Returns effective PIXI layer visibility for the current user:
+// GMs use their own client toggle; players use the GM-controlled world setting.
+function _effectiveVisible(gmVisible, playerSettingKey) {
+  return game.user.isGM ? gmVisible : game.settings.get(MODULE_ID, playerSettingKey);
 }
 
 // Extracted helper — avoids repeating the long dependency object everywhere.
@@ -158,8 +170,8 @@ Hooks.on("canvasReady", async () => {
   MM.terrainVisible = game.settings.get(MODULE_ID, "terrainVisible");
   MM.regionVisible  = game.settings.get(MODULE_ID, "regionVisible");
   const mmEnabled = _isOverlandScene();
-  if (MM.terrainGfx)   MM.terrainGfx.visible   = mmEnabled && MM.terrainVisible;
-  if (MM.regionGfx)    MM.regionGfx.visible     = mmEnabled && MM.regionVisible;
+  if (MM.terrainGfx)   MM.terrainGfx.visible   = mmEnabled && _effectiveVisible(MM.terrainVisible, "terrainVisiblePlayers");
+  if (MM.regionGfx)    MM.regionGfx.visible     = mmEnabled && _effectiveVisible(MM.regionVisible, "regionVisiblePlayers");
   if (MM.hexConfigGfx) MM.hexConfigGfx.visible  = mmEnabled;
 
   // Auto-manage tools: tracker on by default for overland, both off+hidden otherwise
@@ -190,8 +202,8 @@ Hooks.on("updateScene", (scene, changes) => {
   refreshPanelLists();
   if (changes.flags[MODULE_ID].sceneSettings !== undefined) {
     const mmEnabled = _isOverlandScene();
-    if (MM.terrainGfx)   MM.terrainGfx.visible   = mmEnabled && MM.terrainVisible;
-    if (MM.regionGfx)    MM.regionGfx.visible     = mmEnabled && MM.regionVisible;
+    if (MM.terrainGfx)   MM.terrainGfx.visible   = mmEnabled && _effectiveVisible(MM.terrainVisible, "terrainVisiblePlayers");
+    if (MM.regionGfx)    MM.regionGfx.visible     = mmEnabled && _effectiveVisible(MM.regionVisible, "regionVisiblePlayers");
     if (MM.hexConfigGfx) MM.hexConfigGfx.visible  = mmEnabled;
     if (mmEnabled) {
       game.settings.set(MODULE_ID, "trackerActive", true);
@@ -205,6 +217,16 @@ Hooks.on("updateScene", (scene, changes) => {
     }
     ui.controls.render({ reset: true }); // sceneSettings changed — rebuild button visibility
   }
+});
+
+// Re-evaluate PIXI layer visibility for players when the GM changes the world toggle.
+Hooks.on("updateSetting", (setting) => {
+  if (game.user.isGM) return;
+  const key = setting.key;
+  if (key !== `${MODULE_ID}.terrainVisiblePlayers` && key !== `${MODULE_ID}.regionVisiblePlayers`) return;
+  const mmEnabled = _isOverlandScene();
+  if (MM.terrainGfx) MM.terrainGfx.visible = mmEnabled && game.settings.get(MODULE_ID, "terrainVisiblePlayers");
+  if (MM.regionGfx)  MM.regionGfx.visible  = mmEnabled && game.settings.get(MODULE_ID, "regionVisiblePlayers");
 });
 
 // ── Scene Configuration UI ────────────────────────────────────────────────────

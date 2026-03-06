@@ -56,6 +56,9 @@
       "Delete": "Delete",
       "ToggleTerrain": "Toggle terrain fills",
       "ToggleRegions": "Toggle region borders",
+      "PlayersSee": "Players see:",
+      "ToggleTerrainPlayers": "Toggle terrain fills for players",
+      "ToggleRegionsPlayers": "Toggle region borders for players",
       "Close": "Close"
     },
     "Config": {

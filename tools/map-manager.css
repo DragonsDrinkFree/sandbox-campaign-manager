@@ -80,6 +80,49 @@
 .cm-panel-header button:hover    { background: #333; color: #fff; }
 .cm-panel-header button.active   { background: #1a3a1a; border-color: #4a7c4e; color: #6dbf72; }
 
+/* ── Player visibility row ── */
+.cm-player-vis-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 12px;
+  background: #0d0d0d;
+  border-bottom: 1px solid #2a2a2a;
+  font-size: 11px;
+  color: #666;
+}
+.cm-player-vis-row span {
+  flex: 1;
+}
+.cm-player-vis-row button {
+  background: none;
+  border: 1px solid #444;
+  border-radius: 4px;
+  color: #aaa;
+  cursor: pointer;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  font-size: 11px;
+  padding: 0 5px;
+  transition: background 0.15s, color 0.15s;
+  flex-shrink: 0;
+}
+.cm-player-vis-row button:hover  { background: #333; color: #fff; }
+.cm-player-vis-row button.active { background: #1a2a3a; border-color: #4a6a8e; color: #7ab0dd; }
+.cm-player-vis-row button::after {
+  font-family: "Font Awesome 6 Free";
+  font-weight: 900;
+  font-size: 7px;
+  opacity: 0.8;
+  content: "\f070"; /* fa-eye-slash — hidden by default */
+}
+.cm-player-vis-row button[data-pv="on"]::after {
+  content: "\f06e"; /* fa-eye — visible */
+}
+
 /* ── Map Config button ── */
 .cm-map-config-row {
   padding: 8px 12px;

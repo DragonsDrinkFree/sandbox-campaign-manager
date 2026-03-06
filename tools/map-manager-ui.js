@@ -72,6 +72,20 @@ function _panelHTML() {
     </div>
   </div>
 
+  <div class="cm-player-vis-row">
+    <span>${game.i18n.localize("CM.MapManager.PlayersSee")}</span>
+    <button id="cm-toggle-terrain-players" title="${game.i18n.localize("CM.MapManager.ToggleTerrainPlayers")}"
+      class="${game.settings.get(MODULE_ID, "terrainVisiblePlayers") ? "active" : ""}"
+      data-pv="${game.settings.get(MODULE_ID, "terrainVisiblePlayers") ? "on" : "off"}">
+      <i class="fa-solid fa-mountain"></i>
+    </button>
+    <button id="cm-toggle-region-players" title="${game.i18n.localize("CM.MapManager.ToggleRegionsPlayers")}"
+      class="${game.settings.get(MODULE_ID, "regionVisiblePlayers") ? "active" : ""}"
+      data-pv="${game.settings.get(MODULE_ID, "regionVisiblePlayers") ? "on" : "off"}">
+      <i class="fa-solid fa-border-all"></i>
+    </button>
+  </div>
+
   <div class="cm-map-config-row">
     <button id="cm-map-config" class="cm-map-config-btn">
       <i class="fa-solid fa-gear"></i> ${game.i18n.localize("CM.MapManager.MapConfig")}
@@ -174,6 +188,22 @@ function _bindEvents(panel) {
     game.settings.set(MODULE_ID, "regionVisible", MM.regionVisible);
     if (MM.regionGfx) MM.regionGfx.visible = MM.regionVisible;
     e.currentTarget.classList.toggle("active", MM.regionVisible);
+  });
+
+  // Player visibility toggles
+  panel.querySelector("#cm-toggle-terrain-players").addEventListener("click", async (e) => {
+    const btn  = e.currentTarget;
+    const next = !game.settings.get(MODULE_ID, "terrainVisiblePlayers");
+    await game.settings.set(MODULE_ID, "terrainVisiblePlayers", next);
+    btn.classList.toggle("active", next);
+    btn.dataset.pv = next ? "on" : "off";
+  });
+  panel.querySelector("#cm-toggle-region-players").addEventListener("click", async (e) => {
+    const btn  = e.currentTarget;
+    const next = !game.settings.get(MODULE_ID, "regionVisiblePlayers");
+    await game.settings.set(MODULE_ID, "regionVisiblePlayers", next);
+    btn.classList.toggle("active", next);
+    btn.dataset.pv = next ? "on" : "off";
   });
 
   // Map Config
