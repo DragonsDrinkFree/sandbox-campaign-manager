@@ -292,7 +292,7 @@ function _getBoundaryEdges(compSet, shape) {
   return edges;
 }
 
-const REGION_LINE_WIDTH = 3;
+const REGION_LINE_WIDTH = 12;
 
 function _drawInsetEdges(gfx, edges, color) {
   const inset = REGION_LINE_WIDTH / 2;
@@ -412,8 +412,13 @@ export function renderCursorPreview(worldX, worldY) {
   const region = !MM.erasing && MM.activeRegionId
     ? getRegions()[MM.activeRegionId] : null;
 
+  // Pre-fetch cell data once for erase-hit detection
+  const terrainCells = MM.erasing ? (MM._pendingTerrain ?? getTerrainCells()) : null;
+  const regionCells  = MM.erasing ? (MM._pendingRegion  ?? getRegionCells())  : null;
+
   for (const { i, j } of offsets) {
     const center = canvas.grid.getCenterPoint({ i, j });
+    const key    = `${i},${j}`;
 
     if (MM.erasing && MM.eraseTerrain) {
       _drawCursorCell(MM.cursorGfx, center, shape, 0xe07070, 0xff4444, 0.2, 1);
@@ -427,6 +432,15 @@ export function renderCursorPreview(worldX, worldY) {
     } else if (region) {
       const c = parseInt(region.color.replace("#", ""), 16);
       _drawCursorCell(MM.cursorGfx, center, shape, c, c, 0.1, 2);
+    }
+
+    // White overlay on cells that will actually be erased (have data to remove)
+    if (MM.erasing) {
+      const hasTerrain = MM.eraseTerrain && terrainCells && key in terrainCells;
+      const hasRegion  = MM.eraseRegion  && regionCells  && key in regionCells;
+      if (hasTerrain || hasRegion) {
+        _drawCursorCell(MM.cursorGfx, center, shape, 0xffffff, 0x000000, 0.3, 0);
+      }
     }
   }
 }
