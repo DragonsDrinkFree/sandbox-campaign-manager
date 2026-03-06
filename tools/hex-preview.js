@@ -64,14 +64,14 @@ function _updatePanel(worldX, worldY, screenX, screenY) {
     if (hasTerrain) {
       html += `<div class="cm-hp-row">
         <span class="cm-hp-swatch" style="background:${terrain.color}"></span>
-        <span class="cm-hp-lbl">Terrain</span>
+        <span class="cm-hp-lbl">${game.i18n.localize("CM.HexPreview.Terrain")}</span>
         <span class="cm-hp-val">${terrain.name}</span>
       </div>`;
     }
     if (hasRegion) {
       html += `<div class="cm-hp-row">
         <span class="cm-hp-swatch" style="background:${region.color}"></span>
-        <span class="cm-hp-lbl">Region</span>
+        <span class="cm-hp-lbl">${game.i18n.localize("CM.HexPreview.Region")}</span>
         <span class="cm-hp-val">${region.name}</span>
       </div>`;
     }
@@ -92,7 +92,7 @@ function _updatePanel(worldX, worldY, screenX, screenY) {
     const tableDoc  = enc.uuid ? fromUuidSync(enc.uuid) : null;
     const tableName = tableDoc?.name ?? enc.uuid ?? "—";
     html += `<div class="cm-hp-section">
-      <div class="cm-hp-enc-label">Encounter</div>
+      <div class="cm-hp-enc-label">${game.i18n.localize("CM.HexPreview.Encounter")}</div>
       <div class="cm-hp-enc-name">${tableName}</div>
       <div class="cm-hp-enc-from">via ${enc.inheritedFrom}</div>
     </div>`;

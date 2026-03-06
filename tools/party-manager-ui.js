@@ -93,10 +93,10 @@ function _ensurePanel() {
   el.id = "cm-party-manager";
   el.innerHTML = `
     <div class="cm-panel-header" id="cm-pm-header">
-      <span><i class="fa-solid fa-users" style="margin-right:6px;"></i>Party Manager</span>
+      <span><i class="fa-solid fa-users" style="margin-right:6px;"></i>${game.i18n.localize("CM.PartyManager.Title")}</span>
       <div class="cm-header-actions">
-        <button id="cm-pm-config-btn" title="Configure actor data paths"><i class="fa-solid fa-gear"></i></button>
-        <button id="cm-pm-close-btn"  title="Close"><i class="fa-solid fa-times"></i></button>
+        <button id="cm-pm-config-btn" title="${game.i18n.localize("CM.PartyManager.Configure")}"><i class="fa-solid fa-gear"></i></button>
+        <button id="cm-pm-close-btn"  title="${game.i18n.localize("CM.PartyManager.Close")}"><i class="fa-solid fa-times"></i></button>
       </div>
     </div>
 
@@ -106,53 +106,53 @@ function _ensurePanel() {
       <div class="cm-pm-section">
         <div class="cm-pm-row">
           <select id="cm-pm-select" class="cm-pm-select"></select>
-          <button id="cm-pm-new-btn"    class="cm-pm-icon-btn" title="New party"><i class="fa-solid fa-plus"></i></button>
-          <button id="cm-pm-rename-btn" class="cm-pm-icon-btn" title="Rename party"><i class="fa-solid fa-pen"></i></button>
-          <button id="cm-pm-delete-btn" class="cm-pm-icon-btn cm-pm-danger" title="Delete party"><i class="fa-solid fa-trash"></i></button>
+          <button id="cm-pm-new-btn"    class="cm-pm-icon-btn" title="${game.i18n.localize("CM.PartyManager.NewParty")}"><i class="fa-solid fa-plus"></i></button>
+          <button id="cm-pm-rename-btn" class="cm-pm-icon-btn" title="${game.i18n.localize("CM.PartyManager.RenameParty")}"><i class="fa-solid fa-pen"></i></button>
+          <button id="cm-pm-delete-btn" class="cm-pm-icon-btn cm-pm-danger" title="${game.i18n.localize("CM.PartyManager.DeleteParty")}"><i class="fa-solid fa-trash"></i></button>
         </div>
       </div>
 
       <!-- ── World time ── -->
       <div class="cm-pm-section" id="cm-pm-time-section" style="display:none;">
-        <div class="cm-pm-section-label">Party Time</div>
+        <div class="cm-pm-section-label">${game.i18n.localize("CM.PartyManager.PartyTime")}</div>
         <div class="cm-pm-time-row">
-          <span id="cm-pm-sync-dot" class="cm-pm-sync cm-pm-sync-none" title="No time saved">●</span>
-          <span id="cm-pm-time-delta" class="cm-pm-time-delta">No time saved</span>
-          <button id="cm-pm-time-save" class="cm-pm-btn-sm">Save</button>
-          <button id="cm-pm-time-load" class="cm-pm-btn-sm">Load</button>
+          <span id="cm-pm-sync-dot" class="cm-pm-sync cm-pm-sync-none" title="${game.i18n.localize("CM.PartyManager.NoTimeSaved")}">●</span>
+          <span id="cm-pm-time-delta" class="cm-pm-time-delta">${game.i18n.localize("CM.PartyManager.NoTimeSaved")}</span>
+          <button id="cm-pm-time-save" class="cm-pm-btn-sm">${game.i18n.localize("CM.PartyManager.SaveTime")}</button>
+          <button id="cm-pm-time-load" class="cm-pm-btn-sm">${game.i18n.localize("CM.PartyManager.LoadTime")}</button>
         </div>
       </div>
 
       <!-- ── Party members ── -->
       <div class="cm-pm-section" id="cm-pm-members-section" style="display:none;">
         <div class="cm-pm-section-label">
-          Party Members
-          <span class="cm-pm-drop-hint">drop actor here</span>
+          ${game.i18n.localize("CM.PartyManager.PartyMembers")}
+          <span class="cm-pm-drop-hint">${game.i18n.localize("CM.PartyManager.DropActorHint")}</span>
         </div>
         <div id="cm-pm-members" class="cm-pm-drop-zone">
-          <div class="cm-pm-empty">No members — drag actors here.</div>
+          <div class="cm-pm-empty">${game.i18n.localize("CM.PartyManager.NoMembers")}</div>
         </div>
       </div>
 
       <!-- ── Party token ── -->
       <div class="cm-pm-section" id="cm-pm-token-section" style="display:none;">
         <div class="cm-pm-section-label">
-          Party Token
-          <span class="cm-pm-drop-hint">drop actor here</span>
+          ${game.i18n.localize("CM.PartyManager.PartyToken")}
+          <span class="cm-pm-drop-hint">${game.i18n.localize("CM.PartyManager.DropActorHint")}</span>
         </div>
         <div id="cm-pm-token-zone" class="cm-pm-drop-zone cm-pm-single-zone">
-          <div class="cm-pm-empty">No party token — drag an actor here.</div>
+          <div class="cm-pm-empty">${game.i18n.localize("CM.PartyManager.NoPartyToken")}</div>
         </div>
         <div class="cm-pm-time-row" style="margin-top:4px;">
-          <button id="cm-pm-rest-btn" class="cm-pm-btn-sm" title="Rest party — resets movement to full budget">
-            <i class="fa-solid fa-campground" style="margin-right:4px;"></i>Rest
+          <button id="cm-pm-rest-btn" class="cm-pm-btn-sm" title="${game.i18n.localize("CM.PartyManager.RestTitle")}">
+            <i class="fa-solid fa-campground" style="margin-right:4px;"></i>${game.i18n.localize("CM.PartyManager.Rest")}
           </button>
           <label id="cm-pm-overland-label" class="cm-pm-override-lbl" style="display:none;">
-            <span>Overland</span>
+            <span>${game.i18n.localize("CM.PartyManager.OverlandLabel")}</span>
             <input type="number" id="cm-pm-overland-max" class="cm-pm-override-input" min="0" step="1" placeholder="—" />
           </label>
           <label id="cm-pm-exploration-label" class="cm-pm-override-lbl" style="display:none;">
-            <span>Explore</span>
+            <span>${game.i18n.localize("CM.PartyManager.ExplorationLabel")}</span>
             <input type="number" id="cm-pm-exploration-max" class="cm-pm-override-input" min="0" step="1" placeholder="—" />
           </label>
         </div>
@@ -185,7 +185,7 @@ function _renderSelector() {
   const parties  = getParties();
   const activeId = getActivePartyId();
 
-  sel.innerHTML = `<option value="">— No Active Party —</option>` +
+  sel.innerHTML = `<option value="">${game.i18n.localize("CM.PartyManager.NoActiveParty")}</option>` +
     Object.values(parties)
       .sort((a, b) => a.name.localeCompare(b.name))
       .map(p => `<option value="${p.id}" ${p.id === activeId ? "selected" : ""}>${p.name}</option>`)
@@ -210,19 +210,19 @@ function _refreshTimeSection() {
   const dot     = PM.panelEl.querySelector("#cm-pm-sync-dot");
 
   if (party.timestamp == null) {
-    if (deltaEl) { deltaEl.textContent = "No time saved"; deltaEl.className = "cm-pm-time-delta"; }
-    if (dot)     { dot.className = "cm-pm-sync cm-pm-sync-none"; dot.title = "No time saved for this party"; }
+    if (deltaEl) { deltaEl.textContent = game.i18n.localize("CM.PartyManager.NoTimeSaved"); deltaEl.className = "cm-pm-time-delta"; }
+    if (dot)     { dot.className = "cm-pm-sync cm-pm-sync-none"; dot.title = game.i18n.localize("CM.PartyManager.NoSavedTime"); }
     return;
   }
 
   const inSync = Math.abs(game.time.worldTime - party.timestamp) < 2;
   if (deltaEl) {
-    deltaEl.textContent = inSync ? "In Sync with World" : formatTimeDelta(party.timestamp, game.time.worldTime);
+    deltaEl.textContent = inSync ? game.i18n.localize("CM.PartyManager.InSync") : formatTimeDelta(party.timestamp, game.time.worldTime);
     deltaEl.className   = `cm-pm-time-delta${inSync ? " cm-pm-time-insync" : ""}`;
   }
   if (dot) {
     dot.className = `cm-pm-sync ${inSync ? "cm-pm-sync-ok" : "cm-pm-sync-off"}`;
-    dot.title     = inSync ? "World time matches party" : "World time differs from party's saved time";
+    dot.title     = inSync ? game.i18n.localize("CM.PartyManager.InSync") : game.i18n.localize("CM.PartyManager.TimeDiffers");
   }
 }
 
@@ -234,7 +234,7 @@ function _renderMembers() {
   const party = getActiveParty();
   const cfg   = getPartyConfig();
   if (!party?.members?.length) {
-    zone.innerHTML = `<div class="cm-pm-empty">No members — drag actors here.</div>`;
+    zone.innerHTML = `<div class="cm-pm-empty">${game.i18n.localize("CM.PartyManager.NoMembers")}</div>`;
     return;
   }
   zone.innerHTML = party.members.map(id => _memberRowHtml(id, cfg, "member")).join("");
@@ -262,7 +262,7 @@ function _renderToken() {
     .filter(f => f.computed != null);
 
   if (!party?.partyTokenId && !derived.length) {
-    zone.innerHTML = `<div class="cm-pm-empty">No party token — drag an actor here.</div>`;
+    zone.innerHTML = `<div class="cm-pm-empty">${game.i18n.localize("CM.PartyManager.NoPartyToken")}</div>`;
     return;
   }
 
@@ -272,7 +272,7 @@ function _renderToken() {
   if (derived.length) {
     const movementType = (getMapConfig() ?? {}).movementType ?? "untracked";
     html += `<div class="cm-pm-derived-section">
-      <div class="cm-pm-derived-hdr">Derived Party Resources</div>
+      <div class="cm-pm-derived-hdr">${game.i18n.localize("CM.PartyManager.DerivedResources")}</div>
       ${derived.map(f => {
         let valStr = String(f.computed);
         if (f.id === movementType && party?.movementRemaining != null) {
@@ -445,17 +445,17 @@ function _bindDropZone(zone, slot) {
 
 function _promptNewParty() {
   const d = new Dialog({
-    title: "New Party",
+    title: game.i18n.localize("CM.PartyManager.NewPartyTitle"),
     content: `<form style="padding:4px 0;">
-      <label style="display:block;margin-bottom:4px;font-size:12px;color:#aaa;">Party Name</label>
+      <label style="display:block;margin-bottom:4px;font-size:12px;color:#aaa;">${game.i18n.localize("CM.PartyManager.NewPartyPlaceholder")}</label>
       <input id="cm-pm-new-name" type="text" style="width:100%;box-sizing:border-box;" placeholder="My Party" />
     </form>`,
     buttons: {
       ok: {
-        label: "Create",
+        label: game.i18n.localize("CM.PartyManager.NewParty"),
         callback: async (html) => {
           const name = html.find("#cm-pm-new-name").val().trim();
-          if (!name) return ui.notifications.warn("Party name cannot be blank.");
+          if (!name) return ui.notifications.warn(game.i18n.localize("CM.PartyManager.NameBlank"));
           const parties = foundry.utils.deepClone(getParties());
           const id = newPartyId();
           parties[id] = { id, name, timestamp: null, members: [], partyTokenId: null };
@@ -464,7 +464,7 @@ function _promptNewParty() {
           _render();
         },
       },
-      cancel: { label: "Cancel" },
+      cancel: { label: game.i18n.localize("CM.Config.Cancel") },
     },
     default: "ok",
   }, { classes: ["cm-config-dialog-app"], width: 360 });
@@ -476,18 +476,18 @@ function _promptRenameParty() {
   const party = getActiveParty();
   if (!party) return;
   const d = new Dialog({
-    title: "Rename Party",
+    title: game.i18n.localize("CM.PartyManager.RenameTitle"),
     content: `<form style="padding:4px 0;">
-      <label style="display:block;margin-bottom:4px;font-size:12px;color:#aaa;">Party Name</label>
+      <label style="display:block;margin-bottom:4px;font-size:12px;color:#aaa;">${game.i18n.localize("CM.PartyManager.RenameLabel")}</label>
       <input id="cm-pm-rename-val" type="text" style="width:100%;box-sizing:border-box;"
              value="${party.name.replace(/"/g, "&quot;")}" />
     </form>`,
     buttons: {
       ok: {
-        label: "Rename",
+        label: game.i18n.localize("CM.PartyManager.RenameButton"),
         callback: async (html) => {
           const name = html.find("#cm-pm-rename-val").val().trim();
-          if (!name) return ui.notifications.warn("Party name cannot be blank.");
+          if (!name) return ui.notifications.warn(game.i18n.localize("CM.PartyManager.NameBlank"));
           const parties = foundry.utils.deepClone(getParties());
           if (!parties[party.id]) return;
           parties[party.id].name = name;
@@ -495,7 +495,7 @@ function _promptRenameParty() {
           _render();
         },
       },
-      cancel: { label: "Cancel" },
+      cancel: { label: game.i18n.localize("CM.Config.Cancel") },
     },
     default: "ok",
   }, { classes: ["cm-config-dialog-app"], width: 360 });
@@ -507,8 +507,8 @@ function _promptDeleteParty() {
   const party = getActiveParty();
   if (!party) return;
   Dialog.confirm({
-    title: "Delete Party",
-    content: `<p>Permanently delete <b>${party.name}</b>?</p><p>All saved time, members, and data for this party will be lost.</p>`,
+    title: game.i18n.localize("CM.PartyManager.DeleteTitle"),
+    content: game.i18n.format("CM.PartyManager.DeleteContent", {name: party.name}),
     yes: async () => {
       const parties = foundry.utils.deepClone(getParties());
       delete parties[party.id];
@@ -534,11 +534,11 @@ async function _saveTime() {
 
 async function _loadTime() {
   const party = getActiveParty();
-  if (!party || party.timestamp == null) return ui.notifications.warn("No saved time for this party.");
+  if (!party || party.timestamp == null) return ui.notifications.warn(game.i18n.localize("CM.PartyManager.NoSavedTime"));
   const target = party.timestamp;
   Dialog.confirm({
-    title: "Load Party Time",
-    content: `<p>Set world time to party's saved time?</p><p><b>${formatTimeDelta(target, game.time.worldTime) ?? "In Sync with World"}</b></p>`,
+    title: game.i18n.localize("CM.PartyManager.LoadTimeTitle"),
+    content: game.i18n.format("CM.PartyManager.LoadTimeContent", {timeDelta: formatTimeDelta(target, game.time.worldTime) ?? game.i18n.localize("CM.PartyManager.InSync")}),
     yes: async () => {
       const delta = target - game.time.worldTime;
       if (delta !== 0) await game.time.advance(delta);
@@ -557,7 +557,7 @@ async function _rest() {
   if (cfg.restMacro?.trim()) {
     const macro = game.macros.getName(cfg.restMacro.trim()) ?? game.macros.get(cfg.restMacro.trim());
     if (macro) await macro.execute();
-    else ui.notifications.warn(`Campaign Master | Rest macro "${cfg.restMacro}" not found.`);
+    else ui.notifications.warn(game.i18n.format("CM.PartyManager.RestMacroNotFound", {name: cfg.restMacro}));
   }
 
   // Restore movement unless the option is disabled
@@ -580,9 +580,9 @@ async function _rest() {
     await saveParties(parties);
     Hooks.call("cm:partyRest", party.id);
     _renderToken();
-    ui.notifications.info(`Campaign Master | ${party.name} rested — movement refreshed${budget != null ? ` to ${budget}` : ""}.`);
+    ui.notifications.info(game.i18n.format("CM.PartyManager.RestSuccess", {party: party.name, budget: budget != null ? game.i18n.format("CM.PartyManager.RestBudget", {budget}) : ""}));
   } else {
-    ui.notifications.info(`Campaign Master | ${party.name} rested.`);
+    ui.notifications.info(game.i18n.format("CM.PartyManager.RestSuccessNoBudget", {party: party.name}));
   }
 }
 
@@ -590,7 +590,7 @@ async function _rest() {
 
 async function _addMember(actorId, slot) {
   const party = getActiveParty();
-  if (!party) return ui.notifications.warn("No active party.");
+  if (!party) return ui.notifications.warn(game.i18n.localize("CM.PartyManager.NoActivePartyWarning"));
   const parties = foundry.utils.deepClone(getParties());
   const p = parties[party.id];
 
@@ -665,29 +665,29 @@ function _trackedFieldRowHtml(f) {
   const cm = f.type === "currmax";
   return `<div class="cm-cfg-field-row" data-id="${f.id}">
     <select class="cm-cfg-type">
-      <option value="single"  ${!cm ? "selected" : ""}>Single</option>
-      <option value="currmax" ${cm  ? "selected" : ""}>Curr/Max</option>
+      <option value="single"  ${!cm ? "selected" : ""}>${game.i18n.localize("CM.PartyConfig.TypeSingle")}</option>
+      <option value="currmax" ${cm  ? "selected" : ""}>${game.i18n.localize("CM.PartyConfig.TypeCurrMax")}</option>
     </select>
     <div class="cm-cfg-colors">
-      <input type="color" class="cm-cfg-color"     value="${f.color    || "#aaaaaa"}" title="Value colour" />
-      <input type="color" class="cm-cfg-color-max" value="${f.colorMax || "#666666"}" title="Max colour" style="visibility:${cm ? "visible" : "hidden"}" />
+      <input type="color" class="cm-cfg-color"     value="${f.color    || "#aaaaaa"}" title="${game.i18n.localize("CM.PartyConfig.ValueColor")}" />
+      <input type="color" class="cm-cfg-color-max" value="${f.colorMax || "#666666"}" title="${game.i18n.localize("CM.PartyConfig.MaxColor")}" style="visibility:${cm ? "visible" : "hidden"}" />
     </div>
-    <input type="text" class="cm-cfg-label" value="${(f.label || "").replace(/"/g, "&quot;")}" placeholder="Label" />
+    <input type="text" class="cm-cfg-label" value="${(f.label || "").replace(/"/g, "&quot;")}" placeholder="${game.i18n.localize("CM.PartyConfig.Label")}" />
     <div class="cm-cfg-paths">
       <div class="cm-cfg-path-row">
-        <input type="text" class="cm-cfg-path" value="${(f.path || "").replace(/"/g, "&quot;")}" placeholder="dot.path" />
-        <button class="cm-cfg-path-inspect" type="button" title="Browse token attributes"><i class="fa-solid fa-eye"></i></button>
+        <input type="text" class="cm-cfg-path" value="${(f.path || "").replace(/"/g, "&quot;")}" placeholder="${game.i18n.localize("CM.PartyConfig.DotPath")}" />
+        <button class="cm-cfg-path-inspect" type="button" title="${game.i18n.localize("CM.PartyConfig.BrowseAttributes")}"><i class="fa-solid fa-eye"></i></button>
       </div>
       <div class="cm-cfg-path-row cm-cfg-max-row" style="display:${cm ? "" : "none"}">
-        <input type="text" class="cm-cfg-path-max" value="${(f.pathMax || "").replace(/"/g, "&quot;")}" placeholder="max path" />
-        <button class="cm-cfg-path-inspect" type="button" title="Browse token attributes"><i class="fa-solid fa-eye"></i></button>
+        <input type="text" class="cm-cfg-path-max" value="${(f.pathMax || "").replace(/"/g, "&quot;")}" placeholder="${game.i18n.localize("CM.PartyConfig.MaxPath")}" />
+        <button class="cm-cfg-path-inspect" type="button" title="${game.i18n.localize("CM.PartyConfig.BrowseAttributes")}"><i class="fa-solid fa-eye"></i></button>
       </div>
       <label class="cm-cfg-max-row cm-cfg-pct-label" style="display:${cm ? "flex" : "none"}">
         <input type="checkbox" class="cm-cfg-show-pct" ${f.showPct ? "checked" : ""} />
-        <span>Show %</span>
+        <span>${game.i18n.localize("CM.PartyConfig.ShowPercent")}</span>
       </label>
     </div>
-    <button class="cm-cfg-remove" title="Remove">×</button>
+    <button class="cm-cfg-remove" title="${game.i18n.localize("CM.PartyConfig.Remove")}">×</button>
   </div>`;
 }
 
@@ -695,20 +695,20 @@ function _derivedFieldRowHtml(f, reserved) {
   const dv = f.derivation ?? "lowest";
   return `<div class="cm-cfg-derived-row" data-id="${f.id}">
     <select class="cm-cfg-deriv">
-      <option value="lowest"  ${dv === "lowest"  ? "selected" : ""}>Lowest</option>
-      <option value="max"     ${dv === "max"      ? "selected" : ""}>Highest</option>
-      <option value="average" ${dv === "average"  ? "selected" : ""}>Average</option>
-      <option value="total"   ${dv === "total"    ? "selected" : ""}>Total</option>
+      <option value="lowest"  ${dv === "lowest"  ? "selected" : ""}>${game.i18n.localize("CM.PartyConfig.Lowest")}</option>
+      <option value="max"     ${dv === "max"      ? "selected" : ""}>${game.i18n.localize("CM.PartyConfig.Highest")}</option>
+      <option value="average" ${dv === "average"  ? "selected" : ""}>${game.i18n.localize("CM.PartyConfig.Average")}</option>
+      <option value="total"   ${dv === "total"    ? "selected" : ""}>${game.i18n.localize("CM.PartyConfig.Total")}</option>
     </select>
     <input type="color" class="cm-cfg-color" value="${f.color || "#8899bb"}" />
-    <input type="text" class="cm-cfg-label" value="${(f.label || "").replace(/"/g, "&quot;")}" placeholder="Label" />
+    <input type="text" class="cm-cfg-label" value="${(f.label || "").replace(/"/g, "&quot;")}" placeholder="${game.i18n.localize("CM.PartyConfig.Label")}" />
     <div class="cm-cfg-paths">
       <div class="cm-cfg-path-row">
-        <input type="text" class="cm-cfg-path" value="${(f.path || "").replace(/"/g, "&quot;")}" placeholder="dot.path (blank = disabled)" />
-        <button class="cm-cfg-path-inspect" type="button" title="Browse token attributes"><i class="fa-solid fa-eye"></i></button>
+        <input type="text" class="cm-cfg-path" value="${(f.path || "").replace(/"/g, "&quot;")}" placeholder="${game.i18n.localize("CM.PartyConfig.DotPath")}" />
+        <button class="cm-cfg-path-inspect" type="button" title="${game.i18n.localize("CM.PartyConfig.BrowseAttributes")}"><i class="fa-solid fa-eye"></i></button>
       </div>
     </div>
-    <button class="cm-cfg-remove" ${reserved ? `disabled title="Cannot remove default fields"` : `title="Remove"`}>×</button>
+    <button class="cm-cfg-remove" ${reserved ? `disabled title="${game.i18n.localize("CM.PartyConfig.CannotRemoveDefault")}"` : `title="${game.i18n.localize("CM.PartyConfig.Remove")}"`}>×</button>
   </div>`;
 }
 
@@ -741,7 +741,7 @@ function _openAttributeInspector(targetInput) {
   const token = canvas.tokens?.controlled?.[0];
   const actor = token?.actor ?? null;
   if (!actor) {
-    ui.notifications.warn("Select a token on the canvas first to browse its attributes.");
+    ui.notifications.warn(game.i18n.localize("CM.PartyManager.SelectTokenFirst"));
     return;
   }
 
@@ -750,23 +750,23 @@ function _openAttributeInspector(targetInput) {
     `<div class="cm-attr-row" data-path="${path.replace(/"/g, "&quot;")}">
       <span class="cm-attr-path">${path}</span>
       <span class="cm-attr-val">${String(value).slice(0, 30)}</span>
-      <button class="cm-attr-use" type="button" title="Use this path"><i class="fa-solid fa-plus"></i></button>
+      <button class="cm-attr-use" type="button" title="${game.i18n.localize("CM.PartyConfig.UseThisPath")}"><i class="fa-solid fa-plus"></i></button>
     </div>`
   ).join("");
 
   const content = `<div class="cm-attr-inspector">
     <div class="cm-attr-search-row">
       <i class="fa-solid fa-magnifying-glass"></i>
-      <input id="cm-attr-search" type="text" placeholder="Filter attributes…" />
+      <input id="cm-attr-search" type="text" placeholder="${game.i18n.localize("CM.PartyConfig.FilterPlaceholder")}" />
     </div>
-    <div class="cm-attr-actor-name">Token: <b>${actor.name}</b></div>
-    <div id="cm-attr-list" class="cm-attr-list">${rowsHtml || '<div class="cm-pm-empty">No attributes found.</div>'}</div>
+    <div class="cm-attr-actor-name">${game.i18n.localize("CM.PartyConfig.TokenLabel")} <b>${actor.name}</b></div>
+    <div id="cm-attr-list" class="cm-attr-list">${rowsHtml || `<div class="cm-pm-empty">${game.i18n.localize("CM.PartyConfig.NoAttributes")}</div>`}</div>
   </div>`;
 
   const insp = new Dialog({
-    title: "Browse Token Attributes",
+    title: game.i18n.localize("CM.PartyConfig.InspectTitle"),
     content,
-    buttons: { close: { label: "Close" } },
+    buttons: { close: { label: game.i18n.localize("CM.PartyManager.Close") } },
     default: "close",
   }, { classes: ["cm-config-dialog-app"], width: 440, height: 480, resizable: true });
 
@@ -867,7 +867,7 @@ function _openConfigDialog() {
   const derived = _mergeDefaultDerived(foundry.utils.deepClone(cfg.derivedFields ?? []));
 
   const trackedHtml = tracked.map(_trackedFieldRowHtml).join("") ||
-    `<div class="cm-pm-empty" id="cm-cfg-tracked-empty">No fields — click + to add one.</div>`;
+    `<div class="cm-pm-empty" id="cm-cfg-tracked-empty">${game.i18n.localize("CM.PartyConfig.NoFields")}</div>`;
   const derivedHtml = derived.map(f => _derivedFieldRowHtml(f, RESERVED_DERIVED_IDS.has(f.id))).join("");
 
   const restRestoresMovement = cfg.restRestoresMovement !== false;  // default true
@@ -875,16 +875,16 @@ function _openConfigDialog() {
   const content = `<div class="cm-cfg-dialog">
     <div class="cm-cfg-section">
       <div class="cm-cfg-section-hdr">
-        <span>Party Rest</span>
+        <span>${game.i18n.localize("CM.PartyConfig.PartyRest")}</span>
         <span class="cm-cfg-hint">Actions triggered by the Rest button</span>
       </div>
       <label class="cm-cfg-label-color-row">
         <input type="checkbox" id="cm-cfg-rest-movement" ${restRestoresMovement ? "checked" : ""} />
-        <span>Restore movement on Rest</span>
+        <span>${game.i18n.localize("CM.PartyConfig.RestRestoresMovement")}</span>
       </label>
       <div class="cm-cfg-rest-macro-row">
         <div class="cm-cfg-path-row">
-          <span class="cm-cfg-field-label">Run on Rest</span>
+          <span class="cm-cfg-field-label">${game.i18n.localize("CM.PartyConfig.RunOnRest")}</span>
           <input type="text" id="cm-cfg-rest-macro" class="cm-cfg-path"
                  value="${(cfg.restMacro || "").replace(/"/g, "&quot;")}"
                  placeholder="Macro name or ID (optional)" />
@@ -896,46 +896,46 @@ function _openConfigDialog() {
     </div>
     <div class="cm-cfg-section">
       <div class="cm-cfg-section-hdr">
-        <span>Movement Overrides</span>
+        <span>${game.i18n.localize("CM.PartyConfig.MovementOverrides")}</span>
         <span class="cm-cfg-hint">Fixed maximums — bypasses derived calculation</span>
       </div>
       <label class="cm-cfg-label-color-row">
         <input type="checkbox" id="cm-cfg-override-overland" ${cfg.overrideOverland ? "checked" : ""} />
-        <span>Override Overland Movement max</span>
+        <span>${game.i18n.localize("CM.PartyConfig.OverlandMax")}</span>
       </label>
       <label class="cm-cfg-label-color-row">
         <input type="checkbox" id="cm-cfg-override-exploration" ${cfg.overrideExploration ? "checked" : ""} />
-        <span>Override Exploration Movement max</span>
+        <span>${game.i18n.localize("CM.PartyConfig.ExplorationMax")}</span>
       </label>
     </div>
     <div class="cm-cfg-section">
       <div class="cm-cfg-section-hdr">
-        <span>Tracked Fields</span>
+        <span>${game.i18n.localize("CM.PartyConfig.TrackedFields")}</span>
         <span class="cm-cfg-hint">Shown on each party member</span>
-        <button id="cm-cfg-add-tracked" class="cm-cfg-add-btn" title="Add field"><i class="fa-solid fa-plus"></i></button>
+        <button id="cm-cfg-add-tracked" class="cm-cfg-add-btn" title="${game.i18n.localize("CM.PartyConfig.AddField")}"><i class="fa-solid fa-plus"></i></button>
       </div>
       <label class="cm-cfg-label-color-row">
-        <input type="color" id="cm-cfg-label-color" value="${cfg.labelColor || "#555555"}" title="Label text colour" />
-        <span>Label colour</span>
+        <input type="color" id="cm-cfg-label-color" value="${cfg.labelColor || "#555555"}" title="${game.i18n.localize("CM.PartyConfig.LabelColor")}" />
+        <span>${game.i18n.localize("CM.PartyConfig.LabelColor")}</span>
       </label>
       <div id="cm-cfg-tracked-list">${trackedHtml}</div>
     </div>
     <div class="cm-cfg-section">
       <div class="cm-cfg-section-hdr">
-        <span>Derived Party Resources</span>
+        <span>${game.i18n.localize("CM.PartyManager.DerivedResources")}</span>
         <span class="cm-cfg-hint">Computed from all members · shown on party token</span>
-        <button id="cm-cfg-add-derived" class="cm-cfg-add-btn" title="Add field"><i class="fa-solid fa-plus"></i></button>
+        <button id="cm-cfg-add-derived" class="cm-cfg-add-btn" title="${game.i18n.localize("CM.PartyConfig.AddDerivedField")}"><i class="fa-solid fa-plus"></i></button>
       </div>
       <div id="cm-cfg-derived-list">${derivedHtml}</div>
     </div>
   </div>`;
 
   const d = new Dialog({
-    title: "Party Manager — Field Configuration",
+    title: game.i18n.localize("CM.PartyConfig.Title"),
     content,
     buttons: {
       save: {
-        label: "Save",
+        label: game.i18n.localize("CM.Config.Save"),
         callback: async (jqHtml) => {
           const root = jqHtml[0];
           const newTracked = [];

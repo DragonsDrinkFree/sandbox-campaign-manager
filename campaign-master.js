@@ -70,7 +70,7 @@ function _startTracker() {
 Hooks.on("getSceneControlButtons", (controls) => {
   controls[MODULE_ID] = {
     name:        MODULE_ID,
-    title:       "Campaign Master",
+    title:       game.i18n.localize("CM.Controls.CampaignMaster"),
     icon:        "fa-solid fa-hexagon",
     order:       99,
     visible:     true,
@@ -78,14 +78,14 @@ Hooks.on("getSceneControlButtons", (controls) => {
     tools: {
       "select": {
         name:    "select",
-        title:   "Select",
+        title:   game.i18n.localize("CM.Controls.Select"),
         icon:    "fa-solid fa-arrow-pointer",
         order:   0,
         visible: true,
       },
       "hex-preview": {
         name:    "hex-preview",
-        title:   "Hex Preview",
+        title:   game.i18n.localize("CM.Controls.HexPreview"),
         icon:    "fa-solid fa-magnifying-glass",
         order:   1,
         toggle:  true,
@@ -101,7 +101,7 @@ Hooks.on("getSceneControlButtons", (controls) => {
       },
       "token-tracker": {
         name:    "token-tracker",
-        title:   "Token Movement Tracker",
+        title:   game.i18n.localize("CM.Controls.TokenTracker"),
         icon:    "fa-solid fa-route",
         order:   2,
         toggle:  true,
@@ -114,7 +114,7 @@ Hooks.on("getSceneControlButtons", (controls) => {
       },
       "map-manager": {
         name:    "map-manager",
-        title:   "Overland Map Manager",
+        title:   game.i18n.localize("CM.Controls.MapManager"),
         icon:    "fa-solid fa-map",
         order:   3,
         button:  true,
@@ -124,7 +124,7 @@ Hooks.on("getSceneControlButtons", (controls) => {
       },
       "party-manager": {
         name:    "party-manager",
-        title:   "Party Manager",
+        title:   game.i18n.localize("CM.Controls.PartyManager"),
         icon:    "fa-solid fa-users",
         order:   4,
         button:  true,
@@ -223,9 +223,9 @@ Hooks.on("renderSceneConfig", (app, html) => {
   const fieldset = document.createElement("fieldset");
   fieldset.className = "cm-scene-fieldset";
   fieldset.innerHTML = `
-    <legend>Campaign Master Scene Settings</legend>
+    <legend>${game.i18n.localize("CM.SceneConfig.Title")}</legend>
     <div class="form-group">
-      <label>Enable Map Manager</label>
+      <label>${game.i18n.localize("CM.SceneConfig.EnableMapManager")}</label>
       <div class="form-fields">
         <label class="checkbox">
           <input type="checkbox" id="cm-ss-enabled" ${enabled ? "checked" : ""}>
@@ -234,27 +234,27 @@ Hooks.on("renderSceneConfig", (app, html) => {
     </div>
     <div id="cm-ss-body" ${enabled ? "" : 'style="display:none"'}>
       <div class="form-group">
-        <label>Scene Type</label>
+        <label>${game.i18n.localize("CM.SceneConfig.SceneType")}</label>
         <div class="form-fields">
           <select id="cm-ss-type">
-            <option value="overland"   ${sType === "overland"   ? "selected" : ""}>Overland</option>
-            <option value="exploration" ${sType === "exploration" ? "selected" : ""}>Exploration</option>
+            <option value="overland"    ${sType === "overland"    ? "selected" : ""}>${game.i18n.localize("CM.SceneConfig.SceneTypeOverland")}</option>
+            <option value="exploration" ${sType === "exploration" ? "selected" : ""}>${game.i18n.localize("CM.SceneConfig.SceneTypeExploration")}</option>
           </select>
         </div>
       </div>
       <div id="cm-ss-overland" ${sType !== "overland"   ? 'style="display:none"' : ""}>
         <div class="form-group">
-          <label>Movement Limits</label>
+          <label>${game.i18n.localize("CM.SceneConfig.MovementLimits")}</label>
           <div class="form-fields">
             <select id="cm-ss-movement">
-              <option value="untracked" ${movLims === "untracked" ? "selected" : ""}>Untracked</option>
-              <option value="tracked"   ${movLims === "tracked"   ? "selected" : ""}>Tracked</option>
+              <option value="untracked" ${movLims === "untracked" ? "selected" : ""}>${game.i18n.localize("CM.SceneConfig.MovementLimitsUntracked")}</option>
+              <option value="tracked"   ${movLims === "tracked"   ? "selected" : ""}>${game.i18n.localize("CM.SceneConfig.MovementLimitsTracked")}</option>
             </select>
           </div>
         </div>
       </div>
       <div id="cm-ss-exploration" ${sType !== "exploration" ? 'style="display:none"' : ""}>
-        <p class="cm-dev-warning">THIS FEATURE IS IN DEVELOPMENT AND CURRENTLY DOES NOTHING.</p>
+        <p class="cm-dev-warning">${game.i18n.localize("CM.SceneConfig.ExplorationWip")}</p>
       </div>
     </div>`;
 
@@ -391,18 +391,18 @@ Hooks.on("preUpdateToken", (tokenDoc, changes) => {
 
   ChatMessage.create({
     content: `<div style="border:1px solid #a06020;border-radius:6px;padding:6px 10px;background:#1a1000;font-size:12px;line-height:1.8;color:#aaa;">
-      <b style="color:#e8a040;">⚠️ Movement Exceeds Daily ${label}</b>
-      <div><span style="color:#666;">Token:</span> ${tokenDoc.name}
-        &nbsp;·&nbsp; <span style="color:#666;">Cost:</span> <b style="color:#ccc;">${totalCost}</b>
-        &nbsp;·&nbsp; <span style="color:#666;">Remaining:</span> <b style="color:#ccc;">${storedRemaining}</b>
+      <b style="color:#e8a040;">${game.i18n.format("CM.Movement.WarningTitle", {label})}</b>
+      <div><span style="color:#666;">${game.i18n.localize("CM.Movement.Token")}</span> ${tokenDoc.name}
+        &nbsp;·&nbsp; <span style="color:#666;">${game.i18n.localize("CM.Movement.Cost")}</span> <b style="color:#ccc;">${totalCost}</b>
+        &nbsp;·&nbsp; <span style="color:#666;">${game.i18n.localize("CM.Movement.Remaining")}</span> <b style="color:#ccc;">${storedRemaining}</b>
       </div>
       <div style="display:flex;gap:6px;margin-top:5px;">
-        <button data-cm-allow="${key}" style="padding:2px 12px;background:#1a3a1a;border:1px solid #4a7c4e;color:#8bc78e;border-radius:3px;cursor:pointer;">Allow</button>
-        <button data-cm-cancel="${key}" style="padding:2px 12px;background:#2a1a1a;border:1px solid #7c4a4a;color:#c78b8b;border-radius:3px;cursor:pointer;">Cancel</button>
+        <button data-cm-allow="${key}" style="padding:2px 12px;background:#1a3a1a;border:1px solid #4a7c4e;color:#8bc78e;border-radius:3px;cursor:pointer;">${game.i18n.localize("CM.Movement.Allow")}</button>
+        <button data-cm-cancel="${key}" style="padding:2px 12px;background:#2a1a1a;border:1px solid #7c4a4a;color:#c78b8b;border-radius:3px;cursor:pointer;">${game.i18n.localize("CM.Movement.Cancel")}</button>
       </div>
     </div>`,
     whisper: ChatMessage.getWhisperRecipients("GM"),
-    speaker: { alias: "Campaign Master" },
+    speaker: { alias: game.i18n.localize("CM.TokenTracker.Speaker") },
   });
 
   return false; // cancel the token update
@@ -494,16 +494,16 @@ Hooks.on("updateToken", async (tokenDoc, changes) => {
   const breakdown = Object.entries(terrainCounts)
     .map(([name, { cost, count }]) => `${name} ×${count} (${cost * count})`)
     .join(", ");
-  const content = `<b>${actor.name}</b> — movement used: <b>${totalCost}</b>`
+  const content = `<b>${actor.name}</b> — ${game.i18n.localize("CM.Movement.UsedLabel")} <b>${totalCost}</b>`
     + (breakdown ? `<br><span style="font-size:11px;color:#aaa">${breakdown}</span>` : "")
-    + `<br>Party Remaining: <b>${remaining}</b>`
+    + `<br>${game.i18n.localize("CM.Movement.PartyRemainingLabel")} <b>${remaining}</b>`
     + `<br><button data-cm-undo="${undoKey}" style="margin-top:4px;padding:2px 10px;`
     +   `background:#1a1a2a;border:1px solid #4a4a7c;color:#8b8bc7;border-radius:3px;cursor:pointer;">`
-    +   `↩ Undo</button>`;
+    +   `${game.i18n.localize("CM.Movement.Undo")}</button>`;
   ChatMessage.create({
     content,
     whisper: ChatMessage.getWhisperRecipients("GM"),
-    speaker: { alias: "Campaign Master" },
+    speaker: { alias: game.i18n.localize("CM.TokenTracker.Speaker") },
   });
 });
 

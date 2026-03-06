@@ -18,7 +18,13 @@
   "styles": [
     "campaign-master.css"
   ],
-  "languages": [],
+  "languages": [
+    {
+      "lang": "en",
+      "name": "English",
+      "path": "lang/en.json"
+    }
+  ],
   "url": "",
   "manifest": "https://github.com/bmgraves/campaign-master/releases/latest/download/module.json",
   "download": "https://github.com/bmgraves/campaign-master/releases/latest/download/campaign-master.zip"

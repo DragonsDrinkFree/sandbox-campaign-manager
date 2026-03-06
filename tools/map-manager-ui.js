@@ -58,99 +58,99 @@ function buildMapManagerUI() {
 function _panelHTML() {
   return `
   <div class="cm-panel-header">
-    <span><i class="fa-solid fa-map"></i> Overland Map Manager</span>
+    <span><i class="fa-solid fa-map"></i> ${game.i18n.localize("CM.MapManager.Title")}</span>
     <div class="cm-header-actions">
-      <button id="cm-toggle-terrain-vis" title="Toggle terrain fills"
+      <button id="cm-toggle-terrain-vis" title="${game.i18n.localize("CM.MapManager.ToggleTerrain")}"
         class="${MM.terrainVisible ? "active" : ""}">
         <i class="fa-solid fa-mountain"></i>
       </button>
-      <button id="cm-toggle-region-vis" title="Toggle region borders"
+      <button id="cm-toggle-region-vis" title="${game.i18n.localize("CM.MapManager.ToggleRegions")}"
         class="${MM.regionVisible ? "active" : ""}">
         <i class="fa-solid fa-border-all"></i>
       </button>
-      <button id="cm-close-mm" title="Close"><i class="fa-solid fa-xmark"></i></button>
+      <button id="cm-close-mm" title="${game.i18n.localize("CM.MapManager.Close")}"><i class="fa-solid fa-xmark"></i></button>
     </div>
   </div>
 
   <div class="cm-map-config-row">
     <button id="cm-map-config" class="cm-map-config-btn">
-      <i class="fa-solid fa-gear"></i> Map Config
+      <i class="fa-solid fa-gear"></i> ${game.i18n.localize("CM.MapManager.MapConfig")}
     </button>
   </div>
 
-  <div class="cm-section-label">Terrain Types</div>
+  <div class="cm-section-label">${game.i18n.localize("CM.MapManager.TerrainTypes")}</div>
   <div id="cm-terrain-type-list" class="cm-type-list"></div>
   <div class="cm-add-row">
-    <input id="cm-new-terrain-name" type="text" placeholder="New terrain..." maxlength="32">
+    <input id="cm-new-terrain-name" type="text" placeholder="${game.i18n.localize("CM.MapManager.NewTerrainPlaceholder")}" maxlength="32">
     <input id="cm-new-terrain-color" type="color" value="#44aa44">
-    <button id="cm-add-terrain" title="Add terrain type"><i class="fa-solid fa-plus"></i></button>
+    <button id="cm-add-terrain" title="${game.i18n.localize("CM.MapManager.AddTerrain")}"><i class="fa-solid fa-plus"></i></button>
   </div>
 
-  <div class="cm-section-label">Regions</div>
+  <div class="cm-section-label">${game.i18n.localize("CM.MapManager.Regions")}</div>
   <div id="cm-region-list" class="cm-type-list"></div>
   <div class="cm-add-row">
-    <input id="cm-new-region-name" type="text" placeholder="New region..." maxlength="32">
+    <input id="cm-new-region-name" type="text" placeholder="${game.i18n.localize("CM.MapManager.NewRegionPlaceholder")}" maxlength="32">
     <input id="cm-new-region-color" type="color" value="#4488cc">
-    <button id="cm-add-region" title="Add region"><i class="fa-solid fa-plus"></i></button>
+    <button id="cm-add-region" title="${game.i18n.localize("CM.MapManager.AddRegion")}"><i class="fa-solid fa-plus"></i></button>
   </div>
 
-  <div class="cm-section-label">Brush Size</div>
+  <div class="cm-section-label">${game.i18n.localize("CM.MapManager.BrushSize")}</div>
   <div class="cm-brush-row">
     <button id="cm-brush-dec" class="cm-brush-btn">−</button>
     <div class="cm-brush-display">
       <span id="cm-brush-size">${MM.brushSize}</span>
-      <span class="cm-brush-label">cell${MM.brushSize !== 1 ? "s" : ""}</span>
+      <span class="cm-brush-label">${game.i18n.localize(MM.brushSize !== 1 ? "CM.MapManager.Cells" : "CM.MapManager.Cell")}</span>
     </div>
     <button id="cm-brush-inc" class="cm-brush-btn">+</button>
   </div>
 
-  <div class="cm-section-label">Mode</div>
+  <div class="cm-section-label">${game.i18n.localize("CM.MapManager.Mode")}</div>
   <div class="cm-paint-controls">
     <button id="cm-paint-btn" class="cm-mode-btn">
-      <i class="fa-solid fa-paintbrush"></i> Paint
+      <i class="fa-solid fa-paintbrush"></i> ${game.i18n.localize("CM.MapManager.Paint")}
     </button>
     <button id="cm-erase-btn" class="cm-mode-btn">
-      <i class="fa-solid fa-eraser"></i> Erase
+      <i class="fa-solid fa-eraser"></i> ${game.i18n.localize("CM.MapManager.Erase")}
     </button>
     <button id="cm-configure-btn" class="cm-mode-btn">
-      <i class="fa-solid fa-gear"></i> Single
+      <i class="fa-solid fa-gear"></i> ${game.i18n.localize("CM.MapManager.Configure")}
     </button>
   </div>
 
   <div id="cm-erase-options" class="cm-erase-options" style="display:none">
     <label class="cm-checkbox-row">
       <input type="checkbox" id="cm-erase-terrain" ${MM.eraseTerrain ? "checked" : ""}>
-      <span>Terrain</span>
+      <span>${game.i18n.localize("CM.MapManager.EraseTerrain")}</span>
     </label>
     <label class="cm-checkbox-row">
       <input type="checkbox" id="cm-erase-region" ${MM.eraseRegion ? "checked" : ""}>
-      <span>Region</span>
+      <span>${game.i18n.localize("CM.MapManager.EraseRegion")}</span>
     </label>
     <label class="cm-checkbox-row">
       <input type="checkbox" id="cm-erase-hexconfig" ${MM.eraseHexConfig ? "checked" : ""}>
-      <span>Hex Config</span>
+      <span>${game.i18n.localize("CM.MapManager.EraseHexConfig")}</span>
     </label>
   </div>
 
   <div class="cm-hard-borders-row">
-    <span class="cm-hint">Hard borders:</span>
+    <span class="cm-hint">${game.i18n.localize("CM.MapManager.HardBorders")}</span>
     <label class="cm-checkbox-row">
       <input type="checkbox" id="cm-hard-terrain" ${MM.hardTerrainBorders ? "checked" : ""}>
-      <span>Terrain</span>
+      <span>${game.i18n.localize("CM.MapManager.EraseTerrain")}</span>
     </label>
     <label class="cm-checkbox-row">
       <input type="checkbox" id="cm-hard-borders" ${MM.hardBorders ? "checked" : ""}>
-      <span>Regions</span>
+      <span>${game.i18n.localize("CM.MapManager.Regions")}</span>
     </label>
   </div>
 
   <div class="cm-clear-row">
     <button id="cm-clear-all" class="cm-clear-btn">
-      <i class="fa-solid fa-trash"></i> Clear All…
+      <i class="fa-solid fa-trash"></i> ${game.i18n.localize("CM.MapManager.ClearAll")}
     </button>
   </div>
 
-  <div id="cm-active-label" class="cm-active-label">Select a terrain type or region to begin</div>
+  <div id="cm-active-label" class="cm-active-label">${game.i18n.localize("CM.MapManager.SelectHint")}</div>
   `;
 }
 
@@ -178,7 +178,7 @@ function _bindEvents(panel) {
 
   // Map Config
   panel.querySelector("#cm-map-config").addEventListener("click", async () => {
-    const result = await _showConfigDialog("Map Config", null, null, getMapConfig() ?? {}, []);
+    const result = await _showConfigDialog(game.i18n.localize("CM.Config.MapConfigTitle"), null, null, getMapConfig() ?? {}, []);
     if (result !== null) await setSceneFlag("mapConfig", result.data);
   });
 
@@ -302,11 +302,11 @@ function _bindEvents(panel) {
   // Clear All
   panel.querySelector("#cm-clear-all").addEventListener("click", async () => {
     const confirmed = await Dialog.confirm({
-      title: "Clear All Map Data",
-      content: `<p>Clear all painted data from this scene?</p>
-        <p><label><input type="checkbox" id="dlg-clear-terrain" checked> Terrain fills</label><br>
-        <label><input type="checkbox" id="dlg-clear-region" checked> Region borders</label><br>
-        <label><input type="checkbox" id="dlg-clear-hexconfig" checked> Hex Configs</label></p>`,
+      title: game.i18n.localize("CM.MapManager.ClearAllTitle"),
+      content: `<p>${game.i18n.localize("CM.MapManager.ClearAllConfirm")}</p>
+        <p><label><input type="checkbox" id="dlg-clear-terrain" checked> ${game.i18n.localize("CM.MapManager.ClearAllTerrainFills")}</label><br>
+        <label><input type="checkbox" id="dlg-clear-region" checked> ${game.i18n.localize("CM.MapManager.ClearAllRegionBorders")}</label><br>
+        <label><input type="checkbox" id="dlg-clear-hexconfig" checked> ${game.i18n.localize("CM.MapManager.ClearAllHexConfigs")}</label></p>`,
       yes: (html) => ({
         terrain:   html.find("#dlg-clear-terrain")[0].checked,
         region:    html.find("#dlg-clear-region")[0].checked,
@@ -344,14 +344,14 @@ function _refreshTerrainList(panel) {
   const types = getTerrainTypes();
   panel.querySelector("#cm-terrain-type-list").innerHTML =
     Object.values(types).map(t => _typeRowHTML(t, MM.activeTerrainId)).join("") ||
-    '<div class="cm-empty">No terrain types yet.</div>';
+    `<div class="cm-empty">${game.i18n.localize("CM.MapManager.NoTerrainTypes")}</div>`;
 }
 
 function _refreshRegionList(panel) {
   const regions = getRegions();
   panel.querySelector("#cm-region-list").innerHTML =
     Object.values(regions).map(r => _typeRowHTML(r, MM.activeRegionId)).join("") ||
-    '<div class="cm-empty">No regions yet.</div>';
+    `<div class="cm-empty">${game.i18n.localize("CM.MapManager.NoRegions")}</div>`;
 }
 
 function _typeRowHTML(item, activeId) {
@@ -360,15 +360,15 @@ function _typeRowHTML(item, activeId) {
     <div class="cm-type-row${sel}" data-id="${item.id}">
       <span class="cm-type-swatch" style="background:${item.color}"></span>
       <span class="cm-type-name">${item.name}</span>
-      <button class="cm-edit-type"   title="Edit"><i class="fa-solid fa-pen"></i></button>
-      <button class="cm-delete-type" title="Delete"><i class="fa-solid fa-trash"></i></button>
+      <button class="cm-edit-type"   title="${game.i18n.localize("CM.MapManager.Edit")}"><i class="fa-solid fa-pen"></i></button>
+      <button class="cm-delete-type" title="${game.i18n.localize("CM.MapManager.Delete")}"><i class="fa-solid fa-trash"></i></button>
     </div>`;
 }
 
 function _updateBrushDisplay(panel) {
   const s = MM.brushSize;
   panel.querySelector("#cm-brush-size").textContent  = s;
-  panel.querySelector(".cm-brush-row .cm-brush-label").textContent = `cell${s !== 1 ? "s" : ""}`;
+  panel.querySelector(".cm-brush-row .cm-brush-label").textContent = game.i18n.localize(s !== 1 ? "CM.MapManager.Cells" : "CM.MapManager.Cell");
   panel.querySelector("#cm-brush-dec").disabled = s <= 1;
   panel.querySelector("#cm-brush-inc").disabled = s >= 5;
 }
@@ -389,17 +389,17 @@ function _refreshActiveLabel(panel) {
   const r  = MM.activeRegionId  && regions[MM.activeRegionId];
 
   if (MM.configureMode) {
-    label.innerHTML = `Mode: <b style="color:#aaddff">Configure Hex</b> — click a cell`;
+    label.innerHTML = `Mode: <b style="color:#aaddff">${game.i18n.localize("CM.MapManager.ConfigureModeLabel")}</b>`;
   } else if (MM.erasing) {
     const what = [MM.eraseTerrain && "terrain", MM.eraseRegion && "region", MM.eraseHexConfig && "config"].filter(Boolean).join(" + ") || "nothing";
-    label.innerHTML = `Mode: <b style="color:#e07070">Erasing ${what}</b>`;
+    label.innerHTML = `Mode: <b style="color:#e07070">${game.i18n.format("CM.MapManager.ErasingLabel", {what})}</b>`;
   } else if (t || r) {
     const parts = [];
     if (t) parts.push(`<b style="color:${t.color}">${t.name}</b>`);
     if (r) parts.push(`<span style="color:${r.color};border-bottom:2px solid ${r.color}">${r.name}</span>`);
-    label.innerHTML = `Painting: ${parts.join(" &nbsp;|&nbsp; ")}`;
+    label.innerHTML = game.i18n.format("CM.MapManager.PaintingLabel", {items: parts.join(" &nbsp;|&nbsp; ")});
   } else {
-    label.innerHTML = `Select a terrain type or region to begin`;
+    label.innerHTML = game.i18n.localize("CM.MapManager.SelectHint");
   }
 }
 
@@ -425,15 +425,15 @@ function _showEditDialog(title, currentName, currentColor) {
     new Dialog({
       title,
       content: `<div style="display:grid;grid-template-columns:auto 1fr;gap:8px 12px;align-items:center;padding:4px 0 8px">
-        <label>Name</label>
+        <label>${game.i18n.localize("CM.Config.Name")}</label>
         <input id="dlg-edit-name" type="text" value="${currentName.replace(/"/g, "&quot;")}" style="width:100%">
-        <label>Color</label>
+        <label>${game.i18n.localize("CM.Config.Color")}</label>
         <input id="dlg-edit-color" type="color" value="${currentColor}">
       </div>`,
       buttons: {
         save: {
           icon:     '<i class="fa-solid fa-check"></i>',
-          label:    "Save",
+          label:    game.i18n.localize("CM.Config.Save"),
           callback: (html) => resolve({
             name:  html.find("#dlg-edit-name")[0].value.trim(),
             color: html.find("#dlg-edit-color")[0].value,
@@ -441,7 +441,7 @@ function _showEditDialog(title, currentName, currentColor) {
         },
         cancel: {
           icon:     '<i class="fa-solid fa-times"></i>',
-          label:    "Cancel",
+          label:    game.i18n.localize("CM.Config.Cancel"),
           callback: () => resolve(null),
         },
       },
@@ -456,7 +456,7 @@ async function _editTerrainType(id, panel) {
   if (!type) return;
   const mapCfg  = getMapConfig() ?? {};
   const parents = [{ label: "Map", config: mapCfg }];
-  const result  = await _showConfigDialog(`Edit Terrain: ${type.name}`, type.name, type.color, type.data ?? {}, parents, "Terrain");
+  const result  = await _showConfigDialog(game.i18n.format("CM.Config.EditTerrainTitle", {name: type.name}), type.name, type.color, type.data ?? {}, parents, "Terrain");
   if (!result) return;
   const updated = foundry.utils.deepClone(getTerrainTypes());
   updated[id] = { ...updated[id], name: result.name, color: result.color, data: result.data };
@@ -474,7 +474,7 @@ async function _editRegion(id, panel) {
     { label: "Map",     config: mapCfg },
     { label: "Terrain", config: null,   phantom: true },
   ];
-  const result  = await _showConfigDialog(`Edit Region: ${region.name}`, region.name, region.color, region.data ?? {}, parents, "Region");
+  const result  = await _showConfigDialog(game.i18n.format("CM.Config.EditRegionTitle", {name: region.name}), region.name, region.color, region.data ?? {}, parents, "Region");
   if (!result) return;
   const updated = foundry.utils.deepClone(getRegions());
   updated[id] = { ...updated[id], name: result.name, color: result.color, data: result.data };
@@ -559,32 +559,32 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
   ).join("");
 
   const nameRow = hasName ? `
-    <div class="cm-config-row"><label>Name</label>
+    <div class="cm-config-row"><label>${game.i18n.localize("CM.Config.Name")}</label>
       <input id="dlg-cfg-name" type="text" value="${_esc(name)}">
     </div>
-    <div class="cm-config-row"><label>Color</label>
+    <div class="cm-config-row"><label>${game.i18n.localize("CM.Config.Color")}</label>
       <input id="dlg-cfg-color" type="color" value="${color ?? "#44aa44"}">
     </div>` : "";
 
   const hexNameRow = isHexLevel ? `
-    <div class="cm-config-row"><label>Hex Name</label>
-      <input id="dlg-hex-name" type="text" placeholder="Optional label…" value="${_esc(data.name ?? "")}">
+    <div class="cm-config-row"><label>${game.i18n.localize("CM.Config.HexName")}</label>
+      <input id="dlg-hex-name" type="text" placeholder="${game.i18n.localize("CM.Config.HexNamePlaceholder")}" value="${_esc(data.name ?? "")}">
     </div>` : "";
 
   const tagsSection = `
-    <div class="cm-config-section-title">Tags</div>
+    <div class="cm-config-section-title">${game.i18n.localize("CM.Config.Tags")}</div>
     ${inheritedTags ? `<div class="cm-tag-list cm-inherited-tags">${inheritedTags}</div>` : ""}
     <div class="cm-tag-list" id="dlg-tag-list">
       ${tags.map(t => `<span class="cm-tag-chip" data-tag="${_esc(t)}">${_esc(t)}<button class="cm-tag-remove" data-tag="${_esc(t)}">×</button></span>`).join("")}
     </div>
     <div class="cm-tag-row">
-      <input id="dlg-tag-input" type="text" placeholder="Add tag…">
+      <input id="dlg-tag-input" type="text" placeholder="${game.i18n.localize("CM.Config.TagPlaceholder")}">
       <button id="dlg-tag-add" type="button">+</button>
     </div>`;
 
   const basicSettingsSection = isMapLevel ? `
-    <div class="cm-config-section-title">Basic Settings</div>
-    <div class="cm-config-row"><label>Hours per Day</label>
+    <div class="cm-config-section-title">${game.i18n.localize("CM.Config.BasicSettings")}</div>
+    <div class="cm-config-row"><label>${game.i18n.localize("CM.Config.HoursPerDay")}</label>
       <input id="dlg-hours-per-day" type="number" min="1" max="48" step="1"
         value="${data.hoursPerDay ?? 24}" style="width:44px">
     </div>
@@ -592,17 +592,17 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
 
   const isTerrainLevel = currentLabel === "Terrain";
   const movementCostSection = isTerrainLevel ? `
-    <div class="cm-config-section-title">Movement</div>
-    <div class="cm-config-row"><label>Movement Cost</label>
+    <div class="cm-config-section-title">${game.i18n.localize("CM.Config.MovementCost")}</div>
+    <div class="cm-config-row"><label>${game.i18n.localize("CM.Config.MovementCost")}</label>
       <input id="dlg-movement-cost" type="number" min="0" step="0.5"
         value="${data.movementCost ?? 1}" style="width:44px"
-        title="Movement units consumed when a token enters this terrain">
+        title="${game.i18n.localize("CM.Config.MovementCostTitle")}">
     </div>
   ` : "";
 
   const chainDisplay = !isMapLevel ? `
     <div id="dlg-chain-display" class="cm-chain-display"></div>
-    ${parentChain.some(p => p.phantom) ? '<div class="cm-chain-note">Terrain inheritance uncertain in configuration</div>' : ""}
+    ${parentChain.some(p => p.phantom) ? `<div class="cm-chain-note">${game.i18n.localize("CM.Config.TerrainInheritanceUncertain")}</div>` : ""}
   ` : "";
 
   const inheritedPrimaryHtml = !isMapLevel
@@ -611,7 +611,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
   const overrideRow = !isMapLevel ? `
     <div class="cm-config-override">
       <input type="checkbox" id="dlg-enc-override" ${isOverrideInit ? "checked" : ""}>
-      <label for="dlg-enc-override">Override primary encounter</label>
+      <label for="dlg-enc-override">${game.i18n.localize("CM.Config.OverridePrimary")}</label>
     </div>` : "";
 
   const content = `<div class="cm-config-dialog">
@@ -620,14 +620,14 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
     ${basicSettingsSection}
     ${movementCostSection}
     ${tagsSection}
-    <div class="cm-config-section-title">Encounter Tables</div>
+    <div class="cm-config-section-title">${game.i18n.localize("CM.Config.EncounterTables")}</div>
     <div class="cm-encounter-section">
       ${chainDisplay}
       ${inheritedPrimaryHtml}
       ${overrideRow}
       <div id="dlg-enc-list" class="cm-enc-list"></div>
       <button id="dlg-enc-add" type="button" class="cm-enc-add-btn">
-        <i class="fa-solid fa-plus"></i> Add Encounter Entry
+        <i class="fa-solid fa-plus"></i> ${game.i18n.localize("CM.Config.AddEncounterEntry")}
       </button>
     </div>
   </div>`;
@@ -640,7 +640,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
       buttons: {
         save: {
           icon:  '<i class="fa-solid fa-check"></i>',
-          label: "Save",
+          label: game.i18n.localize("CM.Config.Save"),
           callback: (html) => {
             const el = html[0] ?? html;
             const tList = [...el.querySelectorAll("#dlg-tag-list .cm-tag-chip")]
@@ -678,7 +678,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
         },
         cancel: {
           icon:     '<i class="fa-solid fa-times"></i>',
-          label:    "Cancel",
+          label:    game.i18n.localize("CM.Config.Cancel"),
           callback: () => resolve(null),
         },
       },
@@ -734,11 +734,11 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
             const freq = inheritedPrimary.frequency ?? "daily";
             const det  = [inheritedPrimary.die, inheritedPrimary.threshold].filter(Boolean).join(" / ");
             ipEl.innerHTML = `<div class="cm-enc-inherited-row">
-              <span class="cm-enc-inherited-label">Primary from <b>${_esc(inheritedPrimary.inheritedFrom)}</b></span>
+              <span class="cm-enc-inherited-label">${game.i18n.format("CM.Config.InheritedFrom", {from: _esc(inheritedPrimary.inheritedFrom)})}</span>
               <span class="cm-enc-inherited-detail">${det ? `${_esc(det)} · ` : ""}${freq}</span>
             </div>`;
           } else {
-            ipEl.innerHTML = `<div class="cm-enc-inherited-row cm-enc-no-inherit">No inherited primary</div>`;
+            ipEl.innerHTML = `<div class="cm-enc-inherited-row cm-enc-no-inherit">${game.i18n.localize("CM.Config.NoInheritedPrimary")}</div>`;
           }
         }
 
@@ -749,30 +749,30 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
           row.className = "cm-enc-row";
 
           const typeOpts = `
-            <option value="primary"   ${type === "primary"   ? "selected" : ""}>Primary</option>
-            <option value="subtable"  ${type === "subtable"  ? "selected" : ""}>Sub-Table</option>
-            <option value="secondary" ${type === "secondary" ? "selected" : ""}>Secondary</option>`;
+            <option value="primary"   ${type === "primary"   ? "selected" : ""}>${game.i18n.localize("CM.Config.TypePrimary")}</option>
+            <option value="subtable"  ${type === "subtable"  ? "selected" : ""}>${game.i18n.localize("CM.Config.TypeSubTable")}</option>
+            <option value="secondary" ${type === "secondary" ? "selected" : ""}>${game.i18n.localize("CM.Config.TypeSecondary")}</option>`;
 
           if (type === "subtable") {
             row.innerHTML = `
-              <select class="cm-enc-type"   title="Entry type">${typeOpts}</select>
-              <input  class="cm-enc-uuid"    type="text" value="${_esc(enc.uuid    ?? "")}" placeholder="Table/Macro UUID" title="Table or Macro UUID (drag to link)">
-              <input  class="cm-enc-keyword" type="text" value="${_esc(enc.keyword ?? "")}" placeholder="Keyword" title="Fires when primary result text contains this keyword">
-              <button class="cm-enc-delete"  type="button" title="Remove">×</button>`;
+              <select class="cm-enc-type"   title="${game.i18n.localize("CM.Config.TriggerLabel")}">${typeOpts}</select>
+              <input  class="cm-enc-uuid"    type="text" value="${_esc(enc.uuid    ?? "")}" placeholder="${game.i18n.localize("CM.Config.UuidLabel")}" title="${game.i18n.localize("CM.Config.UuidPlaceholder")}">
+              <input  class="cm-enc-keyword" type="text" value="${_esc(enc.keyword ?? "")}" placeholder="${game.i18n.localize("CM.Config.Keyword")}" title="${game.i18n.localize("CM.Config.KeywordTitle")}">
+              <button class="cm-enc-delete"  type="button" title="${game.i18n.localize("CM.Config.Cancel")}">×</button>`;
           } else {
             const freq = enc.frequency ?? "daily";
             row.innerHTML = `
-              <select class="cm-enc-type"   title="Entry type">${typeOpts}</select>
-              <input  class="cm-enc-uuid"      type="text"   value="${_esc(enc.uuid      ?? "")}" placeholder="Table/Macro UUID" title="Table or Macro UUID (drag to link)">
-              <select class="cm-enc-trigger"   title="Trigger — when this encounter fires">
-                <option value="daily"    ${freq === "daily"    ? "selected" : ""}>Daily</option>
-                <option value="entering" ${freq === "entering" ? "selected" : ""}>Enter Hex</option>
-                <option value="leaving"  ${freq === "leaving"  ? "selected" : ""}>Leave Hex</option>
+              <select class="cm-enc-type"   title="${game.i18n.localize("CM.Config.TriggerLabel")}">${typeOpts}</select>
+              <input  class="cm-enc-uuid"      type="text"   value="${_esc(enc.uuid      ?? "")}" placeholder="${game.i18n.localize("CM.Config.UuidLabel")}" title="${game.i18n.localize("CM.Config.UuidPlaceholder")}">
+              <select class="cm-enc-trigger"   title="${game.i18n.localize("CM.Config.TriggerLabel")}">
+                <option value="daily"    ${freq === "daily"    ? "selected" : ""}>${game.i18n.localize("CM.Config.TriggerDaily")}</option>
+                <option value="entering" ${freq === "entering" ? "selected" : ""}>${game.i18n.localize("CM.Config.TriggerEnter")}</option>
+                <option value="leaving"  ${freq === "leaving"  ? "selected" : ""}>${game.i18n.localize("CM.Config.TriggerLeave")}</option>
               </select>
-              <input  class="cm-enc-die"       type="text"   value="${_esc(enc.die       ?? "")}" placeholder="1d6"  title="Encounter Die (e.g. 1d6, 2d6)">
-              <input  class="cm-enc-threshold" type="text"   value="${_esc(enc.threshold ?? "")}" placeholder="1,2"  title="Encounter On — roll values that trigger (e.g. 1,2 or 1-3; blank = always)">
-              <input  class="cm-enc-checkhour" type="number" value="${enc.checkHour ?? 6}" min="0" max="47"          title="Daily Check Hour (0–hoursPerDay−1)">
-              <button class="cm-enc-delete"    type="button" title="Remove">×</button>`;
+              <input  class="cm-enc-die"       type="text"   value="${_esc(enc.die       ?? "")}" placeholder="${game.i18n.localize("CM.Config.EncounterDiePlaceholder")}"  title="${game.i18n.localize("CM.Config.EncounterDieTitle")}">
+              <input  class="cm-enc-threshold" type="text"   value="${_esc(enc.threshold ?? "")}" placeholder="${game.i18n.localize("CM.Config.EncounterOnPlaceholder")}"  title="${game.i18n.localize("CM.Config.EncounterOnTitle")}">
+              <input  class="cm-enc-checkhour" type="number" value="${enc.checkHour ?? 6}" min="0" max="47"          title="${game.i18n.localize("CM.Config.DailyHourTitle")}">
+              <button class="cm-enc-delete"    type="button" title="${game.i18n.localize("CM.Config.Cancel")}">×</button>`;
 
             const trigEl  = row.querySelector(".cm-enc-trigger");
             const hourEl  = row.querySelector(".cm-enc-checkhour");
@@ -791,7 +791,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
               const otherPrimaries = [...(listEl?.querySelectorAll(".cm-enc-row") ?? [])]
                 .filter(r => r !== row && r.querySelector(".cm-enc-type")?.value === "primary");
               if (otherPrimaries.length > 0) {
-                ui.notifications.error("Only one Primary encounter entry is allowed per level.");
+                ui.notifications.error(game.i18n.localize("CM.Config.OnlyOnePrimary"));
                 typeEl.value = typeEl.dataset.prevType;
                 return;
               }
@@ -887,7 +887,7 @@ Hooks.on("cm:openHexConfig", async (i, j) => {
   const key     = cellKey(i, j);
   const cfg     = getHexConfigs()[key] ?? {};
   const parents = _getParentConfigs(i, j);
-  const result  = await _showConfigDialog(`Hex Config [${i}, ${j}]`, null, null, cfg, parents, "Hex");
+  const result  = await _showConfigDialog(game.i18n.format("CM.Config.HexConfigTitle", {i, j}), null, null, cfg, parents, "Hex");
   if (result === null) return;
   const all = foundry.utils.deepClone(getHexConfigs());
   const d         = result.data;

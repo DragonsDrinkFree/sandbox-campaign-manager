@@ -51,7 +51,7 @@ export async function rollEncounterCheck(enc, { tokenName, locationLabel }, subt
   // Use async fromUuid — fromUuidSync can miss compendium/embedded documents
   const doc       = await fromUuid(enc.uuid);
   const tableName = doc?.name ?? enc.uuid;
-  const typeLabel = enc.type === "secondary" ? "Secondary" : "Primary";
+  const typeLabel = enc.type === "secondary" ? game.i18n.localize("CM.Config.TypeSecondary") : game.i18n.localize("CM.Config.TypePrimary");
   const viaLabel  = enc.inheritedFrom
     ? `<span style="color:#555;font-size:10px;"> via ${enc.inheritedFrom}</span>` : "";
 
@@ -78,15 +78,15 @@ export async function rollEncounterCheck(enc, { tokenName, locationLabel }, subt
       content: `
         <div style="border:1px solid #444;border-radius:6px;padding:6px 10px;
             background:#1a1a1a;font-size:12px;line-height:1.7;color:#aaa;">
-          <b style="color:#888;">🎲 No Encounter</b>
+          <b style="color:#888;">🎲 ${game.i18n.localize("CM.Encounter.NoEncounterTitle")}</b>
           <div><span style="color:#666;">Token:</span> ${tokenName} → <b>${locationLabel}</b></div>
-          <div><span style="color:#666;">Rolled:</span>
+          <div><span style="color:#666;">${game.i18n.localize("CM.Encounter.Rolled")}</span>
             <b style="color:#ccc;">${roll.total}</b> on <code>${enc.die}</code>
-            — threshold: ${thrLabel} — <i>no trigger</i>
+            — ${game.i18n.localize("CM.Encounter.Threshold")} ${thrLabel} — <i>${game.i18n.localize("CM.Encounter.NoTrigger")}</i>
           </div>
-          <div><span style="color:#666;">[${typeLabel}] Table:</span> ${tableName}${viaLabel}</div>
+          <div><span style="color:#666;">[${typeLabel}] ${game.i18n.localize("CM.Encounter.TableLabel")}</span> ${tableName}${viaLabel}</div>
         </div>`,
-      speaker: { alias: "Campaign Master" },
+      speaker: { alias: game.i18n.localize("CM.Encounter.Speaker") },
       whisper: ChatMessage.getWhisperRecipients("GM"),
     });
     return;
@@ -94,19 +94,19 @@ export async function rollEncounterCheck(enc, { tokenName, locationLabel }, subt
 
   // ── Announce trigger ──────────────────────────────────────────────────────
   const rollLine = roll
-    ? `<b style="color:#e8c040;">${roll.total}</b> on <code>${enc.die}</code> — threshold: ${thrLabel} — <b style="color:#e8c040;">triggered!</b>`
-    : `<span style="color:#e8c040;">automatic</span>`;
+    ? `<b style="color:#e8c040;">${roll.total}</b> on <code>${enc.die}</code> — ${game.i18n.localize("CM.Encounter.Threshold")} ${thrLabel} — <b style="color:#e8c040;">${game.i18n.localize("CM.Encounter.TriggeredLabel")}</b>`
+    : `<span style="color:#e8c040;">${game.i18n.localize("CM.Encounter.AutoLabel")}</span>`;
 
   ChatMessage.create({
     content: `
       <div style="border:1px solid #c0a020;border-radius:6px;padding:6px 10px;
           background:#1a1500;font-size:12px;line-height:1.7;color:#aaa;">
-        <b style="color:#e8c040;">⚔️ Encounter!</b>
+        <b style="color:#e8c040;">⚔️ ${game.i18n.localize("CM.Encounter.EncounterTitle")}</b>
         <div><span style="color:#666;">Token:</span> ${tokenName} → <b>${locationLabel}</b></div>
-        <div><span style="color:#666;">Rolled:</span> ${rollLine}</div>
-        <div><span style="color:#666;">[${typeLabel}] Table:</span> ${tableName}${viaLabel}</div>
+        <div><span style="color:#666;">${game.i18n.localize("CM.Encounter.Rolled")}</span> ${rollLine}</div>
+        <div><span style="color:#666;">[${typeLabel}] ${game.i18n.localize("CM.Encounter.TableLabel")}</span> ${tableName}${viaLabel}</div>
       </div>`,
-    speaker: { alias: "Campaign Master" },
+    speaker: { alias: game.i18n.localize("CM.Encounter.Speaker") },
     whisper: ChatMessage.getWhisperRecipients("GM"),
   });
 
@@ -162,11 +162,11 @@ export async function rollEncounterCheck(enc, { tokenName, locationLabel }, subt
       content: `
         <div style="border:1px solid #4a5a7a;border-radius:6px;padding:6px 10px;
             background:#0d1020;font-size:12px;line-height:1.7;color:#aaa;">
-          <b style="color:#7ab0dd;">📋 Sub-Table</b>
-          — keyword <code>${sub.keyword}</code> matched
-          <div><span style="color:#666;">Table:</span> ${subName}${subVia}</div>
+          <b style="color:#7ab0dd;">📋 ${game.i18n.localize("CM.Encounter.SubTableTitle")}</b>
+          — ${game.i18n.format("CM.Encounter.KeywordMatched", {keyword: sub.keyword})}
+          <div><span style="color:#666;">${game.i18n.localize("CM.Encounter.TableLabel")}</span> ${subName}${subVia}</div>
         </div>`,
-      speaker: { alias: "Campaign Master" },
+      speaker: { alias: game.i18n.localize("CM.Encounter.Speaker") },
       whisper: ChatMessage.getWhisperRecipients("GM"),
     });
 
