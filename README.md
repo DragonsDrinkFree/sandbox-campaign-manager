@@ -38,4 +38,10 @@ The Tool allows you to define Terrain/ Regions/Modify singular hex configuration
 **Terain**: Holds Terrain specific configuration. 
   **NOTE**: This layer is where movement speed costs are tracked. Movement speed costs are calculated based on the cost to enter a new space, Leaving a space is considered free.
 
+#### Fog of war
+Enable Fog of war in the Map config.
 
+GM opacity: Sets how opaque the fog displays for the GM
+Type: Color vs Image: Color allows you to set a color for the fog, image sets an overall scene overlay.
+
+Location Status: These are tiered status. Starting from the top, to the bottom the status' take priority. Top is the default status of each map scell. If auto status chagnes based on vision/exploration are enabled, they will only overright up to the next tier. IE Vision that sets hexes to discovered can overwrite hidden, but cannot overwrite visited or explored.
