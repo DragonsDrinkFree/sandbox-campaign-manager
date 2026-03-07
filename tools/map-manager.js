@@ -735,12 +735,14 @@ export function getRegionAtPoint(x, y) {
 // Per-hex data lives in hexConfigs[cellKey(i,j)] alongside the existing
 // encounter/tag config.  These fields are managed outside the paint dialog:
 //   hexNumber      — campaign reference string (e.g. "0412")
+//   name           — hex name; editable in Configure dialog AND auto-populated by Location Viewer
+//                    journal lookup ("Unknown" when hexNumber set but no matching page found)
 //   status         — string id from mapConfig.statusOptions
 //   journalPageUuid— UUID of a linked JournalEntryPage
 //   notes          — [{ worldTime, partyId, partyName, text }]
 
 export const DEFAULT_STATUS_OPTIONS = [
-  { id: "hidden",     label: "Hidden"     },
+  { id: "hidden",     label: "Hidden",     default: true },
   { id: "discovered", label: "Discovered" },
   { id: "visited",    label: "Visited"    },
   { id: "explored",   label: "Explored"   },
@@ -750,6 +752,12 @@ export const DEFAULT_STATUS_OPTIONS = [
 export function getMapStatusOptions() {
   const cfg = getSceneFlag("mapConfig", {}) ?? {};
   return cfg.statusOptions ?? DEFAULT_STATUS_OPTIONS;
+}
+
+/** Returns the id of the default status, or the first option's id if none is marked. */
+export function getDefaultStatusId() {
+  const opts = getMapStatusOptions();
+  return opts.find(o => o.default)?.id ?? opts[0]?.id ?? null;
 }
 
 /** Returns all stored data for a hex cell (may be empty object). */

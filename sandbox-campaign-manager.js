@@ -3,7 +3,7 @@
    FoundryVTT V13 — Entry point
    ============================================================ */
 
-import { startHexPreview, stopHexPreview }               from "./tools/hex-preview.js";
+import { openLocationViewer, closeLocationViewer, refreshLocationViewer } from "./tools/location-viewer.js";
 import { startTracker, stopTracker }                     from "./tools/token-tracker.js";
 import { toggleMapManagerUI, refreshPanelLists, closeMapManagerUI } from "./tools/map-manager-ui.js";
 import { togglePartyManagerUI }                          from "./tools/party-manager-ui.js";
@@ -25,8 +25,11 @@ import {
 // ── Settings ──────────────────────────────────────────────────────────────────
 
 Hooks.once("init", () => {
-  game.settings.register(MODULE_ID, "hexPreviewActive", {
+  game.settings.register(MODULE_ID, "locationViewerActive", {
     scope: "client", config: false, type: Boolean, default: false,
+  });
+  game.settings.register(MODULE_ID, "locationViewerPos", {
+    scope: "client", config: false, type: Object, default: {},
   });
   game.settings.register(MODULE_ID, "trackerActive", {
     scope: "client", config: false, type: Boolean, default: false,
@@ -95,20 +98,18 @@ Hooks.on("getSceneControlButtons", (controls) => {
         order:   0,
         visible: true,
       },
-      "hex-preview": {
-        name:    "hex-preview",
-        title:   game.i18n.localize("CM.Controls.HexPreview"),
-        icon:    "fa-solid fa-magnifying-glass",
+      "location-viewer": {
+        name:    "location-viewer",
+        title:   game.i18n.localize("CM.Controls.LocationViewer"),
+        icon:    "fa-solid fa-map-location-dot",
         order:   1,
         toggle:  true,
-        active:  game.settings.get(MODULE_ID, "hexPreviewActive"),
+        active:  game.settings.get(MODULE_ID, "locationViewerActive"),
         visible: _isOverlandScene(),
         onChange: (event, active) => {
-          // Guard: only act when the state actually changes, preventing Foundry
-          // from auto-starting the preview when the control group tab is opened.
-          if (!!active === game.settings.get(MODULE_ID, "hexPreviewActive")) return;
-          game.settings.set(MODULE_ID, "hexPreviewActive", active);
-          if (active) startHexPreview(); else stopHexPreview();
+          if (!!active === game.settings.get(MODULE_ID, "locationViewerActive")) return;
+          game.settings.set(MODULE_ID, "locationViewerActive", active);
+          if (active) openLocationViewer(); else closeLocationViewer();
         },
       },
       "token-tracker": {
@@ -153,7 +154,7 @@ Hooks.once("ready", () => {
   console.log("Campaign Master | Ready.");
   // canvasReady fires after ready and is authoritative for MM-gated tools;
   // these handle the case where canvasReady fires first on initial load.
-  if (game.settings.get(MODULE_ID, "hexPreviewActive") && _isOverlandScene()) startHexPreview();
+  if (game.settings.get(MODULE_ID, "locationViewerActive") && _isOverlandScene()) openLocationViewer();
   if (_isOverlandScene()) { game.settings.set(MODULE_ID, "trackerActive", true); _startTracker(); }
   startEncounterWatcher({ getResolvedConfig, getMapConfig });
 });
@@ -180,11 +181,13 @@ Hooks.on("canvasReady", async () => {
     _startTracker();
   } else {
     stopTracker();
-    if (game.settings.get(MODULE_ID, "hexPreviewActive")) {
-      game.settings.set(MODULE_ID, "hexPreviewActive", false);
-      stopHexPreview();
+    if (game.settings.get(MODULE_ID, "locationViewerActive")) {
+      game.settings.set(MODULE_ID, "locationViewerActive", false);
+      closeLocationViewer();
     }
   }
+
+  refreshLocationViewer();
 
   renderTerrainOverlay();
   renderRegionOverlay();

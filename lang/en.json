@@ -3,7 +3,7 @@
     "Controls": {
       "CampaignMaster": "Campaign Manager",
       "Select": "Select",
-      "HexPreview": "Hex Preview",
+      "LocationViewer": "Location Viewer",
       "TokenTracker": "Token Movement Tracker",
       "MapManager": "Overland Map Manager",
       "PartyManager": "Party Manager"
@@ -217,7 +217,6 @@
       "Average": "Average",
       "Total": "Total",
       "RestMacro": "Rest Macro",
-      "RestRestoresMovement": "Rest Restores Movement",
       "OverlandMax": "Overland Max Override",
       "ExplorationMax": "Exploration Max Override",
       "CannotRemoveDefault": "Cannot remove default fields",

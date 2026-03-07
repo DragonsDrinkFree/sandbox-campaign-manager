@@ -597,9 +597,22 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
       <input id="dlg-cfg-color" type="color" value="${color ?? "#44aa44"}">
     </div>` : "";
 
+  const hexLinkState = isHexLevel ? {
+    name:            data.name            ?? null,
+    hexNumber:       data.hexNumber       ?? null,
+    journalPageUuid: data.journalPageUuid ?? null,
+  } : null;
+
   const hexNameRow = isHexLevel ? `
     <div class="cm-config-row"><label>${game.i18n.localize("CM.Config.HexName")}</label>
-      <input id="dlg-hex-name" type="text" placeholder="${game.i18n.localize("CM.Config.HexNamePlaceholder")}" value="${_esc(data.name ?? "")}">
+      <div class="cm-hex-link-display">
+        <button class="cm-hex-link-btn" id="dlg-hex-link-btn" title="Link hex journal page">
+          <i class="fa-solid fa-link"></i>
+        </button>
+        <span id="dlg-hex-num-display" class="cm-hex-num-disp">${_esc(data.hexNumber ?? "??")}</span>
+        <span class="cm-hex-sep"> — </span>
+        <span id="dlg-hex-name-display" class="cm-hex-name-disp${!(data.hexNumber || data.name) ? " cm-hex-name-unknown" : ""}">${_esc(data.name ?? "Unknown")}</span>
+      </div>
     </div>` : "";
 
   const tagsSection = `
@@ -636,6 +649,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
     const opts = data.statusOptions ?? DEFAULT_STATUS_OPTIONS;
     const rows = opts.map(s =>
       `<div class="cm-status-row" data-id="${_esc(s.id)}">
+        <input class="cm-status-default" type="radio" name="cm-status-default" ${s.default ? "checked" : ""} title="Default status">
         <input class="cm-status-label" type="text" value="${_esc(s.label)}" maxlength="32">
         <button class="cm-status-delete" type="button" title="Remove">×</button>
       </div>`
@@ -731,10 +745,14 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
               if (journalUuid) result.data.hexJournalId = journalUuid;
               else delete result.data.hexJournalId;
               const statusRows = [...el.querySelectorAll("#dlg-status-list .cm-status-row")];
-              const statusOpts = statusRows.map(r => ({
-                id:    r.dataset.id,
-                label: r.querySelector(".cm-status-label")?.value.trim() || "Status",
-              })).filter(s => s.id && s.label);
+              const statusOpts = statusRows.map(r => {
+                const opt = {
+                  id:    r.dataset.id,
+                  label: r.querySelector(".cm-status-label")?.value.trim() || "Status",
+                };
+                if (r.querySelector(".cm-status-default")?.checked) opt.default = true;
+                return opt;
+              }).filter(s => s.id && s.label);
               result.data.statusOptions = statusOpts.length ? statusOpts : DEFAULT_STATUS_OPTIONS;
             }
             if (isTerrainLevel) {
@@ -745,7 +763,9 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
               result.color = el.querySelector("#dlg-cfg-color")?.value ?? color;
             }
             if (isHexLevel) {
-              result.data.name = el.querySelector("#dlg-hex-name")?.value.trim() ?? "";
+              result.data.name = hexLinkState.name ?? "";
+              if (hexLinkState.hexNumber     !== null) result.data.hexNumber     = hexLinkState.hexNumber;
+              if (hexLinkState.journalPageUuid !== null) result.data.journalPageUuid = hexLinkState.journalPageUuid;
             }
             resolve(result);
           },
@@ -963,7 +983,8 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
           const row  = document.createElement("div");
           row.className  = "cm-status-row";
           row.dataset.id = id;
-          row.innerHTML  = `<input class="cm-status-label" type="text" value="${_esc(label)}" maxlength="32">
+          row.innerHTML  = `<input class="cm-status-default" type="radio" name="cm-status-default" title="Default status">
+            <input class="cm-status-label" type="text" value="${_esc(label)}" maxlength="32">
             <button class="cm-status-delete" type="button" title="Remove">×</button>`;
           _bindStatusRow(row);
           statusList.appendChild(row);
@@ -974,16 +995,185 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
           if (!statusList) return;
           statusList.innerHTML = DEFAULT_STATUS_OPTIONS.map(s =>
             `<div class="cm-status-row" data-id="${_esc(s.id)}">
+              <input class="cm-status-default" type="radio" name="cm-status-default" ${s.default ? "checked" : ""} title="Default status">
               <input class="cm-status-label" type="text" value="${_esc(s.label)}" maxlength="32">
               <button class="cm-status-delete" type="button" title="Remove">×</button>
             </div>`
           ).join("");
           statusList.querySelectorAll(".cm-status-row").forEach(_bindStatusRow);
         });
+
+        // ── Hex journal link button ──────────────────────────────────────────
+        if (isHexLevel) {
+          const linkBtn = el.querySelector("#dlg-hex-link-btn");
+          const numDisp = el.querySelector("#dlg-hex-num-display");
+          const namDisp = el.querySelector("#dlg-hex-name-display");
+          linkBtn?.addEventListener("click", () => {
+            _showDlgHexPicker(linkBtn, (linked) => {
+              hexLinkState.name            = linked.name;
+              hexLinkState.hexNumber       = linked.hexNumber;
+              hexLinkState.journalPageUuid = linked.journalPageUuid;
+              numDisp.textContent = linked.hexNumber ?? "??";
+              namDisp.textContent = linked.name ?? "Unknown";
+              namDisp.className   = "cm-hex-name-disp" + (linked.name ? "" : " cm-hex-name-unknown");
+            });
+          });
+        }
       },
     });
     dlg.render(true);
   });
+}
+
+// ── Hex page picker for config dialog ─────────────────────────────────────────
+
+function _closeDlgPicker() {
+  document.getElementById("cm-dlg-hex-picker")?.remove();
+}
+
+function _showDlgHexPicker(anchorBtn, onSelect) {
+  _closeDlgPicker();
+
+  const cfg       = getMapConfig();
+  const journalId = cfg?.hexJournalId;
+  if (!journalId) {
+    ui.notifications?.warn("No Map Config Journal configured. Set one in Map Config.");
+    return;
+  }
+
+  let journal = null;
+  try { journal = fromUuidSync(journalId); } catch(e) {}
+  journal = journal ?? game.journal?.get(journalId);
+  if (!journal || journal.documentName !== "JournalEntry") {
+    ui.notifications?.warn("Map Config Journal not found.");
+    return;
+  }
+
+  const pages = journal.pages?.contents ?? [];
+  const itemsHtml = pages.length
+    ? pages.map(p =>
+        `<div class="cm-lv-picker-item" data-uuid="${_esc(p.uuid)}" data-name="${_esc(p.name)}">
+           <i class="fa-solid fa-file-lines"></i>
+           <span>${_esc(p.name)}</span>
+         </div>`
+      ).join("")
+    : `<p class="cm-lv-picker-empty">No pages in this journal.</p>`;
+
+  const popup = document.createElement("div");
+  popup.id        = "cm-dlg-hex-picker";
+  popup.className = "cm-lv-picker-popup";
+  popup.innerHTML = `
+    <div class="cm-lv-picker-search-row">
+      <i class="fa-solid fa-magnifying-glass cm-lv-picker-search-icon"></i>
+      <input class="cm-lv-picker-search" placeholder="Search hex pages…" type="text" autocomplete="off">
+      <button class="cm-lv-picker-new-btn" id="cm-dlg-picker-new-btn" title="Create new hex page">
+        <i class="fa-solid fa-plus"></i>
+      </button>
+    </div>
+    <div class="cm-lv-picker-create-row" id="cm-dlg-picker-create-row" style="display:none">
+      <input class="cm-lv-picker-new-input" id="cm-dlg-picker-new-num"  placeholder="Hex #"    type="text" autocomplete="off">
+      <input class="cm-lv-picker-new-input" id="cm-dlg-picker-new-name" placeholder="Hex Name" type="text" autocomplete="off">
+      <button class="cm-lv-picker-new-confirm" id="cm-dlg-picker-new-confirm" title="Create page">
+        <i class="fa-solid fa-check"></i>
+      </button>
+    </div>
+    <div class="cm-lv-picker-list" id="cm-dlg-picker-list">${itemsHtml}</div>`;
+
+  const rect = anchorBtn.getBoundingClientRect();
+  popup.style.left = `${rect.left}px`;
+  popup.style.top  = `${rect.bottom + 6}px`;
+  document.body.appendChild(popup);
+
+  const searchInput = popup.querySelector(".cm-lv-picker-search");
+  const listEl      = popup.querySelector("#cm-dlg-picker-list");
+
+  searchInput.addEventListener("input", () => {
+    const q = searchInput.value.trim().toLowerCase();
+    listEl.querySelectorAll(".cm-lv-picker-item").forEach(item => {
+      item.style.display = item.dataset.name.toLowerCase().includes(q) ? "" : "none";
+    });
+    let anyVisible = [...listEl.querySelectorAll(".cm-lv-picker-item")]
+      .some(item => item.style.display !== "none");
+    let emptyEl = listEl.querySelector(".cm-lv-picker-empty");
+    if (!emptyEl) {
+      emptyEl = document.createElement("p");
+      emptyEl.className = "cm-lv-picker-empty";
+      emptyEl.textContent = "No matches.";
+      listEl.appendChild(emptyEl);
+    }
+    emptyEl.style.display = anyVisible ? "none" : "";
+  });
+
+  searchInput.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { _closeDlgPicker(); e.stopPropagation(); }
+    if (e.key === "Enter") {
+      const first = listEl.querySelector(".cm-lv-picker-item:not([style*='none'])");
+      if (first) { _closeDlgPicker(); _parseDlgPage(first.dataset.uuid, first.dataset.name, onSelect); }
+    }
+  });
+  searchInput.focus();
+
+  const newBtn     = popup.querySelector("#cm-dlg-picker-new-btn");
+  const createRow  = popup.querySelector("#cm-dlg-picker-create-row");
+  const numInput   = popup.querySelector("#cm-dlg-picker-new-num");
+  const nameInput  = popup.querySelector("#cm-dlg-picker-new-name");
+  const confirmBtn = popup.querySelector("#cm-dlg-picker-new-confirm");
+
+  newBtn.addEventListener("click", () => {
+    const open = createRow.style.display !== "none";
+    createRow.style.display = open ? "none" : "";
+    newBtn.classList.toggle("cm-lv-picker-new-btn-active", !open);
+    if (!open) numInput.focus();
+  });
+
+  const doCreate = async () => {
+    const num  = numInput.value.trim();
+    const name = nameInput.value.trim();
+    if (!num || !name) { ui.notifications?.warn("Hex # and Hex Name are required."); return; }
+    _closeDlgPicker();
+    const created = await journal.createEmbeddedDocuments("JournalEntryPage", [{
+      name: `${num} - ${name}`, type: "text", text: { content: "" },
+    }]);
+    const page = created?.[0];
+    if (!page) { ui.notifications?.warn("Failed to create journal page."); return; }
+    onSelect({ hexNumber: num, name, journalPageUuid: page.uuid });
+  };
+
+  confirmBtn.addEventListener("click", doCreate);
+  nameInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter")  { e.preventDefault(); doCreate(); }
+    if (e.key === "Escape") { createRow.style.display = "none"; searchInput.focus(); }
+  });
+  numInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter")  { e.preventDefault(); nameInput.focus(); }
+    if (e.key === "Escape") { createRow.style.display = "none"; searchInput.focus(); }
+  });
+
+  listEl.addEventListener("click", (e) => {
+    const item = e.target.closest(".cm-lv-picker-item");
+    if (!item) return;
+    _closeDlgPicker();
+    _parseDlgPage(item.dataset.uuid, item.dataset.name, onSelect);
+  });
+
+  const onOutside = (e) => {
+    if (!popup.contains(e.target) && e.target !== anchorBtn) {
+      _closeDlgPicker();
+      document.removeEventListener("mousedown", onOutside, true);
+    }
+  };
+  setTimeout(() => document.addEventListener("mousedown", onOutside, true), 0);
+}
+
+function _parseDlgPage(uuid, pageName, onSelect) {
+  const dashIdx = pageName.indexOf(" - ");
+  let hexNumber = null;
+  let name      = pageName;
+  if (dashIdx > -1) {
+    hexNumber = pageName.slice(0, dashIdx).trim() || null;
+    name      = pageName.slice(dashIdx + 3).trim() || pageName;
+  }
+  onSelect({ hexNumber, name, journalPageUuid: uuid });
 }
 
 function _esc(str) {
@@ -1016,16 +1206,16 @@ Hooks.on("cm:openHexConfig", async (i, j) => {
   if (result === null) return;
   const all      = foundry.utils.deepClone(getHexConfigs());
   const d        = result.data;
-  // Preserve fields managed outside the config dialog (Location Viewer will own these)
+  // Preserve fields not managed by the config dialog
   const existing = all[key] ?? {};
   const merged   = { ...d };
-  for (const f of ["hexNumber", "status", "journalPageUuid", "notes"]) {
+  for (const f of ["status", "notes"]) {
     if (existing[f] !== undefined) merged[f] = existing[f];
   }
   const hasEnc  = merged.encounters?.length > 0;
   const isEmpty = !merged.tags?.length && !merged.name && !hasEnc
-    && merged.hexNumber === undefined && merged.status === undefined
-    && merged.journalPageUuid === undefined && !merged.notes?.length;
+    && !merged.hexNumber && merged.status === undefined
+    && !merged.journalPageUuid && !merged.notes?.length;
   if (isEmpty) delete all[key]; else all[key] = merged;
   MM._sentHexConfig = foundry.utils.deepClone(all);
   await setSceneFlag("hexConfigs", all);
