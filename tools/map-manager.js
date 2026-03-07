@@ -189,6 +189,7 @@ function _buildFogFilter() {
   if (!cfg.fogEnabled) return null;
   if (game.user?.isGM) return null;
 
+  const partyId        = _activePartyId();
   const statusOptions  = getMapStatusOptions();
   const defaultStatus  = statusOptions.find(s => s.default) ?? statusOptions[0];
   const defaultHasFog  = defaultStatus?.fog ?? false;
@@ -197,7 +198,7 @@ function _buildFogFilter() {
 
   return (key) => {
     const data     = hexConfigs[key];
-    const statusId = data?.status;
+    const statusId = getHexStatusForParty(data, partyId);
     const hasFog   = statusId !== undefined ? (fogByStatus[statusId] ?? defaultHasFog) : defaultHasFog;
     return !hasFog; // true = visible
   };
@@ -720,9 +721,12 @@ function _applyBrush(pos) {
         }
       }
       if (MM.activeFogStatusId) {
+        const partyId = _activePartyId();
         const existing = MM._pendingHexConfig[key];
-        if ((existing?.status ?? null) !== MM.activeFogStatusId) {
-          MM._pendingHexConfig[key] = { ...(existing ?? {}), status: MM.activeFogStatusId };
+        const currentStatus = existing?.partyStatus?.[partyId] ?? null;
+        if (currentStatus !== MM.activeFogStatusId) {
+          const partyStatus = { ...(existing?.partyStatus ?? {}), [partyId]: MM.activeFogStatusId };
+          MM._pendingHexConfig[key] = { ...(existing ?? {}), partyStatus };
           changed = true;
         }
       }
@@ -793,6 +797,7 @@ export function renderFogOverlay(hexConfigsOverride = null) {
   const opacity = isGM ? getFogGmOpacity() : 1.0;
   if (opacity <= 0) return;
 
+  const partyId       = _activePartyId();
   const statusOptions = getMapStatusOptions();
   const defaultStatus = statusOptions.find(s => s.default) ?? statusOptions[0];
   const defaultHasFog = defaultStatus?.fog ?? false;
@@ -839,7 +844,7 @@ export function renderFogOverlay(hexConfigsOverride = null) {
     eraser.lineStyle(0);
     eraser.beginFill(0xffffff, 1);
     for (const [key, data] of Object.entries(hexConfigs)) {
-      const statusId = data.status;
+      const statusId = getHexStatusForParty(data, partyId);
       const hasFog   = statusId !== undefined ? (fogByStatus[statusId] ?? defaultHasFog) : defaultHasFog;
       if (!hasFog) _fogHexPath(eraser, ...key.split(",").map(Number), shape);
     }
@@ -851,7 +856,7 @@ export function renderFogOverlay(hexConfigsOverride = null) {
     // Collect fogged hex keys
     const foggedKeys = [];
     for (const [key, data] of Object.entries(hexConfigs)) {
-      const statusId = data.status;
+      const statusId = getHexStatusForParty(data, partyId);
       const hasFog   = statusId !== undefined ? (fogByStatus[statusId] ?? false) : false;
       if (hasFog) foggedKeys.push(key);
     }
@@ -936,9 +941,29 @@ export function getRegionAtPoint(x, y) {
 //   hexNumber      — campaign reference string (e.g. "0412")
 //   name           — hex name; editable in Configure dialog AND auto-populated by Location Viewer
 //                    journal lookup ("Unknown" when hexNumber set but no matching page found)
-//   status         — string id from mapConfig.statusOptions
+//   partyStatus    — { [partyId]: string } — per-party fog status id
+//                    (legacy: "status" field on older records is still honoured as a fallback)
 //   journalPageUuid— UUID of a linked JournalEntryPage
 //   notes          — [{ worldTime, partyId, partyName, text }]
+
+/** Returns the active party id directly from settings (avoids circular import with party-manager). */
+function _activePartyId() {
+  return game.settings.get(MODULE_ID, "activePartyId") ?? "";
+}
+
+/**
+ * Returns the fog status id for a hex relative to a specific party.
+ * Reads `hexData.partyStatus[partyId]` first; falls back to the legacy
+ * `hexData.status` field so old data keeps working.
+ */
+export function getHexStatusForParty(hexData, partyId) {
+  if (!hexData) return undefined;
+  if (partyId && hexData.partyStatus) {
+    const ps = hexData.partyStatus[partyId];
+    if (ps !== undefined) return ps;
+  }
+  return hexData.status; // legacy fallback
+}
 
 export const DEFAULT_STATUS_OPTIONS = [
   { id: "hidden",     label: "Hidden",     default: true,  fog: true  },

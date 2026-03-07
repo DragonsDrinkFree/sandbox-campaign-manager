@@ -9,7 +9,7 @@
 
    Owned hex fields (set only by this panel):
      hexNumber      — editable campaign reference (e.g. "0412")
-     status         — dropdown from map status options
+     partyStatus    — { [partyId]: statusId } — per-party fog status
      journalPageUuid— UUID of linked JournalEntry or JournalEntryPage
      notes          — [{ worldTime, partyId, partyName, text }]
    ============================================================ */
@@ -25,9 +25,10 @@ import {
   addHexNote,
   getMapStatusOptions,
   getDefaultStatusId,
+  getHexStatusForParty,
 } from "./map-manager.js";
 
-import { getActiveParty, formatWorldTime } from "./party-manager.js";
+import { getActiveParty, getActivePartyId, formatWorldTime } from "./party-manager.js";
 
 // ── State ──────────────────────────────────────────────────────────────────────
 
@@ -271,7 +272,10 @@ function _bindPanelEvents(el) {
   // ── Status dropdown ──
   el.querySelector("#cm-lv-status").addEventListener("change", async (e) => {
     if (!LV.currentHex) return;
-    await setHexData(LV.currentHex.i, LV.currentHex.j, { status: e.target.value || null });
+    const partyId = getActivePartyId();
+    const hexData  = getHexData(LV.currentHex.i, LV.currentHex.j);
+    const partyStatus = { ...(hexData.partyStatus ?? {}), [partyId]: e.target.value || null };
+    await setHexData(LV.currentHex.i, LV.currentHex.j, { partyStatus });
   });
 
   // ── Chain link button — opens hex page picker ──
@@ -634,7 +638,7 @@ function _refreshDisplay() {
   }
 
   // ── Status dropdown ──
-  _populateStatus(statusOpts, hexData.status ?? "");
+  _populateStatus(statusOpts, getHexStatusForParty(hexData, getActivePartyId()) ?? "");
 
   // ── Journal tab ──
   _renderJournal(hexData.journalPageUuid ?? null);
@@ -726,16 +730,25 @@ function _renderJournal(uuid, isEmpty = false) {
   }
 }
 
-function _renderNotes(notes) {
+function _renderNotes(allNotes) {
   const list = LV.panelEl.querySelector("#cm-lv-notes-list");
-  if (!notes.length) {
+
+  // GM sees every note regardless of party; players only see notes for the active party.
+  const isGM = game.user?.isGM ?? false;
+  let items = allNotes.map((note, idx) => ({ note, idx }));
+  if (!isGM) {
+    const partyId = getActivePartyId();
+    items = items.filter(({ note }) => !note.partyId || note.partyId === partyId);
+  }
+
+  if (!items.length) {
     list.innerHTML = `<p class="cm-lv-empty">No notes yet.</p>`;
     return;
   }
 
-  // Render newest-first; store actual array index as data-idx
-  const items = notes.map((note, idx) => ({ note, idx })).reverse();
-  list.innerHTML = items.map(({ note, idx }) => {
+  // Render newest-first; data-idx is the original index into hexData.notes[] so
+  // edit/delete operations address the correct entry even after player filtering.
+  list.innerHTML = items.reverse().map(({ note, idx }) => {
     const { text: ageText, isPast } = _noteAge(note.worldTime);
     const partyStr  = note.partyName ? `(${_esc(note.partyName)}) ` : "";
     const ageCls    = isPast ? "cm-lv-note-past" : "cm-lv-note-future";

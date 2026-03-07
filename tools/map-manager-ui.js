@@ -1372,12 +1372,13 @@ Hooks.on("cm:openHexConfig", async (i, j) => {
   // Preserve fields not managed by the config dialog
   const existing = all[key] ?? {};
   const merged   = { ...d };
-  for (const f of ["status", "notes"]) {
+  for (const f of ["partyStatus", "notes"]) {
     if (existing[f] !== undefined) merged[f] = existing[f];
   }
-  const hasEnc  = merged.encounters?.length > 0;
+  const hasEnc         = merged.encounters?.length > 0;
+  const hasPartyStatus = merged.partyStatus && Object.values(merged.partyStatus).some(v => v != null);
   const isEmpty = !merged.tags?.length && !merged.name && !hasEnc
-    && !merged.hexNumber && merged.status === undefined
+    && !merged.hexNumber && !hasPartyStatus
     && !merged.journalPageUuid && !merged.notes?.length;
   if (isEmpty) delete all[key]; else all[key] = merged;
   MM._sentHexConfig = foundry.utils.deepClone(all);

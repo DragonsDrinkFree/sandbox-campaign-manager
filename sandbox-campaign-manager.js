@@ -256,6 +256,16 @@ Hooks.on("updateSetting", (setting) => {
   if (MM.regionGfx)  MM.regionGfx.visible  = mmEnabled && game.settings.get(MODULE_ID, "regionVisiblePlayers");
 });
 
+// Re-render fog (and terrain/region filtering) whenever the active party changes,
+// since fog status and player terrain visibility are both party-specific.
+Hooks.on("updateSetting", (setting) => {
+  if (setting.key !== `${MODULE_ID}.activePartyId`) return;
+  if (!_isOverlandScene()) return;
+  renderFogOverlay();
+  renderTerrainOverlay();
+  renderRegionOverlay();
+});
+
 // ── Scene Configuration UI ────────────────────────────────────────────────────
 
 Hooks.on("renderSceneConfig", (app, html) => {
