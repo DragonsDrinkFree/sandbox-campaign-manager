@@ -1752,7 +1752,7 @@
 /* ── Status options (Map Config dialog) ── */
 .cm-status-header {
   display: grid;
-  grid-template-columns: 24px 1fr 30px 22px;
+  grid-template-columns: 16px 14px 1fr 30px 22px;
   gap: 5px;
   padding: 0 0 3px;
   font-size: 10px;
@@ -1760,28 +1760,46 @@
   text-transform: uppercase;
   letter-spacing: 0.05em;
 }
-.cm-status-col-default { text-align: center; }
 .cm-status-col-fog { text-align: center; }
 
 .cm-status-list {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 0;
   padding: 2px 0 4px;
 }
 
 .cm-status-row {
   display: grid;
-  grid-template-columns: 24px 1fr 30px 22px;
+  grid-template-columns: 16px 14px 1fr 30px 22px;
   align-items: center;
   gap: 5px;
+  padding: 1px 0;
+  border-top: 2px solid transparent;
+  border-bottom: 2px solid transparent;
 }
 
-.cm-status-default {
-  accent-color: #4a7c4e;
-  cursor: pointer;
+/* Drag-and-drop visual feedback */
+.cm-status-row.cm-status-dragging { opacity: 0.4; }
+.cm-status-row.cm-status-drag-above { border-top-color: #4a7c4e; }
+.cm-status-row.cm-status-drag-below { border-bottom-color: #4a7c4e; }
+
+.cm-status-drag-handle {
+  cursor: grab;
+  color: #555;
+  font-size: 13px;
   justify-self: center;
-  margin: 0;
+  user-select: none;
+  line-height: 1;
+}
+.cm-status-drag-handle:active { cursor: grabbing; }
+
+.cm-status-tier-indicator {
+  color: #5a8a5e;
+  font-size: 12px;
+  justify-self: center;
+  user-select: none;
+  line-height: 1;
 }
 
 .cm-status-row .cm-status-label {

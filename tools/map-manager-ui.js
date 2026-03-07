@@ -736,9 +736,10 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
 
   const statusOptionsSection = isMapLevel ? (() => {
     const opts = data.statusOptions ?? DEFAULT_STATUS_OPTIONS;
-    const rows = opts.map(s =>
+    const rows = opts.map((s, i) =>
       `<div class="cm-status-row" data-id="${_esc(s.id)}">
-        <input class="cm-status-default" type="radio" name="cm-status-default" ${s.default ? "checked" : ""} title="Default status">
+        <span class="cm-status-drag-handle" title="Drag to reorder">⠿</span>
+        <span class="cm-status-tier-indicator">${i === opts.length - 1 ? "↓" : "│"}</span>
         <input class="cm-status-label" type="text" value="${_esc(s.label)}" maxlength="32">
         <input class="cm-status-fog" type="checkbox" ${s.fog ? "checked" : ""} title="Fog of War">
         <button class="cm-status-delete" type="button" title="Remove">×</button>
@@ -747,7 +748,8 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
     return `
     <div class="cm-config-section-title">Location Status</div>
     <div class="cm-status-header">
-      <span class="cm-status-col-default">Default</span>
+      <span></span>
+      <span></span>
       <span class="cm-status-col-name">Status Name</span>
       <span class="cm-status-col-fog">Fog</span>
       <span class="cm-status-col-delete"></span>
@@ -899,13 +901,13 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
               if (journalUuid) result.data.hexJournalId = journalUuid;
               else delete result.data.hexJournalId;
               const statusRows = [...el.querySelectorAll("#dlg-status-list .cm-status-row")];
-              const statusOpts = statusRows.map(r => {
+              const statusOpts = statusRows.map((r, idx) => {
                 const opt = {
                   id:    r.dataset.id,
                   label: r.querySelector(".cm-status-label")?.value.trim() || "Status",
                   fog:   r.querySelector(".cm-status-fog")?.checked ?? false,
                 };
-                if (r.querySelector(".cm-status-default")?.checked) opt.default = true;
+                if (idx === 0) opt.default = true; // first in list is always the default
                 return opt;
               }).filter(s => s.id && s.label);
               result.data.statusOptions   = statusOpts.length ? statusOpts : DEFAULT_STATUS_OPTIONS;
@@ -1142,11 +1144,73 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
         journalInput?.addEventListener("input", resolveJournalName);
         resolveJournalName();
 
-        // ── Status options CRUD ──────────────────────────────────────────────
+        // ── Status options CRUD + drag-to-reorder ────────────────────────────
         const statusList = el.querySelector("#dlg-status-list");
-        function _bindStatusRow(row) {
-          row.querySelector(".cm-status-delete")?.addEventListener("click", () => row.remove());
+        let _draggedStatusRow = null;
+
+        function _updateStatusTierIndicators() {
+          if (!statusList) return;
+          const rows = [...statusList.querySelectorAll(".cm-status-row")];
+          rows.forEach((row, i) => {
+            const ind = row.querySelector(".cm-status-tier-indicator");
+            if (ind) ind.textContent = (i === rows.length - 1) ? "↓" : "│";
+          });
         }
+
+        function _bindStatusRow(row) {
+          row.querySelector(".cm-status-delete")?.addEventListener("click", () => {
+            row.remove();
+            _updateStatusTierIndicators();
+          });
+
+          // Drag is initiated only from the handle so text inputs still select text normally
+          row.querySelector(".cm-status-drag-handle")?.addEventListener("mousedown", () => {
+            row.draggable = true;
+          });
+
+          row.addEventListener("dragstart", (e) => {
+            _draggedStatusRow = row;
+            e.dataTransfer.effectAllowed = "move";
+            setTimeout(() => row.classList.add("cm-status-dragging"), 0);
+          });
+
+          row.addEventListener("dragend", () => {
+            row.draggable = false;
+            row.classList.remove("cm-status-dragging");
+            statusList?.querySelectorAll(".cm-status-row").forEach(r =>
+              r.classList.remove("cm-status-drag-above", "cm-status-drag-below")
+            );
+            _draggedStatusRow = null;
+            _updateStatusTierIndicators();
+          });
+
+          row.addEventListener("dragover", (e) => {
+            e.preventDefault();
+            statusList?.querySelectorAll(".cm-status-row").forEach(r =>
+              r.classList.remove("cm-status-drag-above", "cm-status-drag-below")
+            );
+            const rect = row.getBoundingClientRect();
+            row.classList.add(e.clientY < rect.top + rect.height / 2
+              ? "cm-status-drag-above" : "cm-status-drag-below");
+          });
+
+          row.addEventListener("dragleave", () => {
+            row.classList.remove("cm-status-drag-above", "cm-status-drag-below");
+          });
+
+          row.addEventListener("drop", (e) => {
+            e.preventDefault();
+            if (!_draggedStatusRow || _draggedStatusRow === row) return;
+            const rect = row.getBoundingClientRect();
+            if (e.clientY < rect.top + rect.height / 2) {
+              statusList.insertBefore(_draggedStatusRow, row);
+            } else {
+              row.after(_draggedStatusRow);
+            }
+            _updateStatusTierIndicators();
+          });
+        }
+
         statusList?.querySelectorAll(".cm-status-row").forEach(_bindStatusRow);
 
         el.querySelector("#dlg-status-add")?.addEventListener("click", () => {
@@ -1158,20 +1222,24 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
           const row  = document.createElement("div");
           row.className  = "cm-status-row";
           row.dataset.id = id;
-          row.innerHTML  = `<input class="cm-status-default" type="radio" name="cm-status-default" title="Default status">
+          row.innerHTML  = `
+            <span class="cm-status-drag-handle" title="Drag to reorder">⠿</span>
+            <span class="cm-status-tier-indicator">↓</span>
             <input class="cm-status-label" type="text" value="${_esc(label)}" maxlength="32">
             <input class="cm-status-fog" type="checkbox" title="Fog of War">
             <button class="cm-status-delete" type="button" title="Remove">×</button>`;
           _bindStatusRow(row);
           statusList.appendChild(row);
+          _updateStatusTierIndicators();
           if (inp) inp.value = "";
         });
 
         el.querySelector("#dlg-status-restore")?.addEventListener("click", () => {
           if (!statusList) return;
-          statusList.innerHTML = DEFAULT_STATUS_OPTIONS.map(s =>
+          statusList.innerHTML = DEFAULT_STATUS_OPTIONS.map((s, i) =>
             `<div class="cm-status-row" data-id="${_esc(s.id)}">
-              <input class="cm-status-default" type="radio" name="cm-status-default" ${s.default ? "checked" : ""} title="Default status">
+              <span class="cm-status-drag-handle" title="Drag to reorder">⠿</span>
+              <span class="cm-status-tier-indicator">${i === DEFAULT_STATUS_OPTIONS.length - 1 ? "↓" : "│"}</span>
               <input class="cm-status-label" type="text" value="${_esc(s.label)}" maxlength="32">
               <input class="cm-status-fog" type="checkbox" ${s.fog ? "checked" : ""} title="Fog of War">
               <button class="cm-status-delete" type="button" title="Remove">×</button>
