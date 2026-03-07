@@ -537,14 +537,31 @@ function _hasActiveBrush() {
 
 let _paintDebounce = null;
 
+// Converts a DOM clientX/clientY into Foundry world-space coordinates.
+function _clientToWorld(clientX, clientY) {
+  const view = canvas.app.view;
+  const rect  = view.getBoundingClientRect();
+  // Map from CSS pixels → canvas buffer pixels → world coords via stage inverse-transform
+  const cx = (clientX - rect.left) / rect.width  * view.width;
+  const cy = (clientY - rect.top)  / rect.height * view.height;
+  return canvas.stage.toLocal({ x: cx, y: cy });
+}
+
 export function startPainting() {
   if (MM.painting) return;
   MM.painting = true;
 
-  const onDown = (event) => {
-    if (event.data.button !== 0) return;
-    event.stopPropagation();
-    const pos = event.data.getLocalPosition(canvas.stage);
+  // Foundry's rubber-band drag-select is initiated by a DOM-level pointerdown listener
+  // on canvas.app.view.  A capture-phase listener on the same element that calls
+  // stopPropagation() fires BEFORE Foundry's handler, preventing the drag from starting.
+  const onDown = (e) => {
+    if (e.button !== 0) return;
+    // Only intercept clicks directly on the canvas, not on MM panel UI elements
+    if (e.target !== canvas.app.view) return;
+    // stopImmediatePropagation prevents other listeners on document (including Foundry's
+    // rubber-band drag-select) from firing. Must be at document level to fire first.
+    e.stopImmediatePropagation();
+    const pos = _clientToWorld(e.clientX, e.clientY);
     if (MM.configureMode) {
       const off = canvas.grid.getOffset({ x: pos.x, y: pos.y });
       Hooks.call("cm:openHexConfig", off.i, off.j);
@@ -556,8 +573,8 @@ export function startPainting() {
     _applyBrush(pos);
   };
 
-  const onMove = (event) => {
-    const pos = event.data.getLocalPosition(canvas.stage);
+  const onMove = (e) => {
+    const pos = _clientToWorld(e.clientX, e.clientY);
     if (MM.configureMode) {
       _hideHoverTooltip();
       _renderInspectCursor(pos.x, pos.y);
@@ -570,7 +587,7 @@ export function startPainting() {
     } else {
       clearCursorPreview();
       _renderInspectCursor(pos.x, pos.y);
-      _updateHoverTooltip(pos.x, pos.y, event.clientX ?? 0, event.clientY ?? 0);
+      _updateHoverTooltip(pos.x, pos.y, e.clientX, e.clientY);
     }
   };
 
@@ -581,9 +598,14 @@ export function startPainting() {
     clearCursorPreview();
   };
 
-  canvas.stage.on("mousedown", onDown);
-  canvas.stage.on("mousemove", onMove);
-  canvas.stage.on("mouseup",   onUp);
+  const view = canvas.app.view;
+  // Register pointerdown at document level (capture phase) so it fires BEFORE Foundry's
+  // canvas-level listeners. stopImmediatePropagation() in the handler then prevents
+  // Foundry's rubber-band drag-select from ever starting.
+  document.addEventListener("pointerdown", onDown, { capture: true });
+  view.addEventListener("pointermove", onMove);
+  // Listen on window so pointerup outside the canvas still ends the stroke
+  window.addEventListener("pointerup", onUp);
   MM._paintHandlers = { onDown, onMove, onUp };
 }
 
@@ -596,9 +618,10 @@ export function stopPainting() {
 
   const h = MM._paintHandlers;
   if (h) {
-    canvas.stage.off("mousedown", h.onDown);
-    canvas.stage.off("mousemove", h.onMove);
-    canvas.stage.off("mouseup",   h.onUp);
+    const view = canvas.app?.view;
+    document.removeEventListener("pointerdown", h.onDown, { capture: true });
+    view?.removeEventListener("pointermove", h.onMove);
+    window.removeEventListener("pointerup",  h.onUp);
     MM._paintHandlers = null;
   }
 
