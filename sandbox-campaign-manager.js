@@ -158,14 +158,7 @@ Hooks.on("getSceneControlButtons", (controls) => {
 
 // Whenever scene controls render (including switching toolbox tabs), check whether
 // the Location Viewer panel is actually open and correct the toggle button if not.
-// Also close the Map Manager if the user switches away from our control group.
 Hooks.on("renderSceneControls", () => {
-  // ── Close Map Manager when switching away from our toolbox ──
-  if (ui.controls?.activeControl !== MODULE_ID) {
-    closeMapManagerUI();
-  }
-
-  // ── Sync Location Viewer toggle button state ──
   const lvPanel = document.getElementById("cm-location-viewer");
   const isOpen  = !!lvPanel && lvPanel.style.display !== "none";
   if (isOpen) return;

@@ -628,10 +628,16 @@ export function startPainting() {
     if (e.button !== 0) return;
     // Only intercept clicks directly on the canvas, not on MM panel UI elements
     if (e.target !== canvas.app.view) return;
+
+    const pos = _clientToWorld(e.clientX, e.clientY);
+
+    // If the click lands on a token, let Foundry handle it so tokens can still be dragged.
+    const hitToken = canvas.tokens?.placeables?.find(t => t.bounds?.contains(pos.x, pos.y));
+    if (hitToken) return;
+
     // stopImmediatePropagation prevents other listeners on document (including Foundry's
     // rubber-band drag-select) from firing. Must be at document level to fire first.
     e.stopImmediatePropagation();
-    const pos = _clientToWorld(e.clientX, e.clientY);
     if (MM.configureMode) {
       const off = canvas.grid.getOffset({ x: pos.x, y: pos.y });
       Hooks.call("cm:openHexConfig", off.i, off.j);
@@ -972,8 +978,9 @@ export async function applyAutoVision(partyId, centerI, centerJ) {
   if (!visionStatusId && !(enteredEnabled && enteredStatusId)) return;
 
   const statusOptions = getMapStatusOptions();
-  const configs = foundry.utils.deepClone(getHexConfigs());
-  let changed = false;
+  const configs     = foundry.utils.deepClone(getHexConfigs());
+  let changed       = false;
+  const changedKeys = new Set();
 
   // Helper: try to upgrade a hex to targetStatusId; mutates configs in-place.
   const _tryUpgrade = (i, j, targetStatusId) => {
@@ -986,6 +993,7 @@ export async function applyAutoVision(partyId, centerI, centerJ) {
     if (targetTier <= curTier) return; // already at equal or higher tier — don't downgrade
     const partyStatus = { ...(existing.partyStatus ?? {}), [partyId]: targetStatusId };
     configs[key] = { ...existing, partyStatus };
+    changedKeys.add(key);
     changed = true;
   };
 
@@ -1005,6 +1013,16 @@ export async function applyAutoVision(partyId, centerI, centerJ) {
 
   if (!changed) return;
   await setSceneFlag("hexConfigs", configs);
+
+  // Keep the MM paint buffers in sync so any in-progress or future paint stroke
+  // starts from the post-vision state, not a stale pre-vision snapshot.
+  MM._sentHexConfig = configs;
+  if (MM._pendingHexConfig !== null) {
+    for (const key of changedKeys) {
+      MM._pendingHexConfig[key] = configs[key];
+    }
+  }
+
   renderFogOverlay();
   renderTerrainOverlay();
   renderRegionOverlay();
