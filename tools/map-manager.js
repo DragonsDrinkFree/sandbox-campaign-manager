@@ -143,9 +143,15 @@ export function getBrushOffsets(centerI, centerJ) {
 export function initMapGfx() {
   const layer = canvas.interface ?? canvas.stage;
 
+  // Fog sits at the bottom so terrain/region always render on top of it.
+  // This ensures GMs always see terrain/region regardless of fog opacity.
+  if (!MM.fogGfx) {
+    MM.fogGfx = new PIXI.Container();
+    layer.addChildAt(MM.fogGfx, 0);
+  }
   if (!MM.terrainGfx) {
     MM.terrainGfx = new PIXI.Graphics();
-    layer.addChildAt(MM.terrainGfx, 0);
+    layer.addChild(MM.terrainGfx);
   }
   if (!MM.regionGfx) {
     MM.regionGfx = new PIXI.Graphics();
@@ -154,10 +160,6 @@ export function initMapGfx() {
   if (!MM.hexConfigGfx) {
     MM.hexConfigGfx = new PIXI.Container();
     layer.addChild(MM.hexConfigGfx);
-  }
-  if (!MM.fogGfx) {
-    MM.fogGfx = new PIXI.Container();
-    layer.addChild(MM.fogGfx);
   }
   if (!MM.cursorGfx) {
     MM.cursorGfx = new PIXI.Graphics();
@@ -176,6 +178,31 @@ export function destroyMapGfx() {
   if (MM.cursorGfx)    { try { MM.cursorGfx.destroy();    } catch(e) {} MM.cursorGfx    = null; }
 }
 
+// ── Fog visibility filter ─────────────────────────────────────────────────────
+//
+// Returns null (no restriction) for GM or when fog is disabled.
+// For players, returns a function (key) => boolean — true means the hex is
+// visible (fog cleared), false means it is still fogged (should not render).
+
+function _buildFogFilter() {
+  const cfg = getMapConfig();
+  if (!cfg.fogEnabled) return null;
+  if (game.user?.isGM) return null;
+
+  const statusOptions  = getMapStatusOptions();
+  const defaultStatus  = statusOptions.find(s => s.default) ?? statusOptions[0];
+  const defaultHasFog  = defaultStatus?.fog ?? false;
+  const fogByStatus    = Object.fromEntries(statusOptions.map(s => [s.id, !!s.fog]));
+  const hexConfigs     = getHexConfigs();
+
+  return (key) => {
+    const data     = hexConfigs[key];
+    const statusId = data?.status;
+    const hasFog   = statusId !== undefined ? (fogByStatus[statusId] ?? defaultHasFog) : defaultHasFog;
+    return !hasFog; // true = visible
+  };
+}
+
 // ── Terrain overlay ───────────────────────────────────────────────────────────
 //
 // cellsOverride → pending snapshot during drag (or null = use flags)
@@ -185,9 +212,11 @@ export function renderTerrainOverlay(cellsOverride = null) {
   const cells     = cellsOverride ?? getTerrainCells();
   const types     = getTerrainTypes();
   const gridShape = canvas.grid.getShape();
+  const fogFilter = _buildFogFilter(); // null for GM; function for players
   MM.terrainGfx.clear();
 
   for (const [key, typeId] of Object.entries(cells)) {
+    if (fogFilter && !fogFilter(key)) continue; // hide fogged hexes for players
     const type = types[typeId];
     if (!type) continue;
     const [i, j] = key.split(",").map(Number);
@@ -219,13 +248,15 @@ function _drawFilledCell(gfx, i, j, color, shape, alpha = 0.4) {
 
 export function renderRegionOverlay(cellsOverride = null) {
   if (!canvas.scene || !MM.regionGfx) return;
-  const cells   = cellsOverride ?? getRegionCells();
-  const regions = getRegions();
+  const cells     = cellsOverride ?? getRegionCells();
+  const regions   = getRegions();
+  const fogFilter = _buildFogFilter(); // null for GM; function for players
   MM.regionGfx.clear();
 
   const byRegion = {};
   for (const [key, regionId] of Object.entries(cells)) {
     if (!regions[regionId]) continue;
+    if (fogFilter && !fogFilter(key)) continue; // hide fogged hexes for players
     if (!byRegion[regionId]) byRegion[regionId] = [];
     byRegion[regionId].push(key);
   }
@@ -773,9 +804,11 @@ export function renderFogOverlay(hexConfigsOverride = null) {
   const hexConfigs = hexConfigsOverride ?? getHexConfigs();
   const shape      = canvas.grid.getShape();
 
-  // A container with filters=[] forces PIXI to render it isolated (required for BLEND_MODES.ERASE)
+  // AlphaFilter forces PIXI to render this container to an offscreen texture first,
+  // isolating BLEND_MODES.ERASE so it only erases within this container and never
+  // bleeds through to layers below fogGfx.
   const container   = new PIXI.Container();
-  container.filters = [];
+  container.filters = [new PIXI.AlphaFilter(1)];
   MM.fogGfx.addChild(container);
   MM.fogGfx.alpha = opacity;
 
