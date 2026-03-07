@@ -151,6 +151,50 @@ function _getHexesInRange(centerI, centerJ, range) {
   return result;
 }
 
+/**
+ * Terrain-aware BFS: returns all hex offsets reachable within `range` steps
+ * where propagation through a hex is blocked if that hex's terrain obstruction
+ * tier exceeds `tokenObstruction`. Blocked hexes ARE included (they are
+ * revealed) but vision does not propagate beyond them.
+ */
+function _getHexesInRangeTerrain(centerI, centerJ, range, tokenObstruction) {
+  if (range <= 0) return [{ i: centerI, j: centerJ }];
+  const terrainCells = getTerrainCells();
+  const terrainTypes = getTerrainTypes();
+
+  const _obstructionOf = (i, j) => {
+    const tid = terrainCells[cellKey(i, j)];
+    if (!tid) return 0;
+    return Math.max(0, parseInt(terrainTypes[tid]?.data?.obstructionTier ?? 0) || 0);
+  };
+
+  const visited  = new Set();
+  const result   = [];
+  // Each frontier entry tracks whether this path was already blocked
+  let frontier   = [{ i: centerI, j: centerJ, blocked: false }];
+  visited.add(cellKey(centerI, centerJ));
+  result.push({ i: centerI, j: centerJ });
+
+  for (let ring = 1; ring <= range; ring++) {
+    const next = [];
+    for (const cell of frontier) {
+      if (cell.blocked) continue; // don't expand past a blocking hex
+      for (const n of canvas.grid.getAdjacentOffsets(cell)) {
+        const k = cellKey(n.i, n.j);
+        if (!visited.has(k)) {
+          visited.add(k);
+          result.push({ i: n.i, j: n.j });
+          const nObstruction = _obstructionOf(n.i, n.j);
+          const isBlocked    = nObstruction > tokenObstruction;
+          next.push({ i: n.i, j: n.j, blocked: isBlocked });
+        }
+      }
+    }
+    frontier = next;
+  }
+  return result;
+}
+
 export function getBrushOffsets(centerI, centerJ) {
   if (MM.brushSize <= 1) return [{ i: centerI, j: centerJ }];
   const visited = new Set();
@@ -967,9 +1011,9 @@ export function renderAllOverlays() {
 export async function applyAutoVision(partyId, centerI, centerJ) {
   const mapCfg = getMapConfig();
   if (!mapCfg.fogEnabled) return;
-  if ((mapCfg.visionMode ?? "manual") !== "auto-basic") return;
+  const visionMode = mapCfg.visionMode ?? "manual";
+  if (visionMode !== "auto-basic" && visionMode !== "auto-terrain") return;
 
-  const visionDistance   = Math.max(0, parseInt(mapCfg.visionDistance ?? 1) || 0);
   const visionStatusId   = mapCfg.visionStatusId;
   const enteredEnabled   = !!mapCfg.visionEnteredEnabled;
   const enteredStatusId  = mapCfg.visionEnteredStatusId;
@@ -999,8 +1043,20 @@ export async function applyAutoVision(partyId, centerI, centerJ) {
 
   // ── Vision range: apply visionStatusId to all hexes within distance ──
   if (visionStatusId) {
-    for (const { i, j } of _getHexesInRange(centerI, centerJ, visionDistance)) {
-      _tryUpgrade(i, j, visionStatusId);
+    if (visionMode === "auto-terrain") {
+      // Vision distance and obstruction tier come from the token's current hex terrain
+      const centerTerrainId = getTerrainCells()[cellKey(centerI, centerJ)];
+      const centerTerrain   = centerTerrainId ? (getTerrainTypes()[centerTerrainId] ?? null) : null;
+      const visionDistance  = Math.max(0, parseInt(centerTerrain?.data?.visionDistance ?? 1) || 0);
+      const tokenObstruction = Math.max(0, parseInt(centerTerrain?.data?.obstructionTier ?? 0) || 0);
+      for (const { i, j } of _getHexesInRangeTerrain(centerI, centerJ, visionDistance, tokenObstruction)) {
+        _tryUpgrade(i, j, visionStatusId);
+      }
+    } else {
+      const visionDistance = Math.max(0, parseInt(mapCfg.visionDistance ?? 1) || 0);
+      for (const { i, j } of _getHexesInRange(centerI, centerJ, visionDistance)) {
+        _tryUpgrade(i, j, visionStatusId);
+      }
     }
   }
 

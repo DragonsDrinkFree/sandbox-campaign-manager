@@ -766,12 +766,14 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
   })() : "";
 
   const overlandVisionSection = isMapLevel ? (() => {
-    const mode    = data.visionMode ?? "manual";
-    const opts    = data.statusOptions ?? DEFAULT_STATUS_OPTIONS;
-    const mkOpts  = (selectedId) => opts.map(s =>
+    const mode         = data.visionMode ?? "manual";
+    const opts         = data.statusOptions ?? DEFAULT_STATUS_OPTIONS;
+    const mkOpts       = (selectedId) => opts.map(s =>
       `<option value="${_esc(s.id)}" ${s.id === (selectedId ?? "") ? "selected" : ""}>${_esc(s.label)}</option>`
     ).join("");
     const enteredEnabled = !!data.visionEnteredEnabled;
+    const showBasic    = mode === "auto-basic";
+    const showStatus   = mode === "auto-basic" || mode === "auto-terrain";
     return `
     <div class="cm-config-section-title">Overland Vision</div>
     <div class="cm-config-row">
@@ -782,12 +784,14 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
         <option value="auto-terrain" ${mode === "auto-terrain" ? "selected" : ""}>Auto: Terrain</option>
       </select>
     </div>
-    <div id="dlg-vision-basic-opts" class="cm-vision-basic-opts"${mode !== "auto-basic" ? ' style="display:none"' : ""}>
+    <div id="dlg-vision-basic-opts" class="cm-vision-basic-opts"${!showBasic ? ' style="display:none"' : ""}>
       <div class="cm-config-row">
         <label>Vision Distance</label>
         <input type="number" id="dlg-vision-distance" min="0" max="20"
                value="${data.visionDistance ?? 1}" class="cm-vision-distance-input">
       </div>
+    </div>
+    <div id="dlg-vision-status-opts" class="cm-vision-basic-opts"${!showStatus ? ' style="display:none"' : ""}>
       <div class="cm-config-row">
         <label>Vision Status Change</label>
         <select id="dlg-vision-status">${mkOpts(data.visionStatusId)}</select>
@@ -809,6 +813,17 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
       <input id="dlg-movement-cost" type="number" min="0" step="0.5"
         value="${data.movementCost ?? 1}" style="width:44px"
         title="${game.i18n.localize("CM.Config.MovementCostTitle")}">
+    </div>
+    <div class="cm-config-section-title">Overland Vision</div>
+    <div class="cm-config-row">
+      <label>Vision Distance</label>
+      <input type="number" id="dlg-terrain-vision-distance" min="0" max="20"
+             value="${data.visionDistance ?? 1}" class="cm-vision-distance-input">
+    </div>
+    <div class="cm-config-row">
+      <label>Obstruction Tier</label>
+      <input type="number" id="dlg-terrain-obstruction-tier" min="0" max="99"
+             value="${data.obstructionTier ?? 0}" class="cm-vision-distance-input">
     </div>
   ` : "";
 
@@ -923,7 +938,9 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
               result.data.visionEnteredStatusId = el.querySelector("#dlg-vision-entered-status")?.value ?? "";
             }
             if (isTerrainLevel) {
-              result.data.movementCost = parseFloat(el.querySelector("#dlg-movement-cost")?.value) || 1;
+              result.data.movementCost      = parseFloat(el.querySelector("#dlg-movement-cost")?.value) || 1;
+              result.data.visionDistance    = Math.max(0, parseInt(el.querySelector("#dlg-terrain-vision-distance")?.value) || 0);
+              result.data.obstructionTier   = Math.max(0, parseInt(el.querySelector("#dlg-terrain-obstruction-tier")?.value) || 0);
             }
             if (hasName) {
               result.name  = el.querySelector("#dlg-cfg-name")?.value.trim() || name;
@@ -1258,8 +1275,9 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
         // ── Overland Vision controls ─────────────────────────────────────────
         const visionModeEl = el.querySelector("#dlg-vision-mode");
         visionModeEl?.addEventListener("change", () => {
-          el.querySelector("#dlg-vision-basic-opts").style.display =
-            visionModeEl.value === "auto-basic" ? "" : "none";
+          const v = visionModeEl.value;
+          el.querySelector("#dlg-vision-basic-opts").style.display  = v === "auto-basic"   ? "" : "none";
+          el.querySelector("#dlg-vision-status-opts").style.display = (v === "auto-basic" || v === "auto-terrain") ? "" : "none";
         });
 
         const enteredCbEl = el.querySelector("#dlg-vision-entered-enabled");
