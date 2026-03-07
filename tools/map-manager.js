@@ -24,8 +24,9 @@ export const MM = {
   hardBorders:        false,
   hardTerrainBorders: false,
 
-  activeTerrainId: null,
-  activeRegionId:  null,
+  activeTerrainId:  null,
+  activeRegionId:   null,
+  activeFogStatusId: null,   // fog status id being painted; null = not painting status
 
   erasing:        false,
   eraseTerrain:   true,
@@ -417,6 +418,7 @@ export function renderCursorPreview(worldX, worldY) {
     ? getTerrainTypes()[MM.activeTerrainId] : null;
   const region = !MM.erasing && MM.activeRegionId
     ? getRegions()[MM.activeRegionId] : null;
+  const fogStatusActive = !MM.erasing && !!MM.activeFogStatusId;
 
   // Pre-fetch cell data once for erase-hit detection
   const terrainCells = MM.erasing ? (MM._pendingTerrain ?? getTerrainCells()) : null;
@@ -438,6 +440,10 @@ export function renderCursorPreview(worldX, worldY) {
     } else if (region) {
       const c = parseInt(region.color.replace("#", ""), 16);
       _drawCursorCell(MM.cursorGfx, center, shape, c, c, 0.1, 2);
+    }
+
+    if (fogStatusActive) {
+      _drawCursorCell(MM.cursorGfx, center, shape, 0x88aaff, 0x88aaff, 0.3, 1);
     }
 
     // White overlay on cells that will actually be erased (have data to remove)
@@ -524,7 +530,7 @@ function _renderInspectCursor(worldX, worldY) {
 }
 
 function _hasActiveBrush() {
-  return MM.erasing || !!MM.activeTerrainId || !!MM.activeRegionId;
+  return MM.erasing || !!MM.activeTerrainId || !!MM.activeRegionId || !!MM.activeFogStatusId;
 }
 
 // ── Paint engine ──────────────────────────────────────────────────────────────
@@ -659,6 +665,13 @@ function _applyBrush(pos) {
           changed = true;
         }
       }
+      if (MM.activeFogStatusId) {
+        const existing = MM._pendingHexConfig[key];
+        if ((existing?.status ?? null) !== MM.activeFogStatusId) {
+          MM._pendingHexConfig[key] = { ...(existing ?? {}), status: MM.activeFogStatusId };
+          changed = true;
+        }
+      }
     }
   }
 
@@ -667,6 +680,7 @@ function _applyBrush(pos) {
   MM._isPainting = true;
   renderTerrainOverlay(MM._pendingTerrain);
   renderRegionOverlay(MM._pendingRegion);
+  if (MM.activeFogStatusId) renderFogOverlay(MM._pendingHexConfig);
 
   clearTimeout(_paintDebounce);
   _paintDebounce = setTimeout(flushPaint, 200);
@@ -713,7 +727,7 @@ export function getFogGmOpacity() {
   return Math.max(0, Math.min(100, cfg.fogGmOpacity ?? 50)) / 100;
 }
 
-export function renderFogOverlay() {
+export function renderFogOverlay(hexConfigsOverride = null) {
   if (!canvas.scene || !MM.fogGfx) return;
   MM.fogGfx.removeChildren();
   MM.fogGfx.alpha = 1;
@@ -733,7 +747,7 @@ export function renderFogOverlay() {
   for (const s of statusOptions) fogByStatus[s.id] = !!s.fog;
 
   const { x, y, width, height } = canvas.dimensions.sceneRect;
-  const hexConfigs = getHexConfigs();
+  const hexConfigs = hexConfigsOverride ?? getHexConfigs();
   const shape      = canvas.grid.getShape();
 
   // A container with filters=[] forces PIXI to render it isolated (required for BLEND_MODES.ERASE)

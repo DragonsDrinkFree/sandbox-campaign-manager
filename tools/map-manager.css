@@ -163,6 +163,22 @@
   border-bottom: 1px solid #2a2a2a;
 }
 
+/* ── Fog status paint dropdown ── */
+.cm-fog-status-paint-row {
+  padding: 4px 12px 6px;
+}
+.cm-fog-status-paint-row select {
+  width: 100%;
+  background: #1a1a1a;
+  border: 1px solid #444;
+  border-radius: 3px;
+  color: #ccc;
+  font-size: 12px;
+  padding: 3px 6px;
+  cursor: pointer;
+}
+.cm-fog-status-paint-row select:focus { outline: none; border-color: #88aaff; }
+
 /* ── Type / region lists ── */
 .cm-type-list {
   max-height: 150px;

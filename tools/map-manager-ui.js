@@ -16,6 +16,7 @@ import {
   flushPaint,
   destroyHoverTooltip,
   DEFAULT_STATUS_OPTIONS,
+  getMapStatusOptions,
 } from "./map-manager.js";
 
 // ── Open / close ──────────────────────────────────────────────────────────────
@@ -91,6 +92,13 @@ function _panelHTML() {
     <button id="cm-map-config" class="cm-map-config-btn">
       <i class="fa-solid fa-gear"></i> ${game.i18n.localize("CM.MapManager.MapConfig")}
     </button>
+  </div>
+
+  <div class="cm-section-label">Paint Fog Status</div>
+  <div class="cm-fog-status-paint-row">
+    <select id="cm-fog-status-paint">
+      <option value="">— None —</option>
+    </select>
   </div>
 
   <div class="cm-section-label">${game.i18n.localize("CM.MapManager.TerrainTypes")}</div>
@@ -210,7 +218,23 @@ function _bindEvents(panel) {
   // Map Config
   panel.querySelector("#cm-map-config").addEventListener("click", async () => {
     const result = await _showConfigDialog(game.i18n.localize("CM.Config.MapConfigTitle"), null, null, getMapConfig() ?? {}, []);
-    if (result !== null) { await setSceneFlag("mapConfig", result.data); renderFogOverlay(); }
+    if (result !== null) { await setSceneFlag("mapConfig", result.data); renderFogOverlay(); _refreshFogStatusDropdown(panel); }
+  });
+
+  // Fog status paint dropdown
+  panel.querySelector("#cm-fog-status-paint").addEventListener("change", (e) => {
+    const id = e.target.value || null;
+    MM.activeFogStatusId = id;
+    if (id) {
+      // Deselect terrain and region when a status is selected
+      MM.activeTerrainId = null;
+      MM.activeRegionId  = null;
+      MM.erasing         = false;
+      _refreshTerrainList(panel);
+      _refreshRegionList(panel);
+    }
+    _refreshModeButtons(panel);
+    _refreshActiveLabel(panel);
   });
 
   // Add terrain type
@@ -306,7 +330,12 @@ function _bindEvents(panel) {
     }
     MM.activeTerrainId = MM.activeTerrainId === row.dataset.id ? null : row.dataset.id;
     MM.erasing = false;
-    if (MM.activeTerrainId) _ensureVisible(panel);
+    if (MM.activeTerrainId) {
+      _ensureVisible(panel);
+      // Deselect fog status when a terrain is selected
+      MM.activeFogStatusId = null;
+      _resetFogStatusDropdown(panel);
+    }
     _refreshModeButtons(panel);
     _refreshTerrainList(panel);
     _refreshActiveLabel(panel);
@@ -324,7 +353,12 @@ function _bindEvents(panel) {
     }
     MM.activeRegionId = MM.activeRegionId === row.dataset.id ? null : row.dataset.id;
     MM.erasing = false;
-    if (MM.activeRegionId) _ensureVisible(panel);
+    if (MM.activeRegionId) {
+      _ensureVisible(panel);
+      // Deselect fog status when a region is selected
+      MM.activeFogStatusId = null;
+      _resetFogStatusDropdown(panel);
+    }
     _refreshModeButtons(panel);
     _refreshRegionList(panel);
     _refreshActiveLabel(panel);
@@ -366,9 +400,24 @@ function _bindEvents(panel) {
 function _refreshAll(panel) {
   _refreshTerrainList(panel);
   _refreshRegionList(panel);
+  _refreshFogStatusDropdown(panel);
   _updateBrushDisplay(panel);
   _refreshModeButtons(panel);
   _refreshActiveLabel(panel);
+}
+
+function _refreshFogStatusDropdown(panel) {
+  const sel = panel.querySelector("#cm-fog-status-paint");
+  if (!sel) return;
+  const opts = getMapStatusOptions();
+  const current = MM.activeFogStatusId;
+  sel.innerHTML = `<option value="">— None —</option>` +
+    opts.map(s => `<option value="${s.id}"${s.id === current ? " selected" : ""}>${s.label}</option>`).join("");
+}
+
+function _resetFogStatusDropdown(panel) {
+  const sel = panel.querySelector("#cm-fog-status-paint");
+  if (sel) sel.value = "";
 }
 
 function _refreshTerrainList(panel) {
@@ -405,7 +454,7 @@ function _updateBrushDisplay(panel) {
 }
 
 function _refreshModeButtons(panel) {
-  const inPaintMode = !MM.erasing && !MM.configureMode && (!!MM.activeTerrainId || !!MM.activeRegionId);
+  const inPaintMode = !MM.erasing && !MM.configureMode && (!!MM.activeTerrainId || !!MM.activeRegionId || !!MM.activeFogStatusId);
   panel.querySelector("#cm-paint-btn").classList.toggle("active", inPaintMode);
   panel.querySelector("#cm-erase-btn").classList.toggle("active", MM.erasing);
   panel.querySelector("#cm-configure-btn").classList.toggle("active", MM.configureMode);
@@ -424,6 +473,11 @@ function _refreshActiveLabel(panel) {
   } else if (MM.erasing) {
     const what = [MM.eraseTerrain && "terrain", MM.eraseRegion && "region", MM.eraseHexConfig && "config"].filter(Boolean).join(" + ") || "nothing";
     label.innerHTML = `Mode: <b style="color:#e07070">${game.i18n.format("CM.MapManager.ErasingLabel", {what})}</b>`;
+  } else if (MM.activeFogStatusId) {
+    const s = getMapStatusOptions().find(o => o.id === MM.activeFogStatusId);
+    label.innerHTML = s
+      ? `Mode: Painting status <b style="color:#88aaff">${s.label}</b>`
+      : game.i18n.localize("CM.MapManager.SelectHint");
   } else if (t || r) {
     const parts = [];
     if (t) parts.push(`<b style="color:${t.color}">${t.name}</b>`);
