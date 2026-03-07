@@ -12,7 +12,7 @@ import {
   setSceneFlag,
   cellKey,
   startPainting, stopPainting,
-  renderTerrainOverlay, renderRegionOverlay, renderHexConfigOverlay,
+  renderTerrainOverlay, renderRegionOverlay, renderHexConfigOverlay, renderFogOverlay,
   flushPaint,
   destroyHoverTooltip,
   DEFAULT_STATUS_OPTIONS,
@@ -210,7 +210,7 @@ function _bindEvents(panel) {
   // Map Config
   panel.querySelector("#cm-map-config").addEventListener("click", async () => {
     const result = await _showConfigDialog(game.i18n.localize("CM.Config.MapConfigTitle"), null, null, getMapConfig() ?? {}, []);
-    if (result !== null) await setSceneFlag("mapConfig", result.data);
+    if (result !== null) { await setSceneFlag("mapConfig", result.data); renderFogOverlay(); }
   });
 
   // Add terrain type
@@ -651,6 +651,14 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
       <label>Enable Fog of War</label>
       <input type="checkbox" id="dlg-fog-enabled" ${data.fogEnabled ? "checked" : ""}>
     </div>
+    <div class="cm-config-row cm-fog-opacity-row">
+      <label>GM Opacity</label>
+      <div class="cm-fog-opacity-group">
+        <input type="range"  id="dlg-fog-gm-opacity-slider" min="0" max="100" value="${data.fogGmOpacity ?? 50}">
+        <input type="number" id="dlg-fog-gm-opacity-input"  min="0" max="100" value="${data.fogGmOpacity ?? 50}" class="cm-fog-opacity-input">
+        <span>%</span>
+      </div>
+    </div>
     <div class="cm-config-section-title">Overlay</div>
     <div class="cm-config-row">
       <label>Type</label>
@@ -810,6 +818,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
               }).filter(s => s.id && s.label);
               result.data.statusOptions   = statusOpts.length ? statusOpts : DEFAULT_STATUS_OPTIONS;
               result.data.fogEnabled      = el.querySelector("#dlg-fog-enabled")?.checked ?? false;
+              result.data.fogGmOpacity    = Math.max(0, Math.min(100, parseInt(el.querySelector("#dlg-fog-gm-opacity-input")?.value) || 0));
               result.data.fogOverlayType  = el.querySelector("#dlg-fog-overlay-type")?.value ?? "color";
               result.data.fogOverlayColor = el.querySelector("#dlg-fog-color")?.value ?? "#000000";
               result.data.fogOverlayImage = el.querySelector("#dlg-fog-image")?.value.trim() ?? "";
@@ -1079,6 +1088,18 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
         fogTypeEl?.addEventListener("change", () => {
           el.querySelector("#dlg-fog-color-row").style.display = fogTypeEl.value === "color" ? "" : "none";
           el.querySelector("#dlg-fog-image-row").style.display = fogTypeEl.value === "image" ? "" : "none";
+        });
+
+        // GM opacity slider ↔ number input sync
+        const opacitySlider = el.querySelector("#dlg-fog-gm-opacity-slider");
+        const opacityInput  = el.querySelector("#dlg-fog-gm-opacity-input");
+        opacitySlider?.addEventListener("input", () => {
+          if (opacityInput) opacityInput.value = opacitySlider.value;
+        });
+        opacityInput?.addEventListener("input", () => {
+          const clamped = Math.max(0, Math.min(100, parseInt(opacityInput.value) || 0));
+          opacityInput.value = clamped;
+          if (opacitySlider) opacitySlider.value = clamped;
         });
         el.querySelector("#dlg-fog-image-browse")?.addEventListener("click", () => {
           new FilePicker({

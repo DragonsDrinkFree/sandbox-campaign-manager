@@ -1081,6 +1081,44 @@
 }
 .cm-fog-image-group button:hover { background: #1a2a3a; border-color: #5a8aaa; color: #acd; }
 
+/* ── Fog of War GM opacity row ── */
+.cm-fog-opacity-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+}
+.cm-fog-opacity-group input[type="range"] {
+  flex: 1;
+  min-width: 0;
+  accent-color: #4a7c4e;
+  cursor: pointer;
+}
+/* Override .cm-config-row input[type="number"] { width: 100% } and Foundry dialog padding !important */
+.cm-fog-opacity-group input[type="number"] {
+  width: 44px !important;
+  flex-shrink: 0;
+  padding: 1px 2px !important;
+  box-sizing: border-box !important;
+}
+.cm-fog-opacity-input {
+  width: 44px !important;
+  flex-shrink: 0;
+  text-align: right;
+  background: #0f0f0f;
+  border: 1px solid #444;
+  border-radius: 3px;
+  color: #ccc;
+  font-size: 12px;
+  padding: 1px 2px !important;
+  box-sizing: border-box;
+  -moz-appearance: textfield;
+}
+.cm-fog-opacity-input::-webkit-outer-spin-button,
+.cm-fog-opacity-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.cm-fog-opacity-input:focus { outline: none; border-color: #4a7c4e; }
+.cm-fog-opacity-row span { color: #888; font-size: 12px; }
+
 .cm-config-section-title {
   font-size: 10px;
   font-weight: bold;

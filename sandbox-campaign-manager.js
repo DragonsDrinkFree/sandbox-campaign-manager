@@ -14,7 +14,7 @@ import {
   MM,
   initMapGfx, destroyMapGfx,
   migrateIfNeeded,
-  renderTerrainOverlay, renderRegionOverlay, renderHexConfigOverlay,
+  renderTerrainOverlay, renderRegionOverlay, renderHexConfigOverlay, renderFogOverlay,
   getTerrainAtPoint, getTerrainAtOffset,
   getRegionAtPoint, getRegionAtOffset,
   getResolvedConfig,
@@ -214,6 +214,7 @@ Hooks.on("canvasReady", async () => {
   renderTerrainOverlay();
   renderRegionOverlay();
   renderHexConfigOverlay();
+  renderFogOverlay();
   refreshPanelLists();
   ui.controls.render({ reset: true }); // rebuild controls so map-manager visibility reflects this scene
 });
@@ -224,6 +225,7 @@ Hooks.on("updateScene", (scene, changes) => {
   if (MM._isPainting) return;
   renderTerrainOverlay();
   renderRegionOverlay();
+  renderFogOverlay();
   refreshPanelLists();
   if (changes.flags[MODULE_ID].sceneSettings !== undefined) {
     const mmEnabled = _isOverlandScene();

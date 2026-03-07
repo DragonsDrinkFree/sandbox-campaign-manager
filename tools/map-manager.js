@@ -10,8 +10,9 @@ export const MODULE_ID = "sandbox-campaign-manager";
 export const MM = {
   terrainGfx:    null,   // PIXI.Graphics — terrain hex fills
   regionGfx:     null,   // PIXI.Graphics — region border outlines
-  cursorGfx:     null,   // PIXI.Graphics — brush preview
   hexConfigGfx:  null,   // PIXI.Container — hex config cog symbols
+  fogGfx:        null,   // PIXI.Container — fog of war overlay
+  cursorGfx:     null,   // PIXI.Graphics — brush preview
 
   terrainVisible: true,
   regionVisible:  true,
@@ -153,6 +154,10 @@ export function initMapGfx() {
     MM.hexConfigGfx = new PIXI.Container();
     layer.addChild(MM.hexConfigGfx);
   }
+  if (!MM.fogGfx) {
+    MM.fogGfx = new PIXI.Container();
+    layer.addChild(MM.fogGfx);
+  }
   if (!MM.cursorGfx) {
     MM.cursorGfx = new PIXI.Graphics();
     layer.addChild(MM.cursorGfx);
@@ -166,6 +171,7 @@ export function destroyMapGfx() {
   if (MM.terrainGfx)   { try { MM.terrainGfx.destroy();   } catch(e) {} MM.terrainGfx   = null; }
   if (MM.regionGfx)    { try { MM.regionGfx.destroy();    } catch(e) {} MM.regionGfx    = null; }
   if (MM.hexConfigGfx) { try { MM.hexConfigGfx.destroy(); } catch(e) {} MM.hexConfigGfx = null; }
+  if (MM.fogGfx)       { try { MM.fogGfx.destroy();       } catch(e) {} MM.fogGfx       = null; }
   if (MM.cursorGfx)    { try { MM.cursorGfx.destroy();    } catch(e) {} MM.cursorGfx    = null; }
 }
 
@@ -697,6 +703,129 @@ export async function flushPaint() {
     hexConfig !== null ? setSceneFlag("hexConfigs",   hexConfig, prevHexConfig ?? getHexConfigs())   : Promise.resolve(),
   ]);
   MM._isPainting = false;
+}
+
+// ── Fog of War overlay ────────────────────────────────────────────────────────
+
+/** Returns the GM fog opacity as a 0–1 value (reads from mapConfig). */
+export function getFogGmOpacity() {
+  const cfg = getMapConfig();
+  return Math.max(0, Math.min(100, cfg.fogGmOpacity ?? 50)) / 100;
+}
+
+export function renderFogOverlay() {
+  if (!canvas.scene || !MM.fogGfx) return;
+  MM.fogGfx.removeChildren();
+  MM.fogGfx.alpha = 1;
+
+  const cfg = getMapConfig();
+  if (!cfg.fogEnabled) return;
+
+  const isGM   = game.user?.isGM ?? false;
+  const opacity = isGM ? getFogGmOpacity() : 1.0;
+  if (opacity <= 0) return;
+
+  const statusOptions = getMapStatusOptions();
+  const defaultStatus = statusOptions.find(s => s.default) ?? statusOptions[0];
+  const defaultHasFog = defaultStatus?.fog ?? false;
+
+  const fogByStatus = {};
+  for (const s of statusOptions) fogByStatus[s.id] = !!s.fog;
+
+  const { x, y, width, height } = canvas.dimensions.sceneRect;
+  const hexConfigs = getHexConfigs();
+  const shape      = canvas.grid.getShape();
+
+  // A container with filters=[] forces PIXI to render it isolated (required for BLEND_MODES.ERASE)
+  const container   = new PIXI.Container();
+  container.filters = [];
+  MM.fogGfx.addChild(container);
+  MM.fogGfx.alpha = opacity;
+
+  const overlayType  = cfg.fogOverlayType ?? "color";
+  const overlayColor = parseInt((cfg.fogOverlayColor ?? "#000000").replace("#", ""), 16);
+  const overlayImage = cfg.fogOverlayImage ?? "";
+
+  if (defaultHasFog) {
+    // ── Full-scene overlay with holes erased for revealed hexes ───────────────
+    if (overlayType === "image" && overlayImage) {
+      const tex    = PIXI.Texture.from(overlayImage);
+      const sprite = new PIXI.Sprite(tex);
+      sprite.x = x; sprite.y = y;
+      sprite.width = width; sprite.height = height;
+      container.addChild(sprite);
+    } else {
+      const gfx = new PIXI.Graphics();
+      gfx.lineStyle(0);
+      gfx.beginFill(overlayColor, 1);
+      gfx.drawRect(x, y, width, height);
+      gfx.endFill();
+      container.addChild(gfx);
+    }
+
+    // Erase hexes whose status has fog: false
+    const eraser = new PIXI.Graphics();
+    eraser.blendMode = PIXI.BLEND_MODES.ERASE;
+    eraser.lineStyle(0);
+    eraser.beginFill(0xffffff, 1);
+    for (const [key, data] of Object.entries(hexConfigs)) {
+      const statusId = data.status;
+      const hasFog   = statusId !== undefined ? (fogByStatus[statusId] ?? defaultHasFog) : defaultHasFog;
+      if (!hasFog) _fogHexPath(eraser, ...key.split(",").map(Number), shape);
+    }
+    eraser.endFill();
+    container.addChild(eraser);
+
+  } else {
+    // ── Draw overlay only on hexes whose status has fog: true ────────────────
+    // Collect fogged hex keys
+    const foggedKeys = [];
+    for (const [key, data] of Object.entries(hexConfigs)) {
+      const statusId = data.status;
+      const hasFog   = statusId !== undefined ? (fogByStatus[statusId] ?? false) : false;
+      if (hasFog) foggedKeys.push(key);
+    }
+
+    if (foggedKeys.length === 0) return;
+
+    if (overlayType === "image" && overlayImage) {
+      // Full-scene image, masked to only the fogged hexes
+      const maskGfx = new PIXI.Graphics();
+      maskGfx.lineStyle(0);
+      maskGfx.beginFill(0xffffff, 1);
+      for (const key of foggedKeys) _fogHexPath(maskGfx, ...key.split(",").map(Number), shape);
+      maskGfx.endFill();
+
+      const tex    = PIXI.Texture.from(overlayImage);
+      const sprite = new PIXI.Sprite(tex);
+      sprite.x = x; sprite.y = y;
+      sprite.width = width; sprite.height = height;
+      sprite.mask = maskGfx;
+
+      container.addChild(maskGfx);
+      container.addChild(sprite);
+    } else {
+      // Color fill on individual fogged hexes
+      const gfx = new PIXI.Graphics();
+      gfx.lineStyle(0);
+      gfx.beginFill(overlayColor, 1);
+      for (const key of foggedKeys) _fogHexPath(gfx, ...key.split(",").map(Number), shape);
+      gfx.endFill();
+      container.addChild(gfx);
+    }
+  }
+}
+
+/** Draws a hex path (no fill/line setup) into an active PIXI.Graphics context. */
+function _fogHexPath(gfx, i, j, shape) {
+  const center = canvas.grid.getCenterPoint({ i, j });
+  if (shape?.length > 0) {
+    gfx.moveTo(center.x + shape[0].x, center.y + shape[0].y);
+    for (let k = 1; k < shape.length; k++) gfx.lineTo(center.x + shape[k].x, center.y + shape[k].y);
+    gfx.closePath();
+  } else {
+    gfx.drawCircle(center.x, center.y, canvas.grid.size / 2);
+  }
 }
 
 // ── Full re-render ────────────────────────────────────────────────────────────
