@@ -202,7 +202,19 @@ function _ensurePanel() {
 
 function _bindPanelEvents(el) {
   // ── Close ──
-  el.querySelector("#cm-lv-close").addEventListener("click", closeLocationViewer);
+  // Click the toolbox toggle button so Foundry properly deactivates its internal state.
+  // Falling back to direct close if the button isn't found.
+  el.querySelector("#cm-lv-close").addEventListener("click", () => {
+    const toolBtn = document.querySelector('[data-tool="location-viewer"]');
+    if (toolBtn) {
+      toolBtn.click();
+    } else {
+      // On a different toolbox tab — update the setting so it's the source of truth,
+      // then the updateSetting hook in the main module will sync the controls state.
+      game.settings.set(MODULE_ID, "locationViewerActive", false);
+      closeLocationViewer();
+    }
+  });
 
   // ── Release lock ──
   el.querySelector("#cm-lv-release").addEventListener("click", () => {

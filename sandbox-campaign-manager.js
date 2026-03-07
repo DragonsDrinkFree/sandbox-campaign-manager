@@ -82,6 +82,10 @@ function _startTracker() {
   });
 }
 
+// Live reference to the location-viewer tool definition — used to sync toggle state
+// when the viewer is closed from outside the toolbox (e.g. X button on another tab).
+let _lvToolRef = null;
+
 Hooks.on("getSceneControlButtons", (controls) => {
   controls[MODULE_ID] = {
     name:        MODULE_ID,
@@ -146,6 +150,24 @@ Hooks.on("getSceneControlButtons", (controls) => {
       },
     },
   };
+  // Store a live reference to the LV tool so we can update its internal toggle
+  // state when the setting changes from outside the toolbox click path.
+  _lvToolRef = controls[MODULE_ID]?.tools?.["location-viewer"] ?? null;
+});
+
+// Whenever scene controls render (including switching toolbox tabs), check whether
+// the Location Viewer panel is actually open and correct the toggle button if not.
+Hooks.on("renderSceneControls", () => {
+  const lvPanel = document.getElementById("cm-location-viewer");
+  const isOpen  = !!lvPanel && lvPanel.style.display !== "none";
+  if (isOpen) return;
+
+  // Panel is closed — ensure the toggle button reflects that.
+  if (_lvToolRef?.active) _lvToolRef.active = false;
+  if (game.settings.get(MODULE_ID, "locationViewerActive")) {
+    game.settings.set(MODULE_ID, "locationViewerActive", false);
+  }
+  document.querySelector('[data-tool="location-viewer"]')?.classList.remove("active");
 });
 
 // ── Ready ─────────────────────────────────────────────────────────────────────
