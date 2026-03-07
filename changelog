@@ -5,6 +5,8 @@
 - Hex status + Other Hex data Entry thigns put in place.
 - Implemented Location Viewer
 - Initial Implementation of Fog of war overlay.
+- Fog of war is now party Token Dependent.
+- Overland Token Vision/reveal logic Initialization
 ## Minor
 - Various CSS Changes for visibility.
 - GM control over player view of map overlays.

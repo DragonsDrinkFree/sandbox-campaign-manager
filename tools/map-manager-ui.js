@@ -763,6 +763,35 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
     </div>`;
   })() : "";
 
+  const overlandVisionSection = isMapLevel ? (() => {
+    const mode    = data.visionMode ?? "manual";
+    const opts    = data.statusOptions ?? DEFAULT_STATUS_OPTIONS;
+    const statusOpts = opts.map(s =>
+      `<option value="${_esc(s.id)}" ${s.id === (data.visionStatusId ?? "") ? "selected" : ""}>${_esc(s.label)}</option>`
+    ).join("");
+    return `
+    <div class="cm-config-section-title">Overland Vision</div>
+    <div class="cm-config-row">
+      <label>Vision Mode</label>
+      <select id="dlg-vision-mode">
+        <option value="manual"       ${mode === "manual"       ? "selected" : ""}>Manual</option>
+        <option value="auto-basic"   ${mode === "auto-basic"   ? "selected" : ""}>Auto: Basic</option>
+        <option value="auto-terrain" ${mode === "auto-terrain" ? "selected" : ""}>Auto: Terrain</option>
+      </select>
+    </div>
+    <div id="dlg-vision-basic-opts" class="cm-vision-basic-opts"${mode !== "auto-basic" ? ' style="display:none"' : ""}>
+      <div class="cm-config-row">
+        <label>Vision Distance</label>
+        <input type="number" id="dlg-vision-distance" min="0" max="20"
+               value="${data.visionDistance ?? 1}" class="cm-vision-distance-input">
+      </div>
+      <div class="cm-config-row">
+        <label>Vision Status Change</label>
+        <select id="dlg-vision-status">${statusOpts}</select>
+      </div>
+    </div>`;
+  })() : "";
+
   const isTerrainLevel = currentLabel === "Terrain";
   const movementCostSection = isTerrainLevel ? `
     <div class="cm-config-section-title">${game.i18n.localize("CM.Config.MovementCost")}</div>
@@ -808,6 +837,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
     <div class="cm-config-tab-panel" data-panel="fog" style="display:none">
       ${fogSection}
       ${statusOptionsSection}
+      ${overlandVisionSection}
     </div>
   </div>`
     : `<div class="cm-config-dialog">
@@ -876,6 +906,9 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
               result.data.fogOverlayType  = el.querySelector("#dlg-fog-overlay-type")?.value ?? "color";
               result.data.fogOverlayColor = el.querySelector("#dlg-fog-color")?.value ?? "#000000";
               result.data.fogOverlayImage = el.querySelector("#dlg-fog-image")?.value.trim() ?? "";
+              result.data.visionMode      = el.querySelector("#dlg-vision-mode")?.value ?? "manual";
+              result.data.visionDistance  = Math.max(0, parseInt(el.querySelector("#dlg-vision-distance")?.value) || 1);
+              result.data.visionStatusId  = el.querySelector("#dlg-vision-status")?.value ?? "";
             }
             if (isTerrainLevel) {
               result.data.movementCost = parseFloat(el.querySelector("#dlg-movement-cost")?.value) || 1;
@@ -1142,6 +1175,13 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
         fogTypeEl?.addEventListener("change", () => {
           el.querySelector("#dlg-fog-color-row").style.display = fogTypeEl.value === "color" ? "" : "none";
           el.querySelector("#dlg-fog-image-row").style.display = fogTypeEl.value === "image" ? "" : "none";
+        });
+
+        // ── Overland Vision controls ─────────────────────────────────────────
+        const visionModeEl = el.querySelector("#dlg-vision-mode");
+        visionModeEl?.addEventListener("change", () => {
+          el.querySelector("#dlg-vision-basic-opts").style.display =
+            visionModeEl.value === "auto-basic" ? "" : "none";
         });
 
         // GM opacity slider ↔ number input sync

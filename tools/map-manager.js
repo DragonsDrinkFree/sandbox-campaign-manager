@@ -113,6 +113,31 @@ export async function migrateIfNeeded() {
 
 // ── BFS brush footprint ───────────────────────────────────────────────────────
 
+/** Returns all hex offsets within `range` steps of the center (inclusive). */
+function _getHexesInRange(centerI, centerJ, range) {
+  if (range <= 0) return [{ i: centerI, j: centerJ }];
+  const visited = new Set();
+  const result  = [];
+  let frontier  = [{ i: centerI, j: centerJ }];
+  visited.add(cellKey(centerI, centerJ));
+  result.push({ i: centerI, j: centerJ });
+  for (let ring = 1; ring <= range; ring++) {
+    const next = [];
+    for (const cell of frontier) {
+      for (const n of canvas.grid.getAdjacentOffsets(cell)) {
+        const k = cellKey(n.i, n.j);
+        if (!visited.has(k)) {
+          visited.add(k);
+          result.push({ i: n.i, j: n.j });
+          next.push({ i: n.i, j: n.j });
+        }
+      }
+    }
+    frontier = next;
+  }
+  return result;
+}
+
 export function getBrushOffsets(centerI, centerJ) {
   if (MM.brushSize <= 1) return [{ i: centerI, j: centerJ }];
   const visited = new Set();
@@ -906,6 +931,55 @@ function _fogHexPath(gfx, i, j, shape) {
 // ── Full re-render ────────────────────────────────────────────────────────────
 
 export function renderAllOverlays() {
+  renderTerrainOverlay();
+  renderRegionOverlay();
+}
+
+// ── Auto Vision ───────────────────────────────────────────────────────────────
+
+/**
+ * Called when the active party token moves. If the map is configured for
+ * Auto: Basic vision, reveals all fogged hexes within the configured vision
+ * distance around the new hex position for the given party.
+ *
+ * Only hexes that are currently fogged for this party are updated — already-
+ * revealed hexes are never downgraded.
+ */
+export async function applyAutoVision(partyId, centerI, centerJ) {
+  const mapCfg = getMapConfig();
+  if (!mapCfg.fogEnabled) return;
+  if ((mapCfg.visionMode ?? "manual") !== "auto-basic") return;
+
+  const visionDistance = Math.max(0, parseInt(mapCfg.visionDistance ?? 1) || 0);
+  const visionStatusId = mapCfg.visionStatusId;
+  if (!visionStatusId) return;
+
+  const statusOptions = getMapStatusOptions();
+  const defaultStatus = statusOptions.find(s => s.default) ?? statusOptions[0];
+  const defaultHasFog = defaultStatus?.fog ?? false;
+  const fogByStatus   = Object.fromEntries(statusOptions.map(s => [s.id, !!s.fog]));
+
+  const hexes   = _getHexesInRange(centerI, centerJ, visionDistance);
+  const configs = foundry.utils.deepClone(getHexConfigs());
+  let changed   = false;
+
+  for (const { i, j } of hexes) {
+    const key      = cellKey(i, j);
+    const existing = configs[key] ?? {};
+    const curStatus = getHexStatusForParty(existing, partyId);
+    const curFogged = curStatus !== undefined
+      ? (fogByStatus[curStatus] ?? defaultHasFog)
+      : defaultHasFog;
+    if (!curFogged) continue; // already revealed — don't downgrade
+
+    const partyStatus = { ...(existing.partyStatus ?? {}), [partyId]: visionStatusId };
+    configs[key] = { ...existing, partyStatus };
+    changed = true;
+  }
+
+  if (!changed) return;
+  await setSceneFlag("hexConfigs", configs);
+  renderFogOverlay();
   renderTerrainOverlay();
   renderRegionOverlay();
 }

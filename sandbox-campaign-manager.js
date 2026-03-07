@@ -20,6 +20,7 @@ import {
   getResolvedConfig,
   getMapConfig,
   getSceneSettings,
+  applyAutoVision,
 } from "./tools/map-manager.js";
 
 // ── Settings ──────────────────────────────────────────────────────────────────
@@ -628,6 +629,27 @@ Hooks.on("renderChatMessage", (_message, html) => {
       await canvas.scene?.tokens.get(undo.tokenId)?.update({ x: undo.oldX, y: undo.oldY });
     });
   }
+});
+
+// ── Auto Vision: reveal hexes around the party token when it moves ────────────
+
+Hooks.on("updateToken", async (tokenDoc, changes) => {
+  if (!game.user.isGM) return;
+  if (changes.x === undefined && changes.y === undefined) return;
+  if (!_isOverlandScene()) return;
+
+  const party = getActiveParty();
+  if (!party?.partyTokenId) return;
+
+  const actor = tokenDoc.actor;
+  if (!actor || actor.id !== party.partyTokenId) return;
+
+  const gs    = canvas.grid.size;
+  const newCX = (changes.x ?? tokenDoc.x) + tokenDoc.width  * gs / 2;
+  const newCY = (changes.y ?? tokenDoc.y) + tokenDoc.height * gs / 2;
+  const hex   = canvas.grid.getOffset({ x: newCX, y: newCY });
+
+  await applyAutoVision(party.id, hex.i, hex.j);
 });
 
 // ── Public API ────────────────────────────────────────────────────────────────
