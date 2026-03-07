@@ -742,10 +742,10 @@ export function getRegionAtPoint(x, y) {
 //   notes          — [{ worldTime, partyId, partyName, text }]
 
 export const DEFAULT_STATUS_OPTIONS = [
-  { id: "hidden",     label: "Hidden",     default: true },
-  { id: "discovered", label: "Discovered" },
-  { id: "visited",    label: "Visited"    },
-  { id: "explored",   label: "Explored"   },
+  { id: "hidden",     label: "Hidden",     default: true,  fog: true  },
+  { id: "discovered", label: "Discovered"                              },
+  { id: "visited",    label: "Visited"                                 },
+  { id: "explored",   label: "Explored"                                },
 ];
 
 /** Returns the configured status options for this map, falling back to defaults. */

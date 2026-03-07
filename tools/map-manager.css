@@ -1025,6 +1025,62 @@
   gap: 4px;
 }
 
+/* ── Config dialog tabs ── */
+.cm-config-tabs {
+  display: flex;
+  gap: 0;
+  border-bottom: 1px solid #333;
+  margin-bottom: 4px;
+}
+
+.cm-config-tab {
+  background: none;
+  border: 1px solid transparent;
+  border-bottom: none;
+  color: #777;
+  cursor: pointer;
+  padding: 5px 14px;
+  font-size: 12px;
+  border-radius: 4px 4px 0 0;
+  margin-bottom: -1px;
+  transition: color 0.15s, background 0.15s;
+}
+.cm-config-tab:hover { color: #ccc; background: #1a1a1a; }
+.cm-config-tab.active {
+  background: #111;
+  border-color: #333;
+  border-bottom-color: #111;
+  color: #ccc;
+}
+
+/* ── Fog of War image picker row ── */
+.cm-fog-image-group {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+}
+.cm-fog-image-group input[type="text"] {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+}
+.cm-fog-image-group button {
+  background: #1a1a2a;
+  border: 1px solid #3a5a7a;
+  color: #8ab;
+  border-radius: 4px;
+  cursor: pointer;
+  padding: 0;
+  font-size: 12px;
+  flex-shrink: 0;
+  width: 26px;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.cm-fog-image-group button:hover { background: #1a2a3a; border-color: #5a8aaa; color: #acd; }
+
 .cm-config-section-title {
   font-size: 10px;
   font-weight: bold;
@@ -1620,6 +1676,19 @@
 .cm-journal-error { color: #e07070; }
 
 /* ── Status options (Map Config dialog) ── */
+.cm-status-header {
+  display: grid;
+  grid-template-columns: 24px 1fr 30px 22px;
+  gap: 5px;
+  padding: 0 0 3px;
+  font-size: 10px;
+  color: #666;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.cm-status-col-default { text-align: center; }
+.cm-status-col-fog { text-align: center; }
+
 .cm-status-list {
   display: flex;
   flex-direction: column;
@@ -1628,7 +1697,8 @@
 }
 
 .cm-status-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: 24px 1fr 30px 22px;
   align-items: center;
   gap: 5px;
 }
@@ -1636,11 +1706,11 @@
 .cm-status-default {
   accent-color: #4a7c4e;
   cursor: pointer;
-  flex-shrink: 0;
+  justify-self: center;
+  margin: 0;
 }
 
 .cm-status-row .cm-status-label {
-  flex: 1;
   background: #0f0f0f;
   border: 1px solid #444;
   border-radius: 4px;
@@ -1648,8 +1718,19 @@
   padding: 3px 7px;
   font-size: 12px;
   min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
 }
 .cm-status-row .cm-status-label:focus { outline: none; border-color: #4a7c4e; }
+
+.cm-status-fog {
+  accent-color: #4a7c4e;
+  cursor: pointer;
+  justify-self: center;
+  margin: 0;
+  width: 14px;
+  height: 14px;
+}
 
 .cm-status-delete {
   background: none;
@@ -1664,7 +1745,6 @@
   font-size: 16px;
   padding: 0;
   border-radius: 3px;
-  flex-shrink: 0;
   line-height: 1;
 }
 .cm-status-delete:hover { color: #e07070; background: rgba(224,112,112,0.1); }

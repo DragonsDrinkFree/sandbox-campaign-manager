@@ -645,17 +645,51 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
       </div>
     </div>` : "";
 
+  const fogSection = isMapLevel ? `
+    <div class="cm-config-section-title">Fog of War</div>
+    <div class="cm-config-row">
+      <label>Enable Fog of War</label>
+      <input type="checkbox" id="dlg-fog-enabled" ${data.fogEnabled ? "checked" : ""}>
+    </div>
+    <div class="cm-config-section-title">Overlay</div>
+    <div class="cm-config-row">
+      <label>Type</label>
+      <select id="dlg-fog-overlay-type">
+        <option value="color" ${(data.fogOverlayType ?? "color") === "color" ? "selected" : ""}>Color</option>
+        <option value="image" ${data.fogOverlayType === "image" ? "selected" : ""}>Image</option>
+      </select>
+    </div>
+    <div id="dlg-fog-color-row" class="cm-config-row"${data.fogOverlayType === "image" ? ' style="display:none"' : ""}>
+      <label>Color</label>
+      <input type="color" id="dlg-fog-color" value="${data.fogOverlayColor ?? "#000000"}">
+    </div>
+    <div id="dlg-fog-image-row" class="cm-config-row"${data.fogOverlayType !== "image" ? ' style="display:none"' : ""}>
+      <label>Image</label>
+      <div class="cm-fog-image-group">
+        <input type="text" id="dlg-fog-image" value="${_esc(data.fogOverlayImage ?? "")}" placeholder="path/to/image.png">
+        <button type="button" id="dlg-fog-image-browse" title="Browse files"><i class="fa-solid fa-folder-open"></i></button>
+      </div>
+    </div>
+  ` : "";
+
   const statusOptionsSection = isMapLevel ? (() => {
     const opts = data.statusOptions ?? DEFAULT_STATUS_OPTIONS;
     const rows = opts.map(s =>
       `<div class="cm-status-row" data-id="${_esc(s.id)}">
         <input class="cm-status-default" type="radio" name="cm-status-default" ${s.default ? "checked" : ""} title="Default status">
         <input class="cm-status-label" type="text" value="${_esc(s.label)}" maxlength="32">
+        <input class="cm-status-fog" type="checkbox" ${s.fog ? "checked" : ""} title="Fog of War">
         <button class="cm-status-delete" type="button" title="Remove">×</button>
       </div>`
     ).join("");
     return `
-    <div class="cm-config-section-title">${game.i18n.localize("CM.Config.StatusOptions")}</div>
+    <div class="cm-config-section-title">Location Status</div>
+    <div class="cm-status-header">
+      <span class="cm-status-col-default">Default</span>
+      <span class="cm-status-col-name">Status Name</span>
+      <span class="cm-status-col-fog">Fog</span>
+      <span class="cm-status-col-delete"></span>
+    </div>
     <div id="dlg-status-list" class="cm-status-list">${rows}</div>
     <div class="cm-status-add-row">
       <div class="cm-status-add-top">
@@ -691,12 +725,32 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
       <label for="dlg-enc-override">${game.i18n.localize("CM.Config.OverridePrimary")}</label>
     </div>` : "";
 
-  const content = `<div class="cm-config-dialog">
+  const content = isMapLevel
+    ? `<div class="cm-config-dialog">
+    <div class="cm-config-tabs">
+      <button class="cm-config-tab active" data-tab="basic">Basic</button>
+      <button class="cm-config-tab" data-tab="fog">Fog of War</button>
+    </div>
+    <div class="cm-config-tab-panel" data-panel="basic">
+      ${basicSettingsSection}
+      ${journalSection}
+      ${tagsSection}
+      <div class="cm-config-section-title">${game.i18n.localize("CM.Config.EncounterTables")}</div>
+      <div class="cm-encounter-section">
+        <div id="dlg-enc-list" class="cm-enc-list"></div>
+        <button id="dlg-enc-add" type="button" class="cm-enc-add-btn">
+          <i class="fa-solid fa-plus"></i> ${game.i18n.localize("CM.Config.AddEncounterEntry")}
+        </button>
+      </div>
+    </div>
+    <div class="cm-config-tab-panel" data-panel="fog" style="display:none">
+      ${fogSection}
+      ${statusOptionsSection}
+    </div>
+  </div>`
+    : `<div class="cm-config-dialog">
     ${nameRow}
     ${hexNameRow}
-    ${basicSettingsSection}
-    ${journalSection}
-    ${statusOptionsSection}
     ${movementCostSection}
     ${tagsSection}
     <div class="cm-config-section-title">${game.i18n.localize("CM.Config.EncounterTables")}</div>
@@ -749,11 +803,16 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
                 const opt = {
                   id:    r.dataset.id,
                   label: r.querySelector(".cm-status-label")?.value.trim() || "Status",
+                  fog:   r.querySelector(".cm-status-fog")?.checked ?? false,
                 };
                 if (r.querySelector(".cm-status-default")?.checked) opt.default = true;
                 return opt;
               }).filter(s => s.id && s.label);
-              result.data.statusOptions = statusOpts.length ? statusOpts : DEFAULT_STATUS_OPTIONS;
+              result.data.statusOptions   = statusOpts.length ? statusOpts : DEFAULT_STATUS_OPTIONS;
+              result.data.fogEnabled      = el.querySelector("#dlg-fog-enabled")?.checked ?? false;
+              result.data.fogOverlayType  = el.querySelector("#dlg-fog-overlay-type")?.value ?? "color";
+              result.data.fogOverlayColor = el.querySelector("#dlg-fog-color")?.value ?? "#000000";
+              result.data.fogOverlayImage = el.querySelector("#dlg-fog-image")?.value.trim() ?? "";
             }
             if (isTerrainLevel) {
               result.data.movementCost = parseFloat(el.querySelector("#dlg-movement-cost")?.value) || 1;
@@ -781,6 +840,16 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
       render:  (html) => {
         const el = html[0] ?? html;
         el.closest?.(".app.dialog")?.classList.add("cm-config-dialog-app");
+
+        // ── Tab switching ────────────────────────────────────────────────────
+        el.querySelectorAll(".cm-config-tab").forEach(tab => {
+          tab.addEventListener("click", () => {
+            el.querySelectorAll(".cm-config-tab").forEach(t => t.classList.remove("active"));
+            el.querySelectorAll(".cm-config-tab-panel").forEach(p => { p.style.display = "none"; });
+            tab.classList.add("active");
+            el.querySelector(`.cm-config-tab-panel[data-panel="${tab.dataset.tab}"]`).style.display = "";
+          });
+        });
 
         const chainEl    = el.querySelector("#dlg-chain-display");
         const overrideCb = el.querySelector("#dlg-enc-override");
@@ -985,6 +1054,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
           row.dataset.id = id;
           row.innerHTML  = `<input class="cm-status-default" type="radio" name="cm-status-default" title="Default status">
             <input class="cm-status-label" type="text" value="${_esc(label)}" maxlength="32">
+            <input class="cm-status-fog" type="checkbox" title="Fog of War">
             <button class="cm-status-delete" type="button" title="Remove">×</button>`;
           _bindStatusRow(row);
           statusList.appendChild(row);
@@ -997,10 +1067,28 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
             `<div class="cm-status-row" data-id="${_esc(s.id)}">
               <input class="cm-status-default" type="radio" name="cm-status-default" ${s.default ? "checked" : ""} title="Default status">
               <input class="cm-status-label" type="text" value="${_esc(s.label)}" maxlength="32">
+              <input class="cm-status-fog" type="checkbox" ${s.fog ? "checked" : ""} title="Fog of War">
               <button class="cm-status-delete" type="button" title="Remove">×</button>
             </div>`
           ).join("");
           statusList.querySelectorAll(".cm-status-row").forEach(_bindStatusRow);
+        });
+
+        // ── Fog of War controls ──────────────────────────────────────────────
+        const fogTypeEl = el.querySelector("#dlg-fog-overlay-type");
+        fogTypeEl?.addEventListener("change", () => {
+          el.querySelector("#dlg-fog-color-row").style.display = fogTypeEl.value === "color" ? "" : "none";
+          el.querySelector("#dlg-fog-image-row").style.display = fogTypeEl.value === "image" ? "" : "none";
+        });
+        el.querySelector("#dlg-fog-image-browse")?.addEventListener("click", () => {
+          new FilePicker({
+            type:     "image",
+            current:  el.querySelector("#dlg-fog-image")?.value ?? "",
+            callback: (path) => {
+              const inp = el.querySelector("#dlg-fog-image");
+              if (inp) inp.value = path;
+            },
+          }).render(true);
         });
 
         // ── Hex journal link button ──────────────────────────────────────────
