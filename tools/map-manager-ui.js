@@ -766,9 +766,10 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
   const overlandVisionSection = isMapLevel ? (() => {
     const mode    = data.visionMode ?? "manual";
     const opts    = data.statusOptions ?? DEFAULT_STATUS_OPTIONS;
-    const statusOpts = opts.map(s =>
-      `<option value="${_esc(s.id)}" ${s.id === (data.visionStatusId ?? "") ? "selected" : ""}>${_esc(s.label)}</option>`
+    const mkOpts  = (selectedId) => opts.map(s =>
+      `<option value="${_esc(s.id)}" ${s.id === (selectedId ?? "") ? "selected" : ""}>${_esc(s.label)}</option>`
     ).join("");
+    const enteredEnabled = !!data.visionEnteredEnabled;
     return `
     <div class="cm-config-section-title">Overland Vision</div>
     <div class="cm-config-row">
@@ -787,7 +788,14 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
       </div>
       <div class="cm-config-row">
         <label>Vision Status Change</label>
-        <select id="dlg-vision-status">${statusOpts}</select>
+        <select id="dlg-vision-status">${mkOpts(data.visionStatusId)}</select>
+      </div>
+      <div class="cm-config-row">
+        <label>Entered Cell Status</label>
+        <div class="cm-vision-entered-group">
+          <input type="checkbox" id="dlg-vision-entered-enabled" ${enteredEnabled ? "checked" : ""}>
+          <select id="dlg-vision-entered-status" ${enteredEnabled ? "" : "disabled"}>${mkOpts(data.visionEnteredStatusId)}</select>
+        </div>
       </div>
     </div>`;
   })() : "";
@@ -906,9 +914,11 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
               result.data.fogOverlayType  = el.querySelector("#dlg-fog-overlay-type")?.value ?? "color";
               result.data.fogOverlayColor = el.querySelector("#dlg-fog-color")?.value ?? "#000000";
               result.data.fogOverlayImage = el.querySelector("#dlg-fog-image")?.value.trim() ?? "";
-              result.data.visionMode      = el.querySelector("#dlg-vision-mode")?.value ?? "manual";
-              result.data.visionDistance  = Math.max(0, parseInt(el.querySelector("#dlg-vision-distance")?.value) || 1);
-              result.data.visionStatusId  = el.querySelector("#dlg-vision-status")?.value ?? "";
+              result.data.visionMode           = el.querySelector("#dlg-vision-mode")?.value ?? "manual";
+              result.data.visionDistance       = Math.max(0, parseInt(el.querySelector("#dlg-vision-distance")?.value) || 1);
+              result.data.visionStatusId       = el.querySelector("#dlg-vision-status")?.value ?? "";
+              result.data.visionEnteredEnabled = el.querySelector("#dlg-vision-entered-enabled")?.checked ?? false;
+              result.data.visionEnteredStatusId = el.querySelector("#dlg-vision-entered-status")?.value ?? "";
             }
             if (isTerrainLevel) {
               result.data.movementCost = parseFloat(el.querySelector("#dlg-movement-cost")?.value) || 1;
@@ -1182,6 +1192,12 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
         visionModeEl?.addEventListener("change", () => {
           el.querySelector("#dlg-vision-basic-opts").style.display =
             visionModeEl.value === "auto-basic" ? "" : "none";
+        });
+
+        const enteredCbEl = el.querySelector("#dlg-vision-entered-enabled");
+        enteredCbEl?.addEventListener("change", () => {
+          const sel = el.querySelector("#dlg-vision-entered-status");
+          if (sel) sel.disabled = !enteredCbEl.checked;
         });
 
         // GM opacity slider ↔ number input sync

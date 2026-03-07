@@ -1108,6 +1108,14 @@
   padding: 1px 2px !important;
   box-sizing: border-box !important;
 }
+.cm-vision-entered-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+}
+.cm-vision-entered-group select { flex: 1; }
+.cm-vision-entered-group select:disabled { opacity: 0.45; }
 
 /* ── Fog of War GM opacity row ── */
 .cm-fog-opacity-group {

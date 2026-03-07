@@ -113,6 +113,19 @@ export async function migrateIfNeeded() {
 
 // ── BFS brush footprint ───────────────────────────────────────────────────────
 
+/**
+ * Returns the tier (list index) of a status id within statusOptions.
+ * Unset/null status is treated as the default status's index.
+ * Unknown ids return -1 so any defined status can overwrite them.
+ */
+function _getStatusTier(statusId, statusOptions) {
+  if (statusId == null) {
+    const defIdx = statusOptions.findIndex(s => s.default);
+    return defIdx >= 0 ? defIdx : 0;
+  }
+  return statusOptions.findIndex(s => s.id === statusId);
+}
+
 /** Returns all hex offsets within `range` steps of the center (inclusive). */
 function _getHexesInRange(centerI, centerJ, range) {
   if (range <= 0) return [{ i: centerI, j: centerJ }];
@@ -950,31 +963,44 @@ export async function applyAutoVision(partyId, centerI, centerJ) {
   if (!mapCfg.fogEnabled) return;
   if ((mapCfg.visionMode ?? "manual") !== "auto-basic") return;
 
-  const visionDistance = Math.max(0, parseInt(mapCfg.visionDistance ?? 1) || 0);
-  const visionStatusId = mapCfg.visionStatusId;
-  if (!visionStatusId) return;
+  const visionDistance   = Math.max(0, parseInt(mapCfg.visionDistance ?? 1) || 0);
+  const visionStatusId   = mapCfg.visionStatusId;
+  const enteredEnabled   = !!mapCfg.visionEnteredEnabled;
+  const enteredStatusId  = mapCfg.visionEnteredStatusId;
+
+  // Nothing to do if neither mode has a target status configured
+  if (!visionStatusId && !(enteredEnabled && enteredStatusId)) return;
 
   const statusOptions = getMapStatusOptions();
-  const defaultStatus = statusOptions.find(s => s.default) ?? statusOptions[0];
-  const defaultHasFog = defaultStatus?.fog ?? false;
-  const fogByStatus   = Object.fromEntries(statusOptions.map(s => [s.id, !!s.fog]));
-
-  const hexes   = _getHexesInRange(centerI, centerJ, visionDistance);
   const configs = foundry.utils.deepClone(getHexConfigs());
-  let changed   = false;
+  let changed = false;
 
-  for (const { i, j } of hexes) {
+  // Helper: try to upgrade a hex to targetStatusId; mutates configs in-place.
+  const _tryUpgrade = (i, j, targetStatusId) => {
+    if (!targetStatusId) return;
+    const targetTier = _getStatusTier(targetStatusId, statusOptions);
+    if (targetTier < 0) return; // unknown status — skip
     const key      = cellKey(i, j);
     const existing = configs[key] ?? {};
-    const curStatus = getHexStatusForParty(existing, partyId);
-    const curFogged = curStatus !== undefined
-      ? (fogByStatus[curStatus] ?? defaultHasFog)
-      : defaultHasFog;
-    if (!curFogged) continue; // already revealed — don't downgrade
-
-    const partyStatus = { ...(existing.partyStatus ?? {}), [partyId]: visionStatusId };
+    const curTier  = _getStatusTier(getHexStatusForParty(existing, partyId), statusOptions);
+    if (targetTier <= curTier) return; // already at equal or higher tier — don't downgrade
+    const partyStatus = { ...(existing.partyStatus ?? {}), [partyId]: targetStatusId };
     configs[key] = { ...existing, partyStatus };
     changed = true;
+  };
+
+  // ── Vision range: apply visionStatusId to all hexes within distance ──
+  if (visionStatusId) {
+    for (const { i, j } of _getHexesInRange(centerI, centerJ, visionDistance)) {
+      _tryUpgrade(i, j, visionStatusId);
+    }
+  }
+
+  // ── Entered cell: apply enteredStatusId to the exact hex stepped on ──
+  // Runs after the range pass so a higher-tier enteredStatus can further
+  // upgrade the center hex that was just written by the range pass.
+  if (enteredEnabled && enteredStatusId) {
+    _tryUpgrade(centerI, centerJ, enteredStatusId);
   }
 
   if (!changed) return;
