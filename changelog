@@ -3,6 +3,7 @@
 ## Major
 - Implemented Localization baseline (Currently English Only)
 - Hex status + Other Hex data Entry thigns put in place.
+- Implemented Location Viewer
 ## Minor
 - Various CSS Changes for visibility.
 - GM control over player view of map overlays.

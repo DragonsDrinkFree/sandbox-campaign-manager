@@ -892,19 +892,28 @@ function _setupHooks() {
     if (changes.flags?.[MODULE_ID]) _refreshDisplay();
   };
 
-  Hooks.on("updateToken",   onToken);
-  Hooks.on("createToken",   onCreateToken);
-  Hooks.on("updateSetting", onSetting);
-  Hooks.on("updateScene",   onScene);
-  LV._hooks = { onToken, onCreateToken, onSetting, onScene };
+  const onJournalPage = (pageDoc) => {
+    if (!LV.currentHex) return;
+    const hexData = getHexData(LV.currentHex.i, LV.currentHex.j);
+    if (!hexData?.journalPageUuid || pageDoc.uuid !== hexData.journalPageUuid) return;
+    _renderJournal(hexData.journalPageUuid);
+  };
+
+  Hooks.on("updateToken",            onToken);
+  Hooks.on("createToken",            onCreateToken);
+  Hooks.on("updateSetting",          onSetting);
+  Hooks.on("updateScene",            onScene);
+  Hooks.on("updateJournalEntryPage", onJournalPage);
+  LV._hooks = { onToken, onCreateToken, onSetting, onScene, onJournalPage };
 }
 
 function _teardownHooks() {
   if (!LV._hooks) return;
-  Hooks.off("updateToken",   LV._hooks.onToken);
-  Hooks.off("createToken",   LV._hooks.onCreateToken);
-  Hooks.off("updateSetting", LV._hooks.onSetting);
-  Hooks.off("updateScene",   LV._hooks.onScene);
+  Hooks.off("updateToken",            LV._hooks.onToken);
+  Hooks.off("createToken",            LV._hooks.onCreateToken);
+  Hooks.off("updateSetting",          LV._hooks.onSetting);
+  Hooks.off("updateScene",            LV._hooks.onScene);
+  Hooks.off("updateJournalEntryPage", LV._hooks.onJournalPage);
   LV._hooks = null;
 }
 
