@@ -7,6 +7,7 @@ import { openLocationViewer, closeLocationViewer, refreshLocationViewer } from "
 import { startTracker, stopTracker }                     from "./tools/token-tracker.js";
 import { toggleMapManagerUI, refreshPanelLists, closeMapManagerUI } from "./tools/map-manager-ui.js";
 import { togglePartyManagerUI, setTrackerToggle }        from "./tools/party-manager-ui.js";
+import { toggleCampaignOverview, closeCampaignOverview } from "./tools/campaign-overview.js";
 import { getActiveParty, getActivePartyId, getParties, saveParties, getPartyConfig } from "./tools/party-manager.js";
 import { startEncounterWatcher }                          from "./tools/encounter-manager.js";
 import {
@@ -57,6 +58,15 @@ Hooks.once("init", () => {
     scope: "world", config: false, type: String, default: "",
   });
   game.settings.register(MODULE_ID, "partyConfig", {
+    scope: "world", config: false, type: Object, default: {},
+  });
+  game.settings.register(MODULE_ID, "campaignOverviewPos", {
+    scope: "client", config: false, type: Object, default: {},
+  });
+  game.settings.register(MODULE_ID, "campaignJournalId", {
+    scope: "world", config: false, type: String, default: "",
+  });
+  game.settings.register(MODULE_ID, "sessions", {
     scope: "world", config: false, type: Object, default: {},
   });
 });
@@ -138,6 +148,15 @@ Hooks.on("getSceneControlButtons", (controls) => {
         button:  true,
         visible: game.user.isGM,
         onChange: () => togglePartyManagerUI(),
+      },
+      "campaign-overview": {
+        name:    "campaign-overview",
+        title:   game.i18n.localize("CM.Controls.CampaignOverview"),
+        icon:    "fa-solid fa-book-open",
+        order:   5,
+        button:  true,
+        visible: game.user.isGM,
+        onChange: () => toggleCampaignOverview(),
       },
     },
   };

@@ -6,7 +6,8 @@
       "LocationViewer": "Location Viewer",
       "TokenTracker": "Token Movement Tracker",
       "MapManager": "Overland Map Manager",
-      "PartyManager": "Party Manager"
+      "PartyManager": "Party Manager",
+      "CampaignOverview": "Campaign Overview"
     },
     "SceneConfig": {
       "Title": "Campaign Manager Scene Settings",
@@ -193,6 +194,47 @@
       "LoadTimeContent": "<p>Set world time to party's saved time?</p><p><b>{timeDelta}</b></p>",
       "NoActivePartyWarning": "No active party.",
       "NoSavedTime": "No saved time for this party."
+    },
+    "CampaignOverview": {
+      "Title": "Campaign Overview",
+      "Configure": "Configure Campaign Overview",
+      "Close": "Close",
+      "ActiveParty": "Active Party",
+      "TabSessions": "Sessions",
+      "SessionsPlaceholder": "Sessions will appear here.\nRoadmap content coming soon.",
+      "ConfigTitle": "Campaign Overview Settings",
+      "CampaignJournal": "Campaign Journal",
+      "JournalPlaceholder": "Journal ID or drag a journal here\u2026",
+      "JournalHint": "Drag a journal entry from the sidebar to link it, or paste its ID.",
+      "BrowseJournals": "Browse journals",
+      "JournalPickerTitle": "Select a Journal",
+      "JournalPickerFilter": "Filter\u2026",
+      "JournalPickerLink": "Link this journal",
+      "JournalPickerEmpty": "No journal entries found."
+    },
+    "Sessions": {
+      "AddSession": "Add Session",
+      "DefaultTitle": "New Session",
+      "TitlePlaceholder": "Session title\u2026",
+      "WorldDatePlaceholder": "In-world date\u2026",
+      "WorldDateTitle": "In-world calendar date (free text, e.g. \"3rd of Harvestmoon\")",
+      "StartSession": "Start Session",
+      "RestartSession": "Restart Session",
+      "RestartSessionTitle": "Record a new start timestamp for this session",
+      "StatusPrep": "Prep",
+      "StatusActive": "Active",
+      "StatusArchived": "Archived",
+      "WorldStartLabel": "Started",
+      "NoSessions": "No sessions yet \u2014 click \u201cAdd Session\u201d to create one.",
+      "NoSessionsOption": "\u2014 No Sessions \u2014",
+      "FilterPlaceholder": "Filter notes\u2026",
+      "NewNote": "New Note",
+      "NoNotes": "No notes yet \u2014 click \u201cNew Note\u201d to add one.",
+      "TagsPlaceholder": "Tags (comma separated)\u2026",
+      "NotePlaceholder": "Write your session note here\u2026",
+      "EditNote": "Edit note",
+      "DeleteNote": "Delete note",
+      "DeltaTitle": "Time elapsed since session start"
     },
     "PartyConfig": {
       "Title": "Party Manager Configuration",
