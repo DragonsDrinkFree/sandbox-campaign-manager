@@ -113,6 +113,20 @@ export function closeCampaignOverview() {
   if (CO.visible) _hide();
 }
 
+/** Called from canvasReady — re-attaches canvas listeners if the location tab is active. */
+export function refreshCampaignOverview() {
+  if (!CO.visible || CO.activeTab !== "location") return;
+  // Tear down stale PIXI stage listeners and re-attach to the new canvas
+  _teardownLocListeners();
+  CO.loc.mode        = "party";
+  CO.loc.lockedHex   = null;
+  CO.loc.hoverHex    = null;
+  CO.loc.currentHex  = null;
+  CO.loc.ctrlHeld    = false;
+  _setupLocListeners();
+  _locRefreshDisplay();
+}
+
 // ── Show / Hide ───────────────────────────────────────────────────────────────
 
 function _show() {
@@ -2192,6 +2206,7 @@ function _partyTabHTML() {
           <button id="cm-co-pm-rename-btn" class="cm-pm-icon-btn" title="${game.i18n.localize("CM.PartyManager.RenameParty")}"><i class="fa-solid fa-pen"></i></button>
           <button id="cm-co-pm-delete-btn" class="cm-pm-icon-btn cm-pm-danger" title="${game.i18n.localize("CM.PartyManager.DeleteParty")}"><i class="fa-solid fa-trash"></i></button>
           <button id="cm-co-pm-config-btn" class="cm-pm-icon-btn" title="${game.i18n.localize("CM.PartyManager.Configure")}"><i class="fa-solid fa-gear"></i></button>
+          <button id="cm-co-pm-tracker-btn" class="cm-pm-icon-btn" title="${game.i18n.localize("CM.Controls.TokenTracker")}"><i class="fa-solid fa-route"></i></button>
         </div>
       </div>
 
@@ -2253,6 +2268,11 @@ function _bindPartyTabEvents(panel) {
   panel.querySelector("#cm-co-pm-rename-btn").addEventListener("click", () => _pmPromptRenameParty());
   panel.querySelector("#cm-co-pm-delete-btn").addEventListener("click", () => _pmPromptDeleteParty());
   panel.querySelector("#cm-co-pm-config-btn").addEventListener("click", () => _pmOpenConfigDialog());
+
+  panel.querySelector("#cm-co-pm-tracker-btn").addEventListener("click", () => {
+    const next = !game.settings.get(MODULE_ID, "trackerActive");
+    window.CampaignMaster?.setTrackerActive?.(next);
+  });
 
   panel.querySelector("#cm-co-pm-time-save").addEventListener("click", () => _pmSaveTime());
   panel.querySelector("#cm-co-pm-time-load").addEventListener("click", () => _pmLoadTime());
@@ -2318,6 +2338,10 @@ function _pmRenderSelector() {
   panel.querySelector("#cm-co-pm-time-section").style.display    = hasParty ? "" : "none";
   panel.querySelector("#cm-co-pm-members-section").style.display = hasParty ? "" : "none";
   panel.querySelector("#cm-co-pm-token-section").style.display   = hasParty ? "" : "none";
+
+  // Sync tracker toggle button state
+  const trackerBtn = panel.querySelector("#cm-co-pm-tracker-btn");
+  if (trackerBtn) trackerBtn.classList.toggle("active", !!game.settings.get(MODULE_ID, "trackerActive"));
 }
 
 function _pmRefreshTimeSection() {
@@ -2699,6 +2723,10 @@ function _setupPartyHooks() {
     if (setting.key?.includes("activePartyId")) _pmRender();
     if (setting.key?.includes("parties") && !setting.key?.includes("activePartyId")) { _pmRenderSelector(); _pmRenderToken(); }
     if (setting.key?.includes("partyConfig")) { _pmRefreshRestControls(); _pmRenderMembers(); _pmRenderToken(); }
+    if (setting.key === `${MODULE_ID}.trackerActive`) {
+      const btn = _pmPanel()?.querySelector("#cm-co-pm-tracker-btn");
+      if (btn) btn.classList.toggle("active", !!setting.value);
+    }
   });
 }
 

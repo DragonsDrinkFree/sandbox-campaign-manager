@@ -3,11 +3,9 @@
    FoundryVTT V13 — Entry point
    ============================================================ */
 
-import { openLocationViewer, closeLocationViewer, refreshLocationViewer } from "./tools/location-viewer.js";
+import { refreshCampaignOverview, toggleCampaignOverview, closeCampaignOverview } from "./tools/campaign-overview.js";
 import { startTracker, stopTracker }                     from "./tools/token-tracker.js";
 import { toggleMapManagerUI, refreshPanelLists, closeMapManagerUI } from "./tools/map-manager-ui.js";
-import { togglePartyManagerUI, setTrackerToggle }        from "./tools/party-manager-ui.js";
-import { toggleCampaignOverview, closeCampaignOverview } from "./tools/campaign-overview.js";
 import { getActiveParty, getActivePartyId, getParties, saveParties, getPartyConfig } from "./tools/party-manager.js";
 import { startEncounterWatcher }                          from "./tools/encounter-manager.js";
 import {
@@ -99,10 +97,6 @@ function _startTracker() {
   });
 }
 
-// Live reference to the location-viewer tool definition — used to sync toggle state
-// when the viewer is closed from outside the toolbox (e.g. X button on another tab).
-let _lvToolRef = null;
-
 Hooks.on("getSceneControlButtons", (controls) => {
   controls[MODULE_ID] = {
     name:        MODULE_ID,
@@ -119,20 +113,6 @@ Hooks.on("getSceneControlButtons", (controls) => {
         order:   0,
         visible: true,
       },
-      "location-viewer": {
-        name:    "location-viewer",
-        title:   game.i18n.localize("CM.Controls.LocationViewer"),
-        icon:    "fa-solid fa-map-location-dot",
-        order:   1,
-        toggle:  true,
-        active:  game.settings.get(MODULE_ID, "locationViewerActive"),
-        visible: _isOverlandScene(),
-        onChange: (event, active) => {
-          if (!!active === game.settings.get(MODULE_ID, "locationViewerActive")) return;
-          game.settings.set(MODULE_ID, "locationViewerActive", active);
-          if (active) openLocationViewer(); else closeLocationViewer();
-        },
-      },
       "map-manager": {
         name:    "map-manager",
         title:   game.i18n.localize("CM.Controls.MapManager"),
@@ -142,15 +122,6 @@ Hooks.on("getSceneControlButtons", (controls) => {
         visible: game.user.isGM && (canvas.scene?.getFlag(MODULE_ID, "sceneSettings")?.enabled === true
                    && canvas.scene?.getFlag(MODULE_ID, "sceneSettings")?.sceneType === "overland"),
         onChange: () => toggleMapManagerUI(),
-      },
-      "party-manager": {
-        name:    "party-manager",
-        title:   game.i18n.localize("CM.Controls.PartyManager"),
-        icon:    "fa-solid fa-users",
-        order:   4,
-        button:  true,
-        visible: game.user.isGM,
-        onChange: () => togglePartyManagerUI(),
       },
       "campaign-overview": {
         name:    "campaign-overview",
@@ -163,37 +134,19 @@ Hooks.on("getSceneControlButtons", (controls) => {
       },
     },
   };
-  // Store a live reference to the LV tool so we can update its internal toggle
-  // state when the setting changes from outside the toolbox click path.
-  _lvToolRef = controls[MODULE_ID]?.tools?.["location-viewer"] ?? null;
-});
-
-// Whenever scene controls render (including switching toolbox tabs), check whether
-// the Location Viewer panel is actually open and correct the toggle button if not.
-Hooks.on("renderSceneControls", () => {
-  const lvPanel = document.getElementById("cm-location-viewer");
-  const isOpen  = !!lvPanel && lvPanel.style.display !== "none";
-  if (isOpen) return;
-
-  if (_lvToolRef?.active) _lvToolRef.active = false;
-  if (game.settings.get(MODULE_ID, "locationViewerActive")) {
-    game.settings.set(MODULE_ID, "locationViewerActive", false);
-  }
-  document.querySelector('[data-tool="location-viewer"]')?.classList.remove("active");
 });
 
 // ── Ready ─────────────────────────────────────────────────────────────────────
 
+// Tracker toggle — called from Campaign Overview party tab via window.CampaignMaster.setTrackerActive().
+function _setTrackerActive(active) {
+  game.settings.set(MODULE_ID, "trackerActive", active);
+  if (active) _startTracker(); else stopTracker();
+}
+
 Hooks.once("ready", () => {
   console.log("Campaign Master | Ready.");
   _prevActivePartyId = getActivePartyId();
-  setTrackerToggle((active) => {
-    game.settings.set(MODULE_ID, "trackerActive", active);
-    if (active) _startTracker(); else stopTracker();
-  });
-  // canvasReady fires after ready and is authoritative for MM-gated tools;
-  // these handle the case where canvasReady fires first on initial load.
-  if (game.settings.get(MODULE_ID, "locationViewerActive") && _isOverlandScene()) openLocationViewer();
   if (_isOverlandScene()) { game.settings.set(MODULE_ID, "trackerActive", true); _startTracker(); }
   startEncounterWatcher({ getResolvedConfig, getMapConfig });
 });
@@ -221,13 +174,9 @@ Hooks.on("canvasReady", async () => {
     _startTracker();
   } else {
     stopTracker();
-    if (game.settings.get(MODULE_ID, "locationViewerActive")) {
-      game.settings.set(MODULE_ID, "locationViewerActive", false);
-      closeLocationViewer();
-    }
   }
 
-  refreshLocationViewer();
+  refreshCampaignOverview();
 
   renderTerrainOverlay();
   renderRegionOverlay();
@@ -766,6 +715,14 @@ window.CampaignMaster = {
 
   /** Grid offset → merged config { tags, tagsWithSource, encounter } */
   getResolvedConfig(i, j) { return getResolvedConfig(i, j); },
+
+  // ── Tracker API ─────────────────────────────────────────────────────────
+
+  /**
+   * Enable or disable the overland movement tracker.
+   * @param {boolean} active
+   */
+  setTrackerActive(active) { _setTrackerActive(active); },
 
   // ── Party movement API ──────────────────────────────────────────────────
 
