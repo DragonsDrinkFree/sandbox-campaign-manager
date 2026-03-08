@@ -56,6 +56,7 @@
       "Delete": "Delete",
       "ToggleTerrain": "Toggle terrain fills",
       "ToggleRegions": "Toggle region borders",
+      "ToggleFog": "Toggle fog overlay (GM only)",
       "PlayersSee": "Players see:",
       "ToggleTerrainPlayers": "Toggle terrain fills for players",
       "ToggleRegionsPlayers": "Toggle region borders for players",

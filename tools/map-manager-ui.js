@@ -70,6 +70,10 @@ function _panelHTML() {
         class="${MM.regionVisible ? "active" : ""}">
         <i class="fa-solid fa-border-all"></i>
       </button>
+      ${game.user?.isGM ? `<button id="cm-toggle-fog-vis" title="${game.i18n.localize("CM.MapManager.ToggleFog")}"
+        class="${MM.fogVisible ? "active" : ""}">
+        <i class="fa-solid fa-cloud"></i>
+      </button>` : ""}
       <button id="cm-close-mm" title="${game.i18n.localize("CM.MapManager.Close")}"><i class="fa-solid fa-xmark"></i></button>
     </div>
   </div>
@@ -197,6 +201,12 @@ function _bindEvents(panel) {
     game.settings.set(MODULE_ID, "regionVisible", MM.regionVisible);
     if (MM.regionGfx) MM.regionGfx.visible = MM.regionVisible;
     e.currentTarget.classList.toggle("active", MM.regionVisible);
+  });
+  panel.querySelector("#cm-toggle-fog-vis")?.addEventListener("click", (e) => {
+    MM.fogVisible = !MM.fogVisible;
+    game.settings.set(MODULE_ID, "fogVisible", MM.fogVisible);
+    renderFogOverlay();
+    e.currentTarget.classList.toggle("active", MM.fogVisible);
   });
 
   // Player visibility toggles
@@ -845,7 +855,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
     ? `<div class="cm-config-dialog">
     <div class="cm-config-tabs">
       <button class="cm-config-tab active" data-tab="basic">Basic</button>
-      <button class="cm-config-tab" data-tab="fog">Fog of War</button>
+      <button class="cm-config-tab" data-tab="fog">Fog Overlay</button>
     </div>
     <div class="cm-config-tab-panel" data-panel="basic">
       ${basicSettingsSection}

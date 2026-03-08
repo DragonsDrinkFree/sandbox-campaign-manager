@@ -16,6 +16,7 @@ export const MM = {
 
   terrainVisible: true,
   regionVisible:  true,
+  fogVisible:     true,
 
   painting:    false,
   isDragging:  false,
@@ -882,6 +883,7 @@ export function renderFogOverlay(hexConfigsOverride = null) {
   if (!cfg.fogEnabled) return;
 
   const isGM   = game.user?.isGM ?? false;
+  if (isGM && !MM.fogVisible) return;
   const opacity = isGM ? getFogGmOpacity() : 1.0;
   if (opacity <= 0) return;
 

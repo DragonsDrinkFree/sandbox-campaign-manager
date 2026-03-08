@@ -41,6 +41,9 @@ Hooks.once("init", () => {
   game.settings.register(MODULE_ID, "regionVisible", {
     scope: "client", config: false, type: Boolean, default: true,
   });
+  game.settings.register(MODULE_ID, "fogVisible", {
+    scope: "client", config: false, type: Boolean, default: true,
+  });
   game.settings.register(MODULE_ID, "terrainVisiblePlayers", {
     scope: "world", config: false, type: Boolean, default: false,
   });
@@ -174,6 +177,7 @@ Hooks.on("renderSceneControls", () => {
 
 Hooks.once("ready", () => {
   console.log("Campaign Master | Ready.");
+  _prevActivePartyId = getActivePartyId();
   // canvasReady fires after ready and is authoritative for MM-gated tools;
   // these handle the case where canvasReady fires first on initial load.
   if (game.settings.get(MODULE_ID, "locationViewerActive") && _isOverlandScene()) openLocationViewer();
@@ -192,6 +196,7 @@ Hooks.on("canvasReady", async () => {
 
   MM.terrainVisible = game.settings.get(MODULE_ID, "terrainVisible");
   MM.regionVisible  = game.settings.get(MODULE_ID, "regionVisible");
+  MM.fogVisible     = game.settings.get(MODULE_ID, "fogVisible");
   const mmEnabled = _isOverlandScene();
   if (MM.terrainGfx)   MM.terrainGfx.visible   = mmEnabled && _effectiveVisible(MM.terrainVisible, "terrainVisiblePlayers");
   if (MM.regionGfx)    MM.regionGfx.visible     = mmEnabled && _effectiveVisible(MM.regionVisible, "regionVisiblePlayers");
@@ -256,10 +261,57 @@ Hooks.on("updateSetting", (setting) => {
   if (MM.regionGfx)  MM.regionGfx.visible  = mmEnabled && game.settings.get(MODULE_ID, "regionVisiblePlayers");
 });
 
-// Re-render fog (and terrain/region filtering) whenever the active party changes,
-// since fog status and player terrain visibility are both party-specific.
-Hooks.on("updateSetting", (setting) => {
+// When the active party changes: swap party tokens on the scene (overland only),
+// then re-render fog and overlays since fog status is party-specific.
+Hooks.on("updateSetting", async (setting) => {
   if (setting.key !== `${MODULE_ID}.activePartyId`) return;
+
+  const newPartyId = setting.value ?? "";
+  const oldPartyId = _prevActivePartyId;
+  _prevActivePartyId = newPartyId;
+
+  if (_isOverlandScene() && game.user.isGM && oldPartyId !== newPartyId) {
+    const allParties = foundry.utils.deepClone(getParties());
+
+    // ── Save outgoing party token position and remove it from the scene ──────
+    if (oldPartyId) {
+      const oldParty = allParties[oldPartyId];
+      if (oldParty?.partyTokenId) {
+        const tokenDoc = canvas.scene.tokens.find(t => t.actor?.id === oldParty.partyTokenId);
+        if (tokenDoc) {
+          const gs     = canvas.grid.size;
+          const cx     = tokenDoc.x + tokenDoc.width  * gs / 2;
+          const cy     = tokenDoc.y + tokenDoc.height * gs / 2;
+          const offset = canvas.grid.getOffset({ x: cx, y: cy });
+          oldParty.tokenGridPos = { i: offset.i, j: offset.j };
+          await saveParties(allParties);
+          await tokenDoc.delete();
+        }
+      }
+    }
+
+    // ── Place incoming party token at its stored grid position ────────────────
+    if (newPartyId) {
+      const newParty = getParties()[newPartyId];
+      if (newParty?.partyTokenId && newParty.tokenGridPos) {
+        // Don't create a duplicate if the actor's token is already on the scene
+        const existing = canvas.scene.tokens.find(t => t.actor?.id === newParty.partyTokenId);
+        if (!existing) {
+          const actor = game.actors.get(newParty.partyTokenId);
+          if (actor) {
+            const { i, j } = newParty.tokenGridPos;
+            const tokenData = actor.prototypeToken.toObject();
+            tokenData.actorId = actor.id;  // link token → actor (not included in prototypeToken data)
+            const center = canvas.grid.getCenterPoint({ i, j });
+            tokenData.x = center.x - (tokenData.width  * canvas.grid.size / 2);
+            tokenData.y = center.y - (tokenData.height * canvas.grid.size / 2);
+            await canvas.scene.createEmbeddedDocuments("Token", [tokenData]);
+          }
+        }
+      }
+    }
+  }
+
   if (!_isOverlandScene()) return;
   renderFogOverlay();
   renderTerrainOverlay();
@@ -356,6 +408,10 @@ Hooks.on("renderSceneConfig", (app, html) => {
 // the persistent store (in the "parties" world setting). Cleared on cm:partyRest.
 
 const _partyMovementCache = new Map();
+
+// Tracks the active party ID from the previous tick so we know which party we
+// are switching *away from* when activePartyId changes.
+let _prevActivePartyId = "";
 
 Hooks.on("cm:partyRest", (partyId) => {
   _partyMovementCache.delete(partyId);
@@ -630,7 +686,7 @@ Hooks.on("renderChatMessage", (_message, html) => {
   }
 });
 
-// ── Auto Vision: reveal hexes around the party token when it moves ────────────
+// ── Auto Vision + position tracking: fires when the party token moves ─────────
 
 Hooks.on("updateToken", async (tokenDoc, changes) => {
   if (!game.user.isGM) return;
@@ -647,6 +703,17 @@ Hooks.on("updateToken", async (tokenDoc, changes) => {
   const newCX = (changes.x ?? tokenDoc.x) + tokenDoc.width  * gs / 2;
   const newCY = (changes.y ?? tokenDoc.y) + tokenDoc.height * gs / 2;
   const hex   = canvas.grid.getOffset({ x: newCX, y: newCY });
+
+  // Keep the party's stored grid position current so it is available when
+  // another party is switched in (and this party's token needs to be re-placed).
+  const prev = party.tokenGridPos;
+  if (prev?.i !== hex.i || prev?.j !== hex.j) {
+    const allParties = foundry.utils.deepClone(getParties());
+    if (allParties[party.id]) {
+      allParties[party.id].tokenGridPos = { i: hex.i, j: hex.j };
+      saveParties(allParties); // fire-and-forget
+    }
+  }
 
   await applyAutoVision(party.id, hex.i, hex.j);
 });
