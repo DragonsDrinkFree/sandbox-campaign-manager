@@ -711,6 +711,10 @@ Hooks.on("updateToken", async (tokenDoc, changes) => {
     const allParties = foundry.utils.deepClone(getParties());
     if (allParties[party.id]) {
       allParties[party.id].tokenGridPos = { i: hex.i, j: hex.j };
+      // Preserve in-memory movement remaining so this save doesn't overwrite a concurrent deduction
+      if (_partyMovementCache.has(party.id)) {
+        allParties[party.id].movementRemaining = _partyMovementCache.get(party.id);
+      }
       saveParties(allParties); // fire-and-forget
     }
   }

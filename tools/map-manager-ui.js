@@ -342,9 +342,11 @@ function _bindEvents(panel) {
     MM.erasing = false;
     if (MM.activeTerrainId) {
       _ensureVisible(panel);
-      // Deselect fog status when a terrain is selected
+      // Deselect region and fog status when a terrain is selected
+      MM.activeRegionId    = null;
       MM.activeFogStatusId = null;
       _resetFogStatusDropdown(panel);
+      _refreshRegionList(panel);
     }
     _refreshModeButtons(panel);
     _refreshTerrainList(panel);
@@ -365,9 +367,11 @@ function _bindEvents(panel) {
     MM.erasing = false;
     if (MM.activeRegionId) {
       _ensureVisible(panel);
-      // Deselect fog status when a region is selected
+      // Deselect terrain and fog status when a region is selected
+      MM.activeTerrainId   = null;
       MM.activeFogStatusId = null;
       _resetFogStatusDropdown(panel);
+      _refreshTerrainList(panel);
     }
     _refreshModeButtons(panel);
     _refreshRegionList(panel);
