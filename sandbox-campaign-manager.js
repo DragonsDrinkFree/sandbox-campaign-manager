@@ -69,6 +69,9 @@ Hooks.once("init", () => {
   game.settings.register(MODULE_ID, "sessions", {
     scope: "world", config: false, type: Object, default: {},
   });
+  game.settings.register(MODULE_ID, "campaignOverviewTabs", {
+    scope: "client", config: false, type: Object, default: {},
+  });
 });
 
 // ── Scene Controls ────────────────────────────────────────────────────────────

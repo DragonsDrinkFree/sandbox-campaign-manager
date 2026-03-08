@@ -7,9 +7,23 @@
    Party selector: synced with Party Manager
    ============================================================ */
 
-import { MODULE_ID } from "./map-manager.js";
 import {
-  getParties, getActivePartyId, saveActivePartyId,
+  MODULE_ID,
+  getMapConfig,
+  getResolvedConfig,
+  getTerrainAtOffset,
+  getRegionAtOffset,
+  getHexData,
+  setHexData,
+  addHexNote,
+  getMapStatusOptions,
+  getDefaultStatusId,
+  getHexStatusForParty,
+} from "./map-manager.js";
+import {
+  getParties, getActiveParty, getActivePartyId, saveActivePartyId,
+  getPartyConfig, savePartyConfig, saveParties, newPartyId,
+  getActorStat, formatTimeDelta,
 } from "./party-manager.js";
 import {
   getSessions, saveSessions, newSessionId, newNoteId,
@@ -25,7 +39,69 @@ const CO = {
   activeSessionId:  null,   // currently selected session ID
   noteFilter:       "",     // current note filter string
   _settingHookId:  null,
+  // Party tab hooks
+  party: {
+    timeHookId:    null,
+    actorHookId:   null,
+    settingHookId: null,
+  },
+  // Location tab state
+  loc: {
+    mode:             "party",   // "party" | "hover" | "locked"
+    lockedHex:        null,      // { i, j }
+    hoverHex:         null,      // { i, j }
+    currentHex:       null,      // { i, j } currently displayed
+    activeSubTab:     "journal", // "journal" | "notes"
+    ctrlHeld:         false,
+    partyHexOverride: null,
+    moveHandler:      null,
+    downHandler:      null,
+    keyDown:          null,
+    keyUp:            null,
+    hooks:            null,
+  },
 };
+
+// ── Tab config ────────────────────────────────────────────────────────────────
+
+const _ALL_TABS = ["sessions", "party", "location"];
+const _TAB_LABELS = { sessions: "Sessions", party: "Party", location: "Location" };
+const _TAB_ICONS  = { sessions: "fa-scroll", party: "fa-users", location: "fa-map-location-dot" };
+
+function _getTabConfig() {
+  const saved  = game.settings.get(MODULE_ID, "campaignOverviewTabs") ?? {};
+  const order  = (saved.order ?? [..._ALL_TABS]).filter(id => _ALL_TABS.includes(id));
+  _ALL_TABS.forEach(id => { if (!order.includes(id)) order.push(id); });
+  const hidden = (saved.hidden ?? []).filter(id => _ALL_TABS.includes(id));
+  return { order, hidden };
+}
+
+function _applyTabOrder(el) {
+  const cfg = _getTabConfig();
+  const bar = el.querySelector("#cm-co-tab-bar");
+  if (!bar) return;
+
+  // Reorder buttons by appending them in config order
+  cfg.order.forEach(tabId => {
+    const btn = bar.querySelector(`[data-tab="${tabId}"]`);
+    if (btn) bar.appendChild(btn);
+  });
+
+  // Show/hide buttons
+  bar.querySelectorAll(".cm-co-tab").forEach(btn => {
+    const tabId = btn.dataset.tab;
+    btn.style.display = cfg.hidden.includes(tabId) ? "none" : "";
+  });
+
+  // If active tab is now hidden, switch to first visible
+  if (cfg.hidden.includes(CO.activeTab)) {
+    const first = cfg.order.find(id => !cfg.hidden.includes(id));
+    if (first) {
+      CO.activeTab = first;
+      _switchTab(el, first);
+    }
+  }
+}
 
 // ── Public API ────────────────────────────────────────────────────────────────
 
@@ -53,6 +129,10 @@ function _show() {
       CO.noteFilter = "";
       const sessPanel = CO.panelEl?.querySelector("#cm-co-panel-sessions");
       if (sessPanel && CO.activeTab === "sessions") _renderSessionsTab(sessPanel);
+      // Refresh location tab if active
+      if (CO.activeTab === "location") _locRefreshDisplay();
+      // Refresh party tab if active
+      if (CO.activeTab === "party") _pmRender();
     }
     if (setting.key === `${MODULE_ID}.parties`) _renderPartySelector();
   });
@@ -65,6 +145,9 @@ function _hide() {
     Hooks.off("updateSetting", CO._settingHookId);
     CO._settingHookId = null;
   }
+  _teardownLocListeners();
+  _teardownPartyHooks();
+  _locCloseHexPicker();
 }
 
 // ── Panel scaffold ─────────────────────────────────────────────────────────────
@@ -106,11 +189,21 @@ function _ensurePanel() {
         <i class="fa-solid fa-scroll"></i>
         ${game.i18n.localize("CM.CampaignOverview.TabSessions")}
       </button>
+      <button class="cm-co-tab" data-tab="party">
+        <i class="fa-solid fa-users"></i>
+        Party
+      </button>
+      <button class="cm-co-tab" data-tab="location">
+        <i class="fa-solid fa-map-location-dot"></i>
+        Location
+      </button>
     </div>
 
     <!-- ── Tab content ── -->
     <div class="cm-co-body" id="cm-co-body">
       <div class="cm-co-tab-panel" id="cm-co-panel-sessions"></div>
+      <div class="cm-co-tab-panel cm-co-tab-panel--party" id="cm-co-panel-party" style="display:none;"></div>
+      <div class="cm-co-tab-panel cm-co-tab-panel--location" id="cm-co-panel-location" style="display:none;"></div>
     </div>
 
     <!-- ── Resize handle ── -->
@@ -129,6 +222,7 @@ function _ensurePanel() {
   _makeDraggable(el, el.querySelector("#cm-co-header"));
   _makeResizable(el, el.querySelector("#cm-co-resize"));
   _bindEvents(el);
+  _applyTabOrder(el);
 
   return el;
 }
@@ -185,6 +279,10 @@ function _renderPartySelector() {
 // ── Tab management ────────────────────────────────────────────────────────────
 
 function _switchTab(el, tab) {
+  // Teardown listeners for whichever special tabs were active
+  _teardownLocListeners();
+  _teardownPartyHooks();
+
   // Update button states
   el.querySelectorAll(".cm-co-tab").forEach(btn => {
     btn.classList.toggle("active", btn.dataset.tab === tab);
@@ -193,8 +291,16 @@ function _switchTab(el, tab) {
   el.querySelectorAll(".cm-co-tab-panel").forEach(panel => {
     panel.style.display = panel.id === `cm-co-panel-${tab}` ? "" : "none";
   });
-  // Populate panel content
+  // Populate panel content and activate tab-specific state
   if (tab === "sessions") _renderSessionsTab(el.querySelector("#cm-co-panel-sessions"));
+  if (tab === "party") {
+    _renderPartyTab(el.querySelector("#cm-co-panel-party"));
+    _setupPartyHooks();
+  }
+  if (tab === "location") {
+    _renderLocationTab(el.querySelector("#cm-co-panel-location"));
+    _setupLocListeners();
+  }
 }
 
 // ── Sessions tab ──────────────────────────────────────────────────────────────
@@ -496,6 +602,13 @@ function _noteCardHTML(note, sess) {
   const delta   = note.worldTimestampDelta != null ? `+${formatSessionDelta(note.worldTimestampDelta)}` : "—";
   const tagsHtml = (note.tags ?? []).map(t =>
     `<span class="cm-sess-note-tag">${_escHtml(t)}</span>`).join("");
+  const ref = note.locationRef;
+  const locationBadge = ref
+    ? `<span class="cm-sess-note-location" title="Hex ${_escAttr(String(ref.hexNum))}">
+         <i class="fa-solid fa-map-location-dot"></i>
+         Hex #${_escHtml(String(ref.hexNum))}${ref.hexName && ref.hexName !== "Unknown" ? ` — ${_escHtml(ref.hexName)}` : ""}
+       </span>`
+    : "";
   return `
     <div class="cm-sess-note-card" data-note-id="${note.id}">
       <div class="cm-sess-note-header">
@@ -510,6 +623,7 @@ function _noteCardHTML(note, sess) {
           </button>
         </div>
       </div>
+      ${locationBadge}
       <div class="cm-sess-note-text">${_escHtml(note.text ?? "")}</div>
     </div>`;
 }
@@ -682,6 +796,16 @@ function _openConfig() {
   const journalId   = game.settings.get(MODULE_ID, "campaignJournalId") ?? "";
   const journal     = journalId ? game.journal.get(journalId) : null;
   const journalName = journal?.name ?? (journalId ? `(ID: ${journalId})` : "");
+  const tabCfg      = _getTabConfig();
+
+  const tabRowsHTML = tabCfg.order.map(tabId => `
+    <li class="cm-co-cfg-tab-item" data-tab="${tabId}" draggable="true">
+      <span class="cm-co-cfg-tab-drag"><i class="fa-solid fa-grip-vertical"></i></span>
+      <input type="checkbox" class="cm-co-cfg-tab-vis" data-tab="${tabId}"
+        ${tabCfg.hidden.includes(tabId) ? "" : "checked"}>
+      <i class="fa-solid ${_TAB_ICONS[tabId]}" style="font-size:11px;color:#777;"></i>
+      <span class="cm-co-cfg-tab-label">${_TAB_LABELS[tabId]}</span>
+    </li>`).join("");
 
   // Position near the main panel
   const panelRect = CO.panelEl?.getBoundingClientRect() ?? { left: 120, top: 80, width: 0 };
@@ -715,6 +839,14 @@ function _openConfig() {
           ${journalName ? `<i class="fa-solid fa-book" style="margin-right:4px;"></i>${journalName}` : ""}
         </div>
         <div class="cm-co-cfg-hint-row">${game.i18n.localize("CM.CampaignOverview.JournalHint")}</div>
+      </div>
+
+      <div class="cm-co-cfg-group">
+        <label class="cm-co-cfg-label">Tabs</label>
+        <div class="cm-co-cfg-hint-row" style="margin-bottom:4px;">Drag to reorder · Check to show</div>
+        <ul class="cm-co-cfg-tabs-list" id="cm-co-cfg-tabs-list">
+          ${tabRowsHTML}
+        </ul>
       </div>
     </div>
     <div class="cm-co-config-footer">
@@ -757,6 +889,25 @@ function _openConfig() {
     _openJournalPicker(dialog, uuidInput, _previewJournal);
   });
 
+  // Tab drag-to-reorder
+  const tabList = dialog.querySelector("#cm-co-cfg-tabs-list");
+  let _dragSrc = null;
+  tabList.addEventListener("dragstart", (e) => {
+    _dragSrc = e.target.closest("li");
+    e.dataTransfer.effectAllowed = "move";
+  });
+  tabList.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    const target = e.target.closest("li");
+    if (target && target !== _dragSrc) {
+      const rect  = target.getBoundingClientRect();
+      const after = e.clientY > rect.top + rect.height / 2;
+      tabList.insertBefore(_dragSrc, after ? target.nextSibling : target);
+    }
+  });
+  tabList.addEventListener("dragend", () => { _dragSrc = null; });
+
   // Buttons
   const _close = () => { document.getElementById("cm-co-journal-picker")?.remove(); dialog.remove(); };
   dialog.querySelector("#cm-co-cfg-close").addEventListener("click",  _close);
@@ -764,6 +915,14 @@ function _openConfig() {
   dialog.querySelector("#cm-co-cfg-save").addEventListener("click", async () => {
     const id = uuidInput.value.trim();
     await game.settings.set(MODULE_ID, "campaignJournalId", id);
+
+    // Save tab order + visibility
+    const tabOrder  = [...tabList.querySelectorAll("li[data-tab]")].map(li => li.dataset.tab);
+    const tabHidden = [...tabList.querySelectorAll("input.cm-co-cfg-tab-vis")]
+      .filter(inp => !inp.checked).map(inp => inp.dataset.tab);
+    await game.settings.set(MODULE_ID, "campaignOverviewTabs", { order: tabOrder, hidden: tabHidden });
+    if (CO.panelEl) _applyTabOrder(CO.panelEl);
+
     _close();
   });
 
@@ -896,4 +1055,1698 @@ function _savePos(panel) {
     width:  panel.offsetWidth,
     height: panel.offsetHeight,
   });
+}
+
+// ── Location tab ──────────────────────────────────────────────────────────────
+
+function _locPanel() {
+  return CO.panelEl?.querySelector("#cm-co-panel-location");
+}
+
+function _renderLocationTab(panel) {
+  if (!panel) return;
+  panel.innerHTML = _locationTabHTML();
+  _bindLocEvents(panel);
+  _locUpdateModeUI();
+  _locRefreshDisplay();
+}
+
+function _locationTabHTML() {
+  const modeCls = CO.loc.mode;
+  const modeIcon = { party: "fa-users", hover: "fa-eye", locked: "fa-lock" }[modeCls] ?? "fa-users";
+  const modeTitle = { party: "Tracking party token", hover: "Ctrl held — hovering", locked: "Locked to hex" }[modeCls] ?? "";
+  const jActive = CO.loc.activeSubTab === "journal";
+  const nActive = CO.loc.activeSubTab === "notes";
+  return `
+    <div class="cm-co-lv-wrap">
+      <!-- Mode bar -->
+      <div class="cm-co-lv-mode-bar">
+        <span class="cm-lv-mode-pill cm-lv-mode-${modeCls}" id="cm-co-lv-mode-pill" title="${modeTitle}">
+          <i class="fa-solid ${modeIcon}"></i>
+        </span>
+        <button class="cm-lv-release-btn" id="cm-co-lv-release" title="Release lock"
+          ${modeCls === "locked" ? "" : 'style="display:none"'}>
+          <i class="fa-solid fa-lock-open"></i> Release
+        </button>
+      </div>
+
+      <!-- Hex header -->
+      <div class="cm-lv-hex-header">
+        <div class="cm-lv-hex-primary">
+          <div class="cm-lv-hex-title">
+            <button class="cm-lv-hexlink-btn" id="cm-co-lv-hexlink" title="Link hex journal page">
+              <i class="fa-solid fa-link"></i>
+            </button>
+            <span id="cm-co-lv-hexnum" class="cm-lv-hexnum">??</span>
+            <span class="cm-lv-hexsep"> — </span>
+            <span id="cm-co-lv-hexname" class="cm-lv-hexname cm-lv-hexname-unknown">Unknown</span>
+          </div>
+          <div class="cm-lv-tags-area" id="cm-co-lv-tags-area" style="display:none">
+            <span class="cm-lv-tags-list" id="cm-co-lv-tags"></span>
+            <button class="cm-lv-add-tag-btn" id="cm-co-lv-add-tag-btn" title="Add tag to hex">
+              <i class="fa-solid fa-tag"></i>
+            </button>
+          </div>
+        </div>
+        <div class="cm-lv-hex-meta">
+          <select class="cm-lv-status-select" id="cm-co-lv-status"></select>
+          <div class="cm-lv-meta-row">
+            <span class="cm-lv-meta-swatch" id="cm-co-lv-terrain-swatch" style="display:none"></span>
+            <span class="cm-lv-meta-label">Terrain</span>
+            <span class="cm-lv-meta-name" id="cm-co-lv-terrain-name">—</span>
+          </div>
+          <div class="cm-lv-meta-row">
+            <span class="cm-lv-meta-swatch" id="cm-co-lv-region-swatch" style="display:none"></span>
+            <span class="cm-lv-meta-label">Region</span>
+            <span class="cm-lv-meta-name" id="cm-co-lv-region-name">—</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Sub-tab bar -->
+      <div class="cm-lv-tabbar">
+        <button class="cm-lv-tab ${jActive ? "active" : ""}" data-co-lv-tab="journal">Journal</button>
+        <button class="cm-lv-tab ${nActive ? "active" : ""}" data-co-lv-tab="notes">Notes</button>
+        <div class="cm-lv-tabbar-spacer"></div>
+        <button class="cm-lv-add-note-btn" id="cm-co-lv-add-note-btn">
+          <i class="fa-solid fa-plus"></i> Add Note
+        </button>
+      </div>
+
+      <!-- Content -->
+      <div class="cm-lv-content">
+        <div class="cm-lv-panel ${jActive ? "" : "cm-lv-hidden"}" data-co-lv-panel="journal" id="cm-co-lv-journal-panel">
+          <div class="cm-lv-journal-bar" id="cm-co-lv-journal-bar">
+            <span class="cm-lv-journal-linked-name" id="cm-co-lv-journal-linked-name"></span>
+            <div class="cm-lv-journal-bar-actions">
+              <button class="cm-lv-jbar-btn" id="cm-co-lv-journal-open" style="display:none" title="Open journal">
+                <i class="fa-solid fa-arrow-up-right-from-square"></i>
+              </button>
+              <button class="cm-lv-jbar-btn cm-lv-jbar-unlink" id="cm-co-lv-journal-unlink" style="display:none" title="Unlink journal">
+                <i class="fa-solid fa-link-slash"></i>
+              </button>
+            </div>
+          </div>
+          <div class="cm-lv-journal-body" id="cm-co-lv-journal-body"></div>
+        </div>
+
+        <div class="cm-lv-panel ${nActive ? "" : "cm-lv-hidden"}" data-co-lv-panel="notes">
+          <div class="cm-lv-notes-list" id="cm-co-lv-notes-list"></div>
+          <div class="cm-lv-add-note-area cm-lv-hidden" id="cm-co-lv-add-note-area">
+            <textarea class="cm-lv-note-textarea" id="cm-co-lv-note-input"
+                      placeholder="Write a note…" rows="3"></textarea>
+            <div class="cm-lv-add-note-actions">
+              <button class="cm-lv-note-save-btn" id="cm-co-lv-note-save">Save</button>
+              <button class="cm-lv-note-cancel-btn" id="cm-co-lv-note-cancel">Cancel</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>`;
+}
+
+function _bindLocEvents(panel) {
+  // Release lock
+  panel.querySelector("#cm-co-lv-release").addEventListener("click", () => {
+    CO.loc.mode      = "party";
+    CO.loc.lockedHex = null;
+    _locUpdateModeUI();
+    _locRefreshDisplay();
+  });
+
+  // Sub-tabs
+  panel.querySelectorAll("[data-co-lv-tab]").forEach(tab => {
+    tab.addEventListener("click", () => {
+      CO.loc.activeSubTab = tab.dataset.coLvTab;
+      panel.querySelectorAll("[data-co-lv-tab]").forEach(t =>
+        t.classList.toggle("active", t === tab));
+      panel.querySelectorAll("[data-co-lv-panel]").forEach(p =>
+        p.classList.toggle("cm-lv-hidden", p.dataset.coLvPanel !== CO.loc.activeSubTab));
+    });
+  });
+
+  // Add Note button
+  panel.querySelector("#cm-co-lv-add-note-btn").addEventListener("click", () => {
+    if (CO.loc.activeSubTab !== "notes") panel.querySelector('[data-co-lv-tab="notes"]').click();
+    panel.querySelector("#cm-co-lv-add-note-area").classList.remove("cm-lv-hidden");
+    panel.querySelector("#cm-co-lv-note-input").focus();
+  });
+
+  // Note save
+  panel.querySelector("#cm-co-lv-note-save").addEventListener("click", async () => {
+    const text = panel.querySelector("#cm-co-lv-note-input").value.trim();
+    if (!text || !CO.loc.currentHex) return;
+    const { i, j } = CO.loc.currentHex;
+    const party = getActiveParty();
+
+    // Save to hex notes
+    await addHexNote(i, j, text, party?.id ?? null, party?.name ?? null);
+
+    // Also save to active session notes with a location reference
+    const sess = _getActiveSession();
+    if (sess) {
+      const hexData = getHexData(i, j);
+      const locationRef = {
+        hexNum:  hexData.hexNumber ?? "??",
+        hexName: hexData.name ?? "Unknown",
+        i, j,
+      };
+      const all   = foundry.utils.deepClone(getSessions());
+      const s     = all[sess.id];
+      if (s) {
+        s.notes ??= [];
+        const delta = sess.worldTimestamp != null ? (game.time.worldTime - sess.worldTimestamp) : null;
+        s.notes.unshift({ id: newNoteId(), worldTimestampDelta: delta, tags: [], text, locationRef });
+        await saveSessions(all);
+        // Refresh session tab if it's currently visible
+        const sessPanel = CO.panelEl?.querySelector("#cm-co-panel-sessions");
+        if (sessPanel && CO.activeTab === "sessions") _refreshNotesList(sessPanel);
+      }
+    }
+
+    panel.querySelector("#cm-co-lv-note-input").value = "";
+    panel.querySelector("#cm-co-lv-add-note-area").classList.add("cm-lv-hidden");
+    _locRefreshDisplay();
+  });
+
+  // Note cancel
+  panel.querySelector("#cm-co-lv-note-cancel").addEventListener("click", () => {
+    panel.querySelector("#cm-co-lv-note-input").value = "";
+    panel.querySelector("#cm-co-lv-add-note-area").classList.add("cm-lv-hidden");
+  });
+
+  // Notes list — delegated edit/delete
+  panel.querySelector("#cm-co-lv-notes-list").addEventListener("click", async (e) => {
+    const item = e.target.closest(".cm-lv-note-item");
+    if (!item) return;
+    const idx = parseInt(item.dataset.idx);
+    if (e.target.closest(".cm-lv-note-del"))        await _locDeleteNote(idx);
+    else if (e.target.closest(".cm-lv-note-save"))   await _locSaveNoteEdit(item, idx);
+    else if (e.target.closest(".cm-lv-note-cancel")) _locRefreshDisplay();
+    else if (e.target.closest(".cm-lv-note-edit"))   _locEnterNoteEdit(item);
+  });
+
+  // Status dropdown
+  panel.querySelector("#cm-co-lv-status").addEventListener("change", async (e) => {
+    if (!CO.loc.currentHex) return;
+    const partyId    = getActivePartyId();
+    const hexData    = getHexData(CO.loc.currentHex.i, CO.loc.currentHex.j);
+    const partyStatus = { ...(hexData.partyStatus ?? {}), [partyId]: e.target.value || null };
+    await setHexData(CO.loc.currentHex.i, CO.loc.currentHex.j, { partyStatus });
+  });
+
+  // Hex link button
+  panel.querySelector("#cm-co-lv-hexlink").addEventListener("click", () => {
+    if (!CO.loc.currentHex) return;
+    _locShowHexPickerDialog(CO.loc.currentHex.i, CO.loc.currentHex.j);
+  });
+
+  // Add tag
+  panel.querySelector("#cm-co-lv-add-tag-btn").addEventListener("click", () => {
+    if (!CO.loc.currentHex) return;
+    const area = panel.querySelector("#cm-co-lv-tags-area");
+    if (area.querySelector(".cm-lv-tag-input")) return;
+    const input = document.createElement("input");
+    input.type        = "text";
+    input.className   = "cm-lv-tag-input";
+    input.placeholder = "New tag…";
+    area.appendChild(input);
+    input.focus();
+    let saved = false;
+    const save = async () => {
+      if (saved) return; saved = true;
+      const tag = input.value.trim(); input.remove();
+      if (tag && CO.loc.currentHex) {
+        const { i, j } = CO.loc.currentHex;
+        const existing  = getHexData(i, j).tags ?? [];
+        if (!existing.includes(tag)) await setHexData(i, j, { tags: [...existing, tag] });
+      }
+      _locRefreshDisplay();
+    };
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter")  { e.preventDefault(); save(); }
+      if (e.key === "Escape") { saved = true; input.remove(); _locRefreshDisplay(); }
+    });
+    input.addEventListener("blur", save);
+  });
+
+  // Journal open
+  panel.querySelector("#cm-co-lv-journal-open").addEventListener("click", () => {
+    if (!CO.loc.currentHex) return;
+    const uuid = getHexData(CO.loc.currentHex.i, CO.loc.currentHex.j).journalPageUuid;
+    if (!uuid) return;
+    fromUuidSync(uuid)?.sheet?.render(true);
+  });
+
+  // Journal unlink
+  panel.querySelector("#cm-co-lv-journal-unlink").addEventListener("click", async () => {
+    if (!CO.loc.currentHex) return;
+    await setHexData(CO.loc.currentHex.i, CO.loc.currentHex.j,
+      { journalPageUuid: null, hexNumber: null, name: null });
+    _locRefreshDisplay();
+  });
+}
+
+// ── Location display refresh ───────────────────────────────────────────────────
+
+function _locGetPartyHex() {
+  if (CO.loc.partyHexOverride) return CO.loc.partyHexOverride;
+  const party = getActiveParty();
+  if (!party?.partyTokenId) return null;
+  const tokenDoc = canvas.scene?.tokens?.find(t => t.actorId === party.partyTokenId);
+  if (!tokenDoc) return null;
+  const gs = canvas.grid.size;
+  const cx = tokenDoc.x + tokenDoc.width  * gs / 2;
+  const cy = tokenDoc.y + tokenDoc.height * gs / 2;
+  return canvas.grid.getOffset({ x: cx, y: cy });
+}
+
+function _locResolveHex() {
+  if (CO.loc.mode === "locked") return CO.loc.lockedHex;
+  if (CO.loc.mode === "hover")  return CO.loc.hoverHex;
+  return _locGetPartyHex();
+}
+
+function _locRefreshDisplay() {
+  const panel = _locPanel();
+  if (!panel || CO.activeTab !== "location" || !CO.visible) return;
+
+  const hex = _locResolveHex();
+  CO.loc.currentHex = hex;
+  if (!hex) { _locShowEmpty(); return; }
+
+  const { i, j }  = hex;
+  const resolved   = getResolvedConfig(i, j);
+  const terrain    = getTerrainAtOffset(i, j);
+  const region     = getRegionAtOffset(i, j);
+  const hexData    = getHexData(i, j);
+  const statusOpts = getMapStatusOptions();
+
+  // Hex num / name
+  const hexNum  = hexData.hexNumber ?? "??";
+  const hexName = hexData.name ?? "Unknown";
+  panel.querySelector("#cm-co-lv-hexnum").textContent = hexNum;
+  const nameEl = panel.querySelector("#cm-co-lv-hexname");
+  nameEl.textContent = hexName;
+  nameEl.className   = `cm-lv-hexname${hexName === "Unknown" ? " cm-lv-hexname-unknown" : ""}`;
+
+  // Tags
+  const tagsArea = panel.querySelector("#cm-co-lv-tags-area");
+  tagsArea.style.display = "";
+  panel.querySelector("#cm-co-lv-tags").textContent =
+    resolved.tags?.length ? resolved.tags.join("  ·  ") : "";
+
+  // Terrain
+  const tName   = panel.querySelector("#cm-co-lv-terrain-name");
+  const tSwatch = panel.querySelector("#cm-co-lv-terrain-swatch");
+  if (terrain) {
+    tName.textContent        = terrain.name;
+    tSwatch.style.background = terrain.color;
+    tSwatch.style.display    = "inline-block";
+  } else {
+    tName.textContent     = "—";
+    tSwatch.style.display = "none";
+  }
+
+  // Region
+  const rName   = panel.querySelector("#cm-co-lv-region-name");
+  const rSwatch = panel.querySelector("#cm-co-lv-region-swatch");
+  if (region) {
+    rName.textContent        = region.name;
+    rSwatch.style.background = region.color;
+    rSwatch.style.display    = "inline-block";
+  } else {
+    rName.textContent     = "—";
+    rSwatch.style.display = "none";
+  }
+
+  // Status
+  _locPopulateStatus(panel, statusOpts, getHexStatusForParty(hexData, getActivePartyId()) ?? "");
+
+  // Journal / Notes
+  _locRenderJournal(panel, hexData.journalPageUuid ?? null);
+  _locRenderNotes(panel, hexData.notes ?? []);
+}
+
+function _locShowEmpty() {
+  const panel = _locPanel();
+  if (!panel) return;
+  panel.querySelector("#cm-co-lv-hexnum").textContent           = "??";
+  const nameEl = panel.querySelector("#cm-co-lv-hexname");
+  nameEl.textContent = "—";
+  nameEl.className   = "cm-lv-hexname cm-lv-hexname-unknown";
+  panel.querySelector("#cm-co-lv-tags-area").style.display      = "none";
+  panel.querySelector("#cm-co-lv-terrain-name").textContent     = "—";
+  panel.querySelector("#cm-co-lv-terrain-swatch").style.display = "none";
+  panel.querySelector("#cm-co-lv-region-name").textContent      = "—";
+  panel.querySelector("#cm-co-lv-region-swatch").style.display  = "none";
+  panel.querySelector("#cm-co-lv-status").innerHTML             = "";
+  _locRenderJournal(panel, null, true);
+  _locRenderNotes(panel, []);
+}
+
+function _locUpdateModeUI() {
+  const panel = _locPanel();
+  if (!panel) return;
+  const pill    = panel.querySelector("#cm-co-lv-mode-pill");
+  const release = panel.querySelector("#cm-co-lv-release");
+  if (!pill) return;
+  const cfg = {
+    party:  { icon: "fa-users", title: "Tracking party token", cls: "cm-lv-mode-party"  },
+    hover:  { icon: "fa-eye",   title: "Ctrl held — hovering", cls: "cm-lv-mode-hover"  },
+    locked: { icon: "fa-lock",  title: "Locked to hex",        cls: "cm-lv-mode-locked" },
+  }[CO.loc.mode];
+  pill.innerHTML = `<i class="fa-solid ${cfg.icon}"></i>`;
+  pill.title     = cfg.title;
+  pill.className = `cm-lv-mode-pill ${cfg.cls}`;
+  if (release) release.style.display = CO.loc.mode === "locked" ? "" : "none";
+}
+
+function _locPopulateStatus(panel, opts, current) {
+  const sel         = panel.querySelector("#cm-co-lv-status");
+  const effectiveId = current || getDefaultStatusId();
+  sel.innerHTML = "";
+  for (const opt of (opts ?? [])) {
+    const o = document.createElement("option");
+    o.value       = opt.id;
+    o.textContent = opt.label;
+    if (opt.id === effectiveId) o.selected = true;
+    sel.appendChild(o);
+  }
+}
+
+function _locRenderJournal(panel, uuid, isEmpty = false) {
+  const body      = panel.querySelector("#cm-co-lv-journal-body");
+  const openBtn   = panel.querySelector("#cm-co-lv-journal-open");
+  const unlinkBtn = panel.querySelector("#cm-co-lv-journal-unlink");
+  const nameEl    = panel.querySelector("#cm-co-lv-journal-linked-name");
+
+  if (isEmpty || !uuid) {
+    nameEl.textContent      = "";
+    openBtn.style.display   = "none";
+    unlinkBtn.style.display = "none";
+    body.innerHTML = `<p class="cm-lv-empty">No journal linked.<br>
+      <small>Use the <i class="fa-solid fa-link"></i> button to link a hex page.</small></p>`;
+    return;
+  }
+
+  const doc = fromUuidSync(uuid);
+  if (!doc) {
+    nameEl.textContent      = "Journal not found";
+    nameEl.style.color      = "#e07070";
+    openBtn.style.display   = "none";
+    unlinkBtn.style.display = "";
+    body.innerHTML = `<p class="cm-lv-empty cm-lv-error">Journal not found.<br><small>${_escHtml(uuid)}</small></p>`;
+    return;
+  }
+
+  nameEl.textContent      = doc.name ?? "Journal";
+  nameEl.style.color      = "";
+  openBtn.style.display   = "";
+  unlinkBtn.style.display = "";
+
+  if (doc.documentName === "JournalEntryPage") {
+    const content = doc.text?.content ?? "";
+    body.innerHTML = content
+      ? `<div class="cm-lv-journal-content">${content}</div>`
+      : `<p class="cm-lv-empty">Page is empty.</p>`;
+  } else if (doc.documentName === "JournalEntry") {
+    const pages = doc.pages?.contents ?? [];
+    if (!pages.length) {
+      body.innerHTML = `<p class="cm-lv-empty">No pages in this journal.</p>`;
+    } else {
+      body.innerHTML = pages.map((p, idx) => `
+        <div class="cm-lv-journal-page">
+          ${pages.length > 1 ? `<div class="cm-lv-jp-title">${_escHtml(p.name)}</div>` : ""}
+          <div class="cm-lv-journal-content">${p.text?.content ?? ""}</div>
+        </div>
+        ${idx < pages.length - 1 ? '<hr class="cm-lv-page-sep">' : ""}
+      `).join("");
+    }
+  } else {
+    body.innerHTML = `<p class="cm-lv-empty">Unsupported document type.</p>`;
+  }
+}
+
+function _locRenderNotes(panel, allNotes) {
+  const list  = panel.querySelector("#cm-co-lv-notes-list");
+  const isGM  = game.user?.isGM ?? false;
+  let   items = allNotes.map((note, idx) => ({ note, idx }));
+  if (!isGM) {
+    const partyId = getActivePartyId();
+    items = items.filter(({ note }) => !note.partyId || note.partyId === partyId);
+  }
+  if (!items.length) {
+    list.innerHTML = `<p class="cm-lv-empty">No notes yet.</p>`;
+    return;
+  }
+  list.innerHTML = items.reverse().map(({ note, idx }) => {
+    const { text: ageText, isPast } = _locNoteAge(note.worldTime);
+    const partyStr = note.partyName ? `(${_escHtml(note.partyName)}) ` : "";
+    const ageCls   = isPast ? "cm-lv-note-past" : "cm-lv-note-future";
+    return `
+      <div class="cm-lv-note-item" data-idx="${idx}">
+        <div class="cm-lv-note-header ${ageCls}">
+          <span class="cm-lv-note-who">${partyStr}${_escHtml(ageText)}:</span>
+          <div class="cm-lv-note-btns">
+            <button class="cm-lv-note-edit" title="Edit note"><i class="fa-solid fa-pencil"></i></button>
+            <button class="cm-lv-note-del"  title="Delete note"><i class="fa-solid fa-trash"></i></button>
+          </div>
+        </div>
+        <div class="cm-lv-note-body" data-raw="${_escAttr(note.text)}">${_escHtml(note.text)}</div>
+      </div>`;
+  }).join("");
+}
+
+function _locNoteAge(noteWorldTime) {
+  const delta     = game.time.worldTime - noteWorldTime;
+  const isPast    = delta >= 0;
+  const abs       = Math.abs(delta);
+  const totalDays = Math.floor(abs / 86400);
+  const months    = Math.floor(totalDays / 30);
+  const days      = totalDays % 30;
+  const hours     = Math.floor((abs % 86400) / 3600);
+  const parts     = [];
+  if (months > 0) parts.push(`${months} Month${months !== 1 ? "s" : ""}`);
+  if (days   > 0) parts.push(`${days} Day${days !== 1 ? "s" : ""}`);
+  if (!parts.length) parts.push(hours > 0 ? `${hours} Hr${hours !== 1 ? "s" : ""}` : "< 1 Hr");
+  return { text: parts.join(", "), isPast };
+}
+
+// ── Location note edit helpers ─────────────────────────────────────────────────
+
+function _locEnterNoteEdit(item) {
+  const bodyEl = item.querySelector(".cm-lv-note-body");
+  const text   = bodyEl.dataset.raw ?? bodyEl.textContent;
+  bodyEl.innerHTML = `
+    <textarea class="cm-lv-note-textarea cm-lv-note-edit-ta" rows="3">${_escHtml(text)}</textarea>
+    <div class="cm-lv-add-note-actions">
+      <button class="cm-lv-note-save-btn cm-lv-note-save">Save</button>
+      <button class="cm-lv-note-cancel-btn cm-lv-note-cancel">Cancel</button>
+    </div>`;
+  item.querySelector(".cm-lv-note-btns").style.display = "none";
+  bodyEl.querySelector("textarea").focus();
+}
+
+async function _locSaveNoteEdit(item, idx) {
+  if (!CO.loc.currentHex) return;
+  const ta = item.querySelector(".cm-lv-note-edit-ta");
+  if (!ta) return;
+  const newText = ta.value.trim();
+  if (!newText) return;
+  const { i, j } = CO.loc.currentHex;
+  const hexData  = getHexData(i, j);
+  const notes    = Array.isArray(hexData.notes) ? [...hexData.notes] : [];
+  if (!notes[idx]) return;
+  notes[idx] = { ...notes[idx], text: newText };
+  await setHexData(i, j, { notes });
+  _locRefreshDisplay();
+}
+
+async function _locDeleteNote(idx) {
+  if (!CO.loc.currentHex) return;
+  const { i, j } = CO.loc.currentHex;
+  const hexData  = getHexData(i, j);
+  const notes    = Array.isArray(hexData.notes) ? [...hexData.notes] : [];
+  notes.splice(idx, 1);
+  await setHexData(i, j, { notes });
+  _locRefreshDisplay();
+}
+
+// ── Location canvas / keyboard / hook listeners ────────────────────────────────
+
+function _setupLocListeners() {
+  if (CO.loc.moveHandler) return; // already active
+
+  // Canvas
+  const moveHandler = (event) => {
+    if (CO.loc.mode !== "hover" || !canvas?.grid) return;
+    const pos = event.data.getLocalPosition(canvas.stage);
+    const off = canvas.grid.getOffset({ x: pos.x, y: pos.y });
+    if (CO.loc.hoverHex?.i === off.i && CO.loc.hoverHex?.j === off.j) return;
+    CO.loc.hoverHex = { i: off.i, j: off.j };
+    _locRefreshDisplay();
+  };
+
+  const downHandler = (event) => {
+    if (!CO.loc.ctrlHeld || event.data.button !== 0) return;
+    const pos = event.data.getLocalPosition(canvas.stage);
+    const off = canvas.grid.getOffset({ x: pos.x, y: pos.y });
+    CO.loc.mode      = "locked";
+    CO.loc.lockedHex = { i: off.i, j: off.j };
+    CO.loc.hoverHex  = null;
+    _locUpdateModeUI();
+    _locRefreshDisplay();
+  };
+
+  canvas.stage.on("mousemove", moveHandler);
+  canvas.stage.on("mousedown", downHandler);
+  CO.loc.moveHandler = moveHandler;
+  CO.loc.downHandler = downHandler;
+
+  // Keyboard
+  const keyDown = (e) => {
+    if (e.key !== "Control" || CO.loc.ctrlHeld) return;
+    CO.loc.ctrlHeld = true;
+    if (CO.loc.mode === "party") {
+      CO.loc.mode     = "hover";
+      CO.loc.hoverHex = CO.loc.currentHex;
+      _locUpdateModeUI();
+    }
+  };
+
+  const keyUp = (e) => {
+    if (e.key !== "Control" || !CO.loc.ctrlHeld) return;
+    CO.loc.ctrlHeld = false;
+    if (CO.loc.mode === "hover") {
+      CO.loc.mode     = "party";
+      CO.loc.hoverHex = null;
+      _locUpdateModeUI();
+      _locRefreshDisplay();
+    }
+  };
+
+  document.addEventListener("keydown", keyDown);
+  document.addEventListener("keyup",   keyUp);
+  CO.loc.keyDown = keyDown;
+  CO.loc.keyUp   = keyUp;
+
+  // Foundry hooks
+  const onToken = (tokenDoc, changes) => {
+    if (CO.loc.mode === "hover") return;
+    const party = getActiveParty();
+    if (!party || tokenDoc.actorId !== party.partyTokenId) return;
+    if (CO.loc.mode === "locked" && (changes.x !== undefined || changes.y !== undefined)) {
+      CO.loc.mode      = "party";
+      CO.loc.lockedHex = null;
+      _locUpdateModeUI();
+    }
+    if (CO.loc.mode !== "party") return;
+    if (changes.x !== undefined || changes.y !== undefined) {
+      const gs = canvas.grid.size;
+      const cx = (changes.x ?? tokenDoc.x) + (tokenDoc.width  * gs) / 2;
+      const cy = (changes.y ?? tokenDoc.y) + (tokenDoc.height * gs) / 2;
+      CO.loc.partyHexOverride = canvas.grid.getOffset({ x: cx, y: cy });
+    }
+    _locRefreshDisplay();
+    CO.loc.partyHexOverride = null;
+  };
+
+  const onCreateToken = (tokenDoc) => {
+    if (CO.loc.mode !== "party") return;
+    const party = getActiveParty();
+    if (!party || tokenDoc.actorId !== party.partyTokenId) return;
+    _locRefreshDisplay();
+  };
+
+  const onScene = (scene, changes) => {
+    if (scene.id !== canvas.scene?.id) return;
+    if (changes.flags?.[MODULE_ID]) _locRefreshDisplay();
+  };
+
+  const onJournalPage = (pageDoc) => {
+    if (!CO.loc.currentHex) return;
+    const hexData = getHexData(CO.loc.currentHex.i, CO.loc.currentHex.j);
+    if (!hexData?.journalPageUuid || pageDoc.uuid !== hexData.journalPageUuid) return;
+    _locRenderJournal(_locPanel(), hexData.journalPageUuid);
+  };
+
+  Hooks.on("updateToken",            onToken);
+  Hooks.on("createToken",            onCreateToken);
+  Hooks.on("updateScene",            onScene);
+  Hooks.on("updateJournalEntryPage", onJournalPage);
+  CO.loc.hooks = { onToken, onCreateToken, onScene, onJournalPage };
+}
+
+function _teardownLocListeners() {
+  if (CO.loc.moveHandler) { canvas.stage?.off("mousemove", CO.loc.moveHandler); CO.loc.moveHandler = null; }
+  if (CO.loc.downHandler) { canvas.stage?.off("mousedown", CO.loc.downHandler); CO.loc.downHandler = null; }
+  if (CO.loc.keyDown)     { document.removeEventListener("keydown", CO.loc.keyDown); CO.loc.keyDown = null; }
+  if (CO.loc.keyUp)       { document.removeEventListener("keyup",   CO.loc.keyUp);   CO.loc.keyUp   = null; }
+  if (CO.loc.hooks) {
+    Hooks.off("updateToken",            CO.loc.hooks.onToken);
+    Hooks.off("createToken",            CO.loc.hooks.onCreateToken);
+    Hooks.off("updateScene",            CO.loc.hooks.onScene);
+    Hooks.off("updateJournalEntryPage", CO.loc.hooks.onJournalPage);
+    CO.loc.hooks = null;
+  }
+  CO.loc.ctrlHeld = false;
+}
+
+// ── Location hex picker ────────────────────────────────────────────────────────
+
+function _locCloseHexPicker() {
+  document.getElementById("cm-co-lv-picker")?.remove();
+}
+
+function _locShowHexPickerDialog(i, j) {
+  _locCloseHexPicker();
+
+  const cfg       = getMapConfig();
+  const journalId = cfg.hexJournalId;
+  if (!journalId) {
+    ui.notifications?.warn("No Map Config Journal configured. Set one in Map Config.");
+    return;
+  }
+
+  let journal = null;
+  try { journal = fromUuidSync(journalId); } catch(e) {}
+  journal = journal ?? game.journal?.get(journalId);
+  if (!journal || journal.documentName !== "JournalEntry") {
+    ui.notifications?.warn("Map Config Journal not found.");
+    return;
+  }
+
+  const pages = journal.pages?.contents ?? [];
+
+  const popup = document.createElement("div");
+  popup.id        = "cm-co-lv-picker";
+  popup.className = "cm-lv-picker-popup";
+
+  const itemsHtml = pages.length
+    ? pages.map(p =>
+        `<div class="cm-lv-picker-item" data-uuid="${_escAttr(p.uuid)}" data-name="${_escAttr(p.name)}">
+           <i class="fa-solid fa-file-lines"></i>
+           <span>${_escHtml(p.name)}</span>
+         </div>`
+      ).join("")
+    : `<p class="cm-lv-picker-empty">No pages in this journal.</p>`;
+
+  popup.innerHTML = `
+    <div class="cm-lv-picker-search-row">
+      <i class="fa-solid fa-magnifying-glass cm-lv-picker-search-icon"></i>
+      <input class="cm-lv-picker-search" placeholder="Search hex pages…" type="text" autocomplete="off">
+      <button class="cm-lv-picker-new-btn" id="cm-co-lv-picker-new-btn" title="Create new hex page">
+        <i class="fa-solid fa-plus"></i>
+      </button>
+    </div>
+    <div class="cm-lv-picker-create-row" id="cm-co-lv-picker-create-row" style="display:none">
+      <input class="cm-lv-picker-new-input" id="cm-co-lv-picker-new-num"  placeholder="Hex #"    type="text" autocomplete="off">
+      <input class="cm-lv-picker-new-input" id="cm-co-lv-picker-new-name" placeholder="Hex Name" type="text" autocomplete="off">
+      <button class="cm-lv-picker-new-confirm" id="cm-co-lv-picker-new-confirm" title="Create page">
+        <i class="fa-solid fa-check"></i>
+      </button>
+    </div>
+    <div class="cm-lv-picker-list" id="cm-co-lv-picker-list">${itemsHtml}</div>`;
+
+  const linkBtn = _locPanel()?.querySelector("#cm-co-lv-hexlink");
+  const rect    = linkBtn?.getBoundingClientRect() ?? { left: 100, bottom: 100 };
+  popup.style.left = `${rect.left}px`;
+  popup.style.top  = `${rect.bottom + 6}px`;
+  document.body.appendChild(popup);
+
+  const searchInput = popup.querySelector(".cm-lv-picker-search");
+  const listEl      = popup.querySelector("#cm-co-lv-picker-list");
+
+  searchInput.addEventListener("input", () => {
+    const q = searchInput.value.trim().toLowerCase();
+    listEl.querySelectorAll(".cm-lv-picker-item").forEach(item => {
+      item.style.display = item.dataset.name.toLowerCase().includes(q) ? "" : "none";
+    });
+    const anyVisible = [...listEl.querySelectorAll(".cm-lv-picker-item")].some(item => item.style.display !== "none");
+    let emptyEl = listEl.querySelector(".cm-lv-picker-empty");
+    if (!emptyEl) { emptyEl = document.createElement("p"); emptyEl.className = "cm-lv-picker-empty"; emptyEl.textContent = "No matches."; listEl.appendChild(emptyEl); }
+    emptyEl.style.display = anyVisible ? "none" : "";
+  });
+
+  searchInput.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { _locCloseHexPicker(); e.stopPropagation(); }
+    if (e.key === "Enter") {
+      const first = listEl.querySelector(".cm-lv-picker-item:not([style*='none'])");
+      if (first) { _locCloseHexPicker(); _locLinkHexPage(first.dataset.uuid, first.dataset.name, i, j); }
+    }
+  });
+  searchInput.focus();
+
+  const newBtn     = popup.querySelector("#cm-co-lv-picker-new-btn");
+  const createRow  = popup.querySelector("#cm-co-lv-picker-create-row");
+  const numInput   = popup.querySelector("#cm-co-lv-picker-new-num");
+  const nameInput  = popup.querySelector("#cm-co-lv-picker-new-name");
+  const confirmBtn = popup.querySelector("#cm-co-lv-picker-new-confirm");
+
+  newBtn.addEventListener("click", () => {
+    const open = createRow.style.display !== "none";
+    createRow.style.display = open ? "none" : "";
+    newBtn.classList.toggle("cm-lv-picker-new-btn-active", !open);
+    if (!open) numInput.focus();
+  });
+
+  const doCreate = async () => {
+    const num  = numInput.value.trim();
+    const name = nameInput.value.trim();
+    if (!num || !name) { ui.notifications?.warn("Hex # and Hex Name are required."); return; }
+    _locCloseHexPicker();
+    await _locCreateAndLinkHexPage(num, name, journal, i, j);
+  };
+
+  confirmBtn.addEventListener("click", doCreate);
+  nameInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter")  { e.preventDefault(); doCreate(); }
+    if (e.key === "Escape") { createRow.style.display = "none"; searchInput.focus(); }
+  });
+  numInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter")  { e.preventDefault(); nameInput.focus(); }
+    if (e.key === "Escape") { createRow.style.display = "none"; searchInput.focus(); }
+  });
+
+  listEl.addEventListener("click", async (e) => {
+    const item = e.target.closest(".cm-lv-picker-item");
+    if (!item) return;
+    _locCloseHexPicker();
+    await _locLinkHexPage(item.dataset.uuid, item.dataset.name, i, j);
+  });
+
+  const onOutside = (e) => {
+    if (!popup.contains(e.target) && e.target !== linkBtn) {
+      _locCloseHexPicker();
+      document.removeEventListener("mousedown", onOutside, true);
+    }
+  };
+  setTimeout(() => document.addEventListener("mousedown", onOutside, true), 0);
+}
+
+async function _locCreateAndLinkHexPage(hexNum, hexName, journal, i, j) {
+  const created = await journal.createEmbeddedDocuments("JournalEntryPage", [{
+    name: `${hexNum} - ${hexName}`, type: "text", text: { content: "" },
+  }]);
+  const page = created?.[0];
+  if (!page) { ui.notifications?.warn("Failed to create journal page."); return; }
+  await setHexData(i, j, { hexNumber: hexNum, name: hexName, journalPageUuid: page.uuid });
+  _locRefreshDisplay();
+}
+
+async function _locLinkHexPage(uuid, pageName, i, j) {
+  const dashIdx = pageName.indexOf(" - ");
+  let hexNumber = null;
+  let name      = pageName;
+  if (dashIdx > -1) {
+    hexNumber = pageName.slice(0, dashIdx).trim() || null;
+    name      = pageName.slice(dashIdx + 3).trim() || pageName;
+  }
+  await setHexData(i, j, { hexNumber, name, journalPageUuid: uuid });
+  _locRefreshDisplay();
+}
+
+// ── Party tab ─────────────────────────────────────────────────────────────────
+
+// Private constants mirroring those in party-manager-ui.js
+const _CO_PM_RESERVED_DERIVED_IDS = new Set(["overland", "exploration"]);
+const _CO_PM_RESERVED_DERIVED_DEFAULTS = [
+  { id: "overland",    label: "Overland Movement",   color: "#8899bb", path: "", derivation: "lowest" },
+  { id: "exploration", label: "Exploration Movement", color: "#8899bb", path: "", derivation: "lowest" },
+];
+
+function _pmPanel() {
+  return CO.panelEl?.querySelector("#cm-co-panel-party");
+}
+
+function _renderPartyTab(panel) {
+  if (!panel) return;
+  panel.innerHTML = _partyTabHTML();
+  _bindPartyTabEvents(panel);
+  _pmRender();
+}
+
+function _partyTabHTML() {
+  return `
+    <div class="cm-pm-body">
+      <!-- Party selector + CRUD -->
+      <div class="cm-pm-section">
+        <div class="cm-pm-row">
+          <select id="cm-co-pm-select" class="cm-pm-select"></select>
+          <button id="cm-co-pm-new-btn"    class="cm-pm-icon-btn" title="${game.i18n.localize("CM.PartyManager.NewParty")}"><i class="fa-solid fa-plus"></i></button>
+          <button id="cm-co-pm-rename-btn" class="cm-pm-icon-btn" title="${game.i18n.localize("CM.PartyManager.RenameParty")}"><i class="fa-solid fa-pen"></i></button>
+          <button id="cm-co-pm-delete-btn" class="cm-pm-icon-btn cm-pm-danger" title="${game.i18n.localize("CM.PartyManager.DeleteParty")}"><i class="fa-solid fa-trash"></i></button>
+          <button id="cm-co-pm-config-btn" class="cm-pm-icon-btn" title="${game.i18n.localize("CM.PartyManager.Configure")}"><i class="fa-solid fa-gear"></i></button>
+        </div>
+      </div>
+
+      <!-- World time -->
+      <div class="cm-pm-section" id="cm-co-pm-time-section" style="display:none;">
+        <div class="cm-pm-section-label">${game.i18n.localize("CM.PartyManager.PartyTime")}</div>
+        <div class="cm-pm-time-row">
+          <span id="cm-co-pm-sync-dot" class="cm-pm-sync cm-pm-sync-none" title="${game.i18n.localize("CM.PartyManager.NoTimeSaved")}">●</span>
+          <span id="cm-co-pm-time-delta" class="cm-pm-time-delta">${game.i18n.localize("CM.PartyManager.NoTimeSaved")}</span>
+          <button id="cm-co-pm-time-save" class="cm-pm-btn-sm">${game.i18n.localize("CM.PartyManager.SaveTime")}</button>
+          <button id="cm-co-pm-time-load" class="cm-pm-btn-sm">${game.i18n.localize("CM.PartyManager.LoadTime")}</button>
+        </div>
+      </div>
+
+      <!-- Party members -->
+      <div class="cm-pm-section" id="cm-co-pm-members-section" style="display:none;">
+        <div class="cm-pm-section-label">
+          ${game.i18n.localize("CM.PartyManager.PartyMembers")}
+          <span class="cm-pm-drop-hint">${game.i18n.localize("CM.PartyManager.DropActorHint")}</span>
+        </div>
+        <div id="cm-co-pm-members" class="cm-pm-drop-zone">
+          <div class="cm-pm-empty">${game.i18n.localize("CM.PartyManager.NoMembers")}</div>
+        </div>
+      </div>
+
+      <!-- Party token + derived resources -->
+      <div class="cm-pm-section" id="cm-co-pm-token-section" style="display:none;">
+        <div class="cm-pm-section-label">
+          ${game.i18n.localize("CM.PartyManager.PartyToken")}
+          <span class="cm-pm-drop-hint">${game.i18n.localize("CM.PartyManager.DropActorHint")}</span>
+        </div>
+        <div id="cm-co-pm-token-zone" class="cm-pm-drop-zone cm-pm-single-zone">
+          <div class="cm-pm-empty">${game.i18n.localize("CM.PartyManager.NoPartyToken")}</div>
+        </div>
+        <div class="cm-pm-time-row" style="margin-top:4px;">
+          <button id="cm-co-pm-rest-btn" class="cm-pm-btn-sm" title="${game.i18n.localize("CM.PartyManager.RestTitle")}">
+            <i class="fa-solid fa-campground" style="margin-right:4px;"></i>${game.i18n.localize("CM.PartyManager.Rest")}
+          </button>
+          <label id="cm-co-pm-overland-label" class="cm-pm-override-lbl" style="display:none;">
+            <span>${game.i18n.localize("CM.PartyManager.OverlandLabel")}</span>
+            <input type="number" id="cm-co-pm-overland-max" class="cm-pm-override-input" min="0" step="1" placeholder="—" />
+          </label>
+          <label id="cm-co-pm-exploration-label" class="cm-pm-override-lbl" style="display:none;">
+            <span>${game.i18n.localize("CM.PartyManager.ExplorationLabel")}</span>
+            <input type="number" id="cm-co-pm-exploration-max" class="cm-pm-override-input" min="0" step="1" placeholder="—" />
+          </label>
+        </div>
+      </div>
+    </div>`;
+}
+
+function _bindPartyTabEvents(panel) {
+  panel.querySelector("#cm-co-pm-select").addEventListener("change", async (e) => {
+    await saveActivePartyId(e.target.value);
+    _pmRender();
+  });
+
+  panel.querySelector("#cm-co-pm-new-btn").addEventListener("click",    () => _pmPromptNewParty());
+  panel.querySelector("#cm-co-pm-rename-btn").addEventListener("click", () => _pmPromptRenameParty());
+  panel.querySelector("#cm-co-pm-delete-btn").addEventListener("click", () => _pmPromptDeleteParty());
+  panel.querySelector("#cm-co-pm-config-btn").addEventListener("click", () => _pmOpenConfigDialog());
+
+  panel.querySelector("#cm-co-pm-time-save").addEventListener("click", () => _pmSaveTime());
+  panel.querySelector("#cm-co-pm-time-load").addEventListener("click", () => _pmLoadTime());
+  panel.querySelector("#cm-co-pm-rest-btn").addEventListener("click",  () => _pmRest());
+
+  panel.querySelector("#cm-co-pm-overland-max").addEventListener("change", async (e) => {
+    const cfg = foundry.utils.deepClone(getPartyConfig());
+    cfg.overlandMax = e.target.value;
+    await savePartyConfig(cfg);
+  });
+  panel.querySelector("#cm-co-pm-exploration-max").addEventListener("change", async (e) => {
+    const cfg = foundry.utils.deepClone(getPartyConfig());
+    cfg.explorationMax = e.target.value;
+    await savePartyConfig(cfg);
+  });
+
+  // Delegated remove buttons
+  panel.addEventListener("click", async (e) => {
+    const btn = e.target.closest(".cm-pm-remove-btn");
+    if (!btn) return;
+    await _pmRemoveMember(btn.dataset.id, btn.dataset.slot);
+  });
+
+  // Avatar click — open actor sheet
+  panel.addEventListener("click", (e) => {
+    const img = e.target.closest(".cm-pm-avatar[data-actorid]");
+    if (!img) return;
+    game.actors.get(img.dataset.actorid)?.sheet?.render(true);
+  });
+
+  _pmBindDropZone(panel.querySelector("#cm-co-pm-members"),    "member");
+  _pmBindDropZone(panel.querySelector("#cm-co-pm-token-zone"), "token");
+}
+
+// ── Party render functions ─────────────────────────────────────────────────────
+
+function _pmRender() {
+  const panel = _pmPanel();
+  if (!panel) return;
+  _pmRenderSelector();
+  _pmRefreshTimeSection();
+  _pmRenderMembers();
+  _pmRenderToken();
+  _pmRefreshRestControls();
+}
+
+function _pmRenderSelector() {
+  const panel  = _pmPanel();
+  if (!panel) return;
+  const sel      = panel.querySelector("#cm-co-pm-select");
+  const parties  = getParties();
+  const activeId = getActivePartyId();
+
+  sel.innerHTML = `<option value="">${game.i18n.localize("CM.PartyManager.NoActiveParty")}</option>` +
+    Object.values(parties)
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map(p => `<option value="${p.id}" ${p.id === activeId ? "selected" : ""}>${p.name}</option>`)
+      .join("");
+
+  const hasParty = !!(activeId && parties[activeId]);
+  panel.querySelector("#cm-co-pm-rename-btn").disabled = !hasParty;
+  panel.querySelector("#cm-co-pm-delete-btn").disabled = !hasParty;
+  panel.querySelector("#cm-co-pm-time-section").style.display    = hasParty ? "" : "none";
+  panel.querySelector("#cm-co-pm-members-section").style.display = hasParty ? "" : "none";
+  panel.querySelector("#cm-co-pm-token-section").style.display   = hasParty ? "" : "none";
+}
+
+function _pmRefreshTimeSection() {
+  const panel = _pmPanel();
+  if (!panel) return;
+  const party = getActiveParty();
+  if (!party) return;
+
+  const deltaEl = panel.querySelector("#cm-co-pm-time-delta");
+  const dot     = panel.querySelector("#cm-co-pm-sync-dot");
+
+  if (party.timestamp == null) {
+    if (deltaEl) { deltaEl.textContent = game.i18n.localize("CM.PartyManager.NoTimeSaved"); deltaEl.className = "cm-pm-time-delta"; }
+    if (dot)     { dot.className = "cm-pm-sync cm-pm-sync-none"; dot.title = game.i18n.localize("CM.PartyManager.NoSavedTime"); }
+    return;
+  }
+
+  const inSync = Math.abs(game.time.worldTime - party.timestamp) < 2;
+  if (deltaEl) {
+    deltaEl.textContent = inSync ? game.i18n.localize("CM.PartyManager.InSync") : formatTimeDelta(party.timestamp, game.time.worldTime);
+    deltaEl.className   = `cm-pm-time-delta${inSync ? " cm-pm-time-insync" : ""}`;
+  }
+  if (dot) {
+    dot.className = `cm-pm-sync ${inSync ? "cm-pm-sync-ok" : "cm-pm-sync-off"}`;
+    dot.title     = inSync ? game.i18n.localize("CM.PartyManager.InSync") : game.i18n.localize("CM.PartyManager.TimeDiffers");
+  }
+}
+
+function _pmRenderMembers() {
+  const panel = _pmPanel();
+  const zone  = panel?.querySelector("#cm-co-pm-members");
+  if (!zone) return;
+  const party = getActiveParty();
+  const cfg   = getPartyConfig();
+  if (!party?.members?.length) {
+    zone.innerHTML = `<div class="cm-pm-empty">${game.i18n.localize("CM.PartyManager.NoMembers")}</div>`;
+    return;
+  }
+  zone.innerHTML = party.members.map(id => _pmMemberRowHtml(id, cfg, "member")).join("");
+}
+
+function _pmRenderToken() {
+  const panel = _pmPanel();
+  const zone  = panel?.querySelector("#cm-co-pm-token-zone");
+  if (!zone) return;
+  const party = getActiveParty();
+  const cfg   = getPartyConfig();
+
+  const derived = _pmMergeDefaultDerived(cfg.derivedFields ?? [])
+    .filter(f => {
+      if (f.id === "overland"    && cfg.overrideOverland    && cfg.overlandMax)    return true;
+      if (f.id === "exploration" && cfg.overrideExploration && cfg.explorationMax) return true;
+      return !!f.path?.trim();
+    })
+    .map(f => {
+      let computed;
+      if      (f.id === "overland"    && cfg.overrideOverland    && cfg.overlandMax)    computed = Number(cfg.overlandMax);
+      else if (f.id === "exploration" && cfg.overrideExploration && cfg.explorationMax) computed = Number(cfg.explorationMax);
+      else computed = _pmComputeDerived(f, party);
+      return { ...f, computed };
+    })
+    .filter(f => f.computed != null);
+
+  if (!party?.partyTokenId && !derived.length) {
+    zone.innerHTML = `<div class="cm-pm-empty">${game.i18n.localize("CM.PartyManager.NoPartyToken")}</div>`;
+    return;
+  }
+
+  let html = party?.partyTokenId ? _pmMemberRowHtml(party.partyTokenId, { trackedFields: [] }, "token") : "";
+
+  if (derived.length) {
+    const movementType = (getMapConfig() ?? {}).movementType ?? "untracked";
+    html += `<div class="cm-pm-derived-section">
+      <div class="cm-pm-derived-hdr">${game.i18n.localize("CM.PartyManager.DerivedResources")}</div>
+      ${derived.map(f => {
+        let valStr = String(f.computed);
+        if (f.id === movementType && party?.movementRemaining != null)
+          valStr = `${party.movementRemaining} / ${f.computed}`;
+        return `<div class="cm-pm-derived-row" style="color:${f.color || "#8899bb"}">
+          <span class="cm-pm-derived-lbl">${f.label}</span>
+          <span class="cm-pm-derived-val">${valStr}</span>
+          <span class="cm-pm-derived-deriv">${f.derivation}</span>
+        </div>`;
+      }).join("")}
+    </div>`;
+  }
+
+  zone.innerHTML = html;
+}
+
+function _pmRefreshRestControls() {
+  const panel = _pmPanel();
+  if (!panel) return;
+  const cfg = getPartyConfig();
+
+  const overlandLabel    = panel.querySelector("#cm-co-pm-overland-label");
+  const explorationLabel = panel.querySelector("#cm-co-pm-exploration-label");
+  const overlandInput    = panel.querySelector("#cm-co-pm-overland-max");
+  const explorationInput = panel.querySelector("#cm-co-pm-exploration-max");
+
+  if (overlandLabel) {
+    overlandLabel.style.display = cfg.overrideOverland ? "" : "none";
+    if (cfg.overrideOverland && overlandInput && overlandInput !== document.activeElement)
+      overlandInput.value = cfg.overlandMax ?? "";
+  }
+  if (explorationLabel) {
+    explorationLabel.style.display = cfg.overrideExploration ? "" : "none";
+    if (cfg.overrideExploration && explorationInput && explorationInput !== document.activeElement)
+      explorationInput.value = cfg.explorationMax ?? "";
+  }
+}
+
+function _pmMemberRowHtml(actorId, cfg, slot) {
+  const actor = game.actors.get(actorId);
+  if (!actor) {
+    return `<div class="cm-pm-member-row cm-pm-missing">
+      <span class="cm-pm-member-name" style="color:#666;font-style:italic;">Unknown actor</span>
+      <button class="cm-pm-remove-btn" data-id="${actorId}" data-slot="${slot}" title="Remove">
+        <i class="fa-solid fa-times"></i>
+      </button>
+    </div>`;
+  }
+
+  const img        = actor.img  ?? "icons/svg/mystery-man.svg";
+  const name       = actor.name ?? "Unknown";
+  const labelColor = cfg.labelColor ?? "#555555";
+  const parts      = (cfg.trackedFields ?? [])
+    .filter(f => f.path?.trim())
+    .map(f => {
+      if (f.type === "currmax") {
+        const val    = getActorStat(actor, f.path);
+        const valMax = f.pathMax?.trim() ? getActorStat(actor, f.pathMax) : null;
+        if (val == null && valMax == null) return null;
+        const maxColor = f.colorMax || "#aa3030";
+        const lbl = f.label ? `<span style="color:${labelColor}">${f.label}: </span>` : "";
+        let s = lbl;
+        if (val    != null) s += `<span style="color:${f.color || "#e04040"};font-weight:600">${val}</span>`;
+        if (val    != null && valMax != null) s += `<span class="cm-pm-stat-sep" style="color:${labelColor}"> / </span>`;
+        if (valMax != null) s += `<span style="color:${maxColor}">${valMax}</span>`;
+        if (f.showPct && val != null && valMax != null && Number(valMax) !== 0) {
+          const pct = Math.round(Number(val) / Number(valMax) * 100);
+          s += ` <span style="color:${maxColor};font-size:9px">(${pct}%)</span>`;
+        }
+        return s;
+      } else {
+        const val = getActorStat(actor, f.path);
+        if (val == null) return null;
+        const lbl = f.label ? `<span style="color:${labelColor}">${f.label}: </span>` : "";
+        return `${lbl}<span style="color:${f.color || "#aaa"}">${val}</span>`;
+      }
+    })
+    .filter(Boolean);
+
+  const statsHtml = parts.length
+    ? `<div class="cm-pm-member-stats">${parts.join('<span class="cm-pm-stat-dot"> · </span>')}</div>`
+    : "";
+
+  return `<div class="cm-pm-member-row">
+    <img class="cm-pm-avatar" src="${img}" title="${name}" data-actorid="${actorId}" />
+    <div class="cm-pm-member-info">
+      <div class="cm-pm-member-name">${name}</div>
+      ${statsHtml}
+    </div>
+    <button class="cm-pm-remove-btn" data-id="${actorId}" data-slot="${slot}" title="Remove">
+      <i class="fa-solid fa-times"></i>
+    </button>
+  </div>`;
+}
+
+// ── Party CRUD ────────────────────────────────────────────────────────────────
+
+function _pmPromptNewParty() {
+  const d = new Dialog({
+    title: game.i18n.localize("CM.PartyManager.NewPartyTitle"),
+    content: `<form style="padding:4px 0;">
+      <label style="display:block;margin-bottom:4px;font-size:12px;color:#aaa;">${game.i18n.localize("CM.PartyManager.NewPartyPlaceholder")}</label>
+      <input id="cm-co-pm-new-name" type="text" style="width:100%;box-sizing:border-box;" placeholder="My Party" />
+    </form>`,
+    buttons: {
+      ok: {
+        label: game.i18n.localize("CM.PartyManager.NewParty"),
+        callback: async (html) => {
+          const name = html.find("#cm-co-pm-new-name").val().trim();
+          if (!name) return ui.notifications.warn(game.i18n.localize("CM.PartyManager.NameBlank"));
+          const parties = foundry.utils.deepClone(getParties());
+          const id = newPartyId();
+          parties[id] = { id, name, timestamp: null, members: [], partyTokenId: null };
+          await saveParties(parties);
+          await saveActivePartyId(id);
+          _pmRender();
+        },
+      },
+      cancel: { label: game.i18n.localize("CM.Config.Cancel") },
+    },
+    default: "ok",
+  }, { classes: ["cm-config-dialog-app"], width: 360 });
+  d.render(true);
+  setTimeout(() => d.element?.find("#cm-co-pm-new-name")?.focus(), 80);
+}
+
+function _pmPromptRenameParty() {
+  const party = getActiveParty();
+  if (!party) return;
+  const d = new Dialog({
+    title: game.i18n.localize("CM.PartyManager.RenameTitle"),
+    content: `<form style="padding:4px 0;">
+      <label style="display:block;margin-bottom:4px;font-size:12px;color:#aaa;">${game.i18n.localize("CM.PartyManager.RenameLabel")}</label>
+      <input id="cm-co-pm-rename-val" type="text" style="width:100%;box-sizing:border-box;"
+             value="${party.name.replace(/"/g, "&quot;")}" />
+    </form>`,
+    buttons: {
+      ok: {
+        label: game.i18n.localize("CM.PartyManager.RenameButton"),
+        callback: async (html) => {
+          const name = html.find("#cm-co-pm-rename-val").val().trim();
+          if (!name) return ui.notifications.warn(game.i18n.localize("CM.PartyManager.NameBlank"));
+          const parties = foundry.utils.deepClone(getParties());
+          if (!parties[party.id]) return;
+          parties[party.id].name = name;
+          await saveParties(parties);
+          _pmRender();
+        },
+      },
+      cancel: { label: game.i18n.localize("CM.Config.Cancel") },
+    },
+    default: "ok",
+  }, { classes: ["cm-config-dialog-app"], width: 360 });
+  d.render(true);
+  setTimeout(() => { const inp = d.element?.find("#cm-co-pm-rename-val"); inp?.focus(); inp?.[0]?.select(); }, 80);
+}
+
+function _pmPromptDeleteParty() {
+  const party = getActiveParty();
+  if (!party) return;
+  Dialog.confirm({
+    title: game.i18n.localize("CM.PartyManager.DeleteTitle"),
+    content: game.i18n.format("CM.PartyManager.DeleteContent", { name: party.name }),
+    yes: async () => {
+      const parties = foundry.utils.deepClone(getParties());
+      delete parties[party.id];
+      await saveParties(parties);
+      const remaining = Object.keys(parties);
+      await saveActivePartyId(remaining[0] ?? "");
+      _pmRender();
+    },
+  });
+}
+
+// ── Party time ────────────────────────────────────────────────────────────────
+
+async function _pmSaveTime() {
+  const party = getActiveParty();
+  if (!party) return;
+  const parties = foundry.utils.deepClone(getParties());
+  parties[party.id].timestamp = game.time.worldTime;
+  await saveParties(parties);
+  _pmRefreshTimeSection();
+}
+
+async function _pmLoadTime() {
+  const party = getActiveParty();
+  if (!party || party.timestamp == null) return ui.notifications.warn(game.i18n.localize("CM.PartyManager.NoSavedTime"));
+  const target = party.timestamp;
+  Dialog.confirm({
+    title: game.i18n.localize("CM.PartyManager.LoadTimeTitle"),
+    content: game.i18n.format("CM.PartyManager.LoadTimeContent", {
+      timeDelta: formatTimeDelta(target, game.time.worldTime) ?? game.i18n.localize("CM.PartyManager.InSync"),
+    }),
+    yes: async () => {
+      const delta = target - game.time.worldTime;
+      if (delta !== 0) await game.time.advance(delta);
+      _pmRefreshTimeSection();
+    },
+  });
+}
+
+// ── Party rest ────────────────────────────────────────────────────────────────
+
+async function _pmRest() {
+  const party = getActiveParty();
+  if (!party) return;
+  const cfg = getPartyConfig();
+
+  if (cfg.restMacro?.trim()) {
+    const macro = game.macros.getName(cfg.restMacro.trim()) ?? game.macros.get(cfg.restMacro.trim());
+    if (macro) await macro.execute();
+    else ui.notifications.warn(game.i18n.format("CM.PartyManager.RestMacroNotFound", { name: cfg.restMacro }));
+  }
+
+  if (cfg.restRestoresMovement !== false) {
+    const movementType = (getMapConfig() ?? {}).movementType ?? "untracked";
+    let budget = null;
+    if (movementType !== "untracked") {
+      if      (movementType === "overland"    && cfg.overrideOverland    && cfg.overlandMax)    budget = Number(cfg.overlandMax);
+      else if (movementType === "exploration" && cfg.overrideExploration && cfg.explorationMax) budget = Number(cfg.explorationMax);
+      else {
+        const fields = _pmMergeDefaultDerived(cfg.derivedFields ?? []);
+        const field  = fields.find(f => f.id === movementType && f.path?.trim());
+        if (field) budget = _pmComputeDerived(field, party);
+      }
+    }
+    const parties = foundry.utils.deepClone(getParties());
+    if (!parties[party.id]) return;
+    parties[party.id].movementRemaining = budget;
+    await saveParties(parties);
+    Hooks.call("cm:partyRest", party.id);
+    _pmRenderToken();
+    ui.notifications.info(game.i18n.format("CM.PartyManager.RestSuccess", {
+      party: party.name,
+      budget: budget != null ? game.i18n.format("CM.PartyManager.RestBudget", { budget }) : "",
+    }));
+  } else {
+    ui.notifications.info(game.i18n.format("CM.PartyManager.RestSuccessNoBudget", { party: party.name }));
+  }
+}
+
+// ── Party members ─────────────────────────────────────────────────────────────
+
+async function _pmAddMember(actorId, slot) {
+  const party = getActiveParty();
+  if (!party) return ui.notifications.warn(game.i18n.localize("CM.PartyManager.NoActivePartyWarning"));
+  const parties = foundry.utils.deepClone(getParties());
+  const p = parties[party.id];
+  if (slot === "token") {
+    p.partyTokenId = actorId;
+  } else {
+    if (!Array.isArray(p.members)) p.members = [];
+    if (p.members.includes(actorId)) return;
+    p.members.push(actorId);
+  }
+  await saveParties(parties);
+  if (slot === "token") { _pmRenderToken(); }
+  else { _pmRenderMembers(); _pmRenderToken(); }
+}
+
+async function _pmRemoveMember(actorId, slot) {
+  const party = getActiveParty();
+  if (!party) return;
+  const parties = foundry.utils.deepClone(getParties());
+  const p = parties[party.id];
+  if (slot === "token") { p.partyTokenId = null; }
+  else { p.members = (p.members ?? []).filter(id => id !== actorId); }
+  await saveParties(parties);
+  if (slot === "token") { _pmRenderToken(); }
+  else { _pmRenderMembers(); _pmRenderToken(); }
+}
+
+function _pmBindDropZone(zone, slot) {
+  if (!zone) return;
+  zone.addEventListener("dragover",  (e) => { e.preventDefault(); zone.classList.add("cm-pm-drag-over"); });
+  zone.addEventListener("dragleave", ()  => zone.classList.remove("cm-pm-drag-over"));
+  zone.addEventListener("drop", async (e) => {
+    e.preventDefault();
+    zone.classList.remove("cm-pm-drag-over");
+    let data;
+    try { data = JSON.parse(e.dataTransfer.getData("text/plain")); } catch { return; }
+    if (data.type !== "Actor") return;
+    let actorId = data.id ?? null;
+    if (!actorId && data.uuid) { const doc = await fromUuid(data.uuid); actorId = doc?.id ?? null; }
+    if (!actorId) return;
+    await _pmAddMember(actorId, slot);
+  });
+}
+
+// ── Party hooks ────────────────────────────────────────────────────────────────
+
+function _setupPartyHooks() {
+  if (CO.party.timeHookId) return; // already active
+  CO.party.timeHookId = Hooks.on("updateWorldTime", () => _pmRefreshTimeSection());
+  CO.party.actorHookId = Hooks.on("updateActor", (actor) => {
+    if (!CO.visible || CO.activeTab !== "party") return;
+    const party = getActiveParty();
+    if (!party) return;
+    if (party.members?.includes(actor.id)) { _pmRenderMembers(); _pmRenderToken(); }
+    else if (party.partyTokenId === actor.id) _pmRenderToken();
+  });
+  CO.party.settingHookId = Hooks.on("updateSetting", (setting) => {
+    if (!CO.visible || CO.activeTab !== "party") return;
+    if (setting.key?.includes("activePartyId")) _pmRender();
+    if (setting.key?.includes("parties") && !setting.key?.includes("activePartyId")) { _pmRenderSelector(); _pmRenderToken(); }
+    if (setting.key?.includes("partyConfig")) { _pmRefreshRestControls(); _pmRenderMembers(); _pmRenderToken(); }
+  });
+}
+
+function _teardownPartyHooks() {
+  if (CO.party.timeHookId)    { Hooks.off("updateWorldTime", CO.party.timeHookId); CO.party.timeHookId = null; }
+  if (CO.party.actorHookId)   { Hooks.off("updateActor",     CO.party.actorHookId);   CO.party.actorHookId = null; }
+  if (CO.party.settingHookId) { Hooks.off("updateSetting",   CO.party.settingHookId); CO.party.settingHookId = null; }
+}
+
+// ── Party derived field helpers ────────────────────────────────────────────────
+
+function _pmMergeDefaultDerived(saved) {
+  const result = [];
+  for (const def of _CO_PM_RESERVED_DERIVED_DEFAULTS) {
+    const found = saved.find(f => f.id === def.id);
+    result.push(found ? { ...def, ...found } : { ...def });
+  }
+  for (const f of saved) {
+    if (!_CO_PM_RESERVED_DERIVED_IDS.has(f.id)) result.push(f);
+  }
+  return result;
+}
+
+function _pmComputeDerived(field, party) {
+  if (!field.path?.trim() || !party?.members?.length) return null;
+  const values = party.members
+    .map(id => game.actors.get(id))
+    .filter(Boolean)
+    .map(a => { const v = getActorStat(a, field.path); return v != null ? Number(v) : null; })
+    .filter(v => v != null && !isNaN(v));
+  if (!values.length) return null;
+  switch (field.derivation) {
+    case "max":     return Math.max(...values);
+    case "lowest":  return Math.min(...values);
+    case "total":   return values.reduce((a, b) => a + b, 0);
+    case "average": return Math.round(values.reduce((a, b) => a + b, 0) / values.length * 10) / 10;
+    default:        return null;
+  }
+}
+
+// ── Party config dialog ────────────────────────────────────────────────────────
+
+function _pmTrackedFieldRowHtml(f) {
+  const cm = f.type === "currmax";
+  return `<div class="cm-cfg-field-row" data-id="${f.id}">
+    <select class="cm-cfg-type">
+      <option value="single"  ${!cm ? "selected" : ""}>${game.i18n.localize("CM.PartyConfig.TypeSingle")}</option>
+      <option value="currmax" ${ cm ? "selected" : ""}>${game.i18n.localize("CM.PartyConfig.TypeCurrMax")}</option>
+    </select>
+    <div class="cm-cfg-colors">
+      <input type="color" class="cm-cfg-color"     value="${f.color    || "#aaaaaa"}" title="${game.i18n.localize("CM.PartyConfig.ValueColor")}" />
+      <input type="color" class="cm-cfg-color-max" value="${f.colorMax || "#666666"}" title="${game.i18n.localize("CM.PartyConfig.MaxColor")}" style="visibility:${cm ? "visible" : "hidden"}" />
+    </div>
+    <input type="text" class="cm-cfg-label" value="${(f.label || "").replace(/"/g, "&quot;")}" placeholder="${game.i18n.localize("CM.PartyConfig.Label")}" />
+    <div class="cm-cfg-paths">
+      <div class="cm-cfg-path-row">
+        <input type="text" class="cm-cfg-path" value="${(f.path || "").replace(/"/g, "&quot;")}" placeholder="${game.i18n.localize("CM.PartyConfig.DotPath")}" />
+        <button class="cm-cfg-path-inspect" type="button" title="${game.i18n.localize("CM.PartyConfig.BrowseAttributes")}"><i class="fa-solid fa-eye"></i></button>
+      </div>
+      <div class="cm-cfg-path-row cm-cfg-max-row" style="display:${cm ? "" : "none"}">
+        <input type="text" class="cm-cfg-path-max" value="${(f.pathMax || "").replace(/"/g, "&quot;")}" placeholder="${game.i18n.localize("CM.PartyConfig.MaxPath")}" />
+        <button class="cm-cfg-path-inspect" type="button" title="${game.i18n.localize("CM.PartyConfig.BrowseAttributes")}"><i class="fa-solid fa-eye"></i></button>
+      </div>
+      <label class="cm-cfg-max-row cm-cfg-pct-label" style="display:${cm ? "flex" : "none"}">
+        <input type="checkbox" class="cm-cfg-show-pct" ${f.showPct ? "checked" : ""} />
+        <span>${game.i18n.localize("CM.PartyConfig.ShowPercent")}</span>
+      </label>
+    </div>
+    <button class="cm-cfg-remove" title="${game.i18n.localize("CM.PartyConfig.Remove")}">×</button>
+  </div>`;
+}
+
+function _pmDerivedFieldRowHtml(f, reserved) {
+  const dv = f.derivation ?? "lowest";
+  return `<div class="cm-cfg-derived-row" data-id="${f.id}">
+    <select class="cm-cfg-deriv">
+      <option value="lowest"  ${dv === "lowest"  ? "selected" : ""}>${game.i18n.localize("CM.PartyConfig.Lowest")}</option>
+      <option value="max"     ${dv === "max"      ? "selected" : ""}>${game.i18n.localize("CM.PartyConfig.Highest")}</option>
+      <option value="average" ${dv === "average"  ? "selected" : ""}>${game.i18n.localize("CM.PartyConfig.Average")}</option>
+      <option value="total"   ${dv === "total"    ? "selected" : ""}>${game.i18n.localize("CM.PartyConfig.Total")}</option>
+    </select>
+    <input type="color" class="cm-cfg-color" value="${f.color || "#8899bb"}" />
+    <input type="text" class="cm-cfg-label" value="${(f.label || "").replace(/"/g, "&quot;")}" placeholder="${game.i18n.localize("CM.PartyConfig.Label")}" />
+    <div class="cm-cfg-paths">
+      <div class="cm-cfg-path-row">
+        <input type="text" class="cm-cfg-path" value="${(f.path || "").replace(/"/g, "&quot;")}" placeholder="${game.i18n.localize("CM.PartyConfig.DotPath")}" />
+        <button class="cm-cfg-path-inspect" type="button" title="${game.i18n.localize("CM.PartyConfig.BrowseAttributes")}"><i class="fa-solid fa-eye"></i></button>
+      </div>
+    </div>
+    <button class="cm-cfg-remove" ${reserved ? `disabled title="${game.i18n.localize("CM.PartyConfig.CannotRemoveDefault")}"` : `title="${game.i18n.localize("CM.PartyConfig.Remove")}"`}>×</button>
+  </div>`;
+}
+
+function _pmBindTrackedRowEvents(row) {
+  row.querySelector(".cm-cfg-type")?.addEventListener("change", (e) => {
+    const cm = e.target.value === "currmax";
+    row.querySelector(".cm-cfg-color-max").style.visibility = cm ? "visible" : "hidden";
+    row.querySelectorAll(".cm-cfg-max-row").forEach(el => el.style.display = cm ? "" : "none");
+  });
+  row.querySelector(".cm-cfg-remove")?.addEventListener("click", () => row.remove());
+}
+
+function _pmOpenAttributeInspector(targetInput) {
+  const token = canvas.tokens?.controlled?.[0];
+  const actor = token?.actor ?? null;
+  if (!actor) { ui.notifications.warn(game.i18n.localize("CM.PartyManager.SelectTokenFirst")); return; }
+
+  const attrs    = foundry.utils.flattenObject(actor.toObject());
+  const filtered = Object.entries(attrs)
+    .filter(([k, v]) => !/^(items|effects)\b/.test(k) && !/\._id$|^_id$|^flags\./.test(k) && ["number","string","boolean"].includes(typeof v))
+    .sort(([a], [b]) => a.localeCompare(b));
+
+  const rowsHtml = filtered.map(([path, value]) =>
+    `<div class="cm-attr-row" data-path="${path.replace(/"/g, "&quot;")}">
+      <span class="cm-attr-path">${path}</span>
+      <span class="cm-attr-val">${String(value).slice(0, 30)}</span>
+      <button class="cm-attr-use" type="button" title="${game.i18n.localize("CM.PartyConfig.UseThisPath")}"><i class="fa-solid fa-plus"></i></button>
+    </div>`).join("");
+
+  const insp = new Dialog({
+    title: game.i18n.localize("CM.PartyConfig.InspectTitle"),
+    content: `<div class="cm-attr-inspector">
+      <div class="cm-attr-search-row"><i class="fa-solid fa-magnifying-glass"></i>
+        <input id="cm-co-attr-search" type="text" placeholder="${game.i18n.localize("CM.PartyConfig.FilterPlaceholder")}" />
+      </div>
+      <div class="cm-attr-actor-name">${game.i18n.localize("CM.PartyConfig.TokenLabel")} <b>${actor.name}</b></div>
+      <div id="cm-co-attr-list" class="cm-attr-list">${rowsHtml || `<div class="cm-pm-empty">${game.i18n.localize("CM.PartyConfig.NoAttributes")}</div>`}</div>
+    </div>`,
+    buttons: { close: { label: game.i18n.localize("CM.PartyManager.Close") } },
+    default: "close",
+  }, { classes: ["cm-config-dialog-app"], width: 440, height: 480, resizable: true });
+  insp.render(true);
+
+  setTimeout(() => {
+    const root = insp.element?.[0];
+    if (!root) return;
+    const searchInput = root.querySelector("#cm-co-attr-search");
+    const list        = root.querySelector("#cm-co-attr-list");
+    searchInput?.addEventListener("input", () => {
+      const q = searchInput.value.toLowerCase();
+      list.querySelectorAll(".cm-attr-row").forEach(row => {
+        row.style.display = row.dataset.path.toLowerCase().includes(q) ? "" : "none";
+      });
+    });
+    searchInput?.focus();
+    list?.addEventListener("click", (e) => {
+      const btn = e.target.closest(".cm-attr-use");
+      if (!btn) return;
+      const path = btn.closest(".cm-attr-row")?.dataset.path;
+      if (!path) return;
+      targetInput.value = path;
+      targetInput.dispatchEvent(new Event("input", { bubbles: true }));
+      insp.close();
+    });
+  }, 80);
+}
+
+function _pmOpenMacroPicker(targetInput) {
+  const macros = Array.from(game.macros).sort((a, b) => a.name.localeCompare(b.name));
+  if (!macros.length) { ui.notifications.warn("No macros found in this world."); return; }
+
+  const rowsHtml = macros.map(m =>
+    `<div class="cm-attr-row" data-name="${m.name.replace(/"/g, "&quot;")}">
+      <span class="cm-attr-path">${m.name}</span>
+      <span class="cm-attr-val" style="color:#666">${m.type ?? "script"}</span>
+      <button class="cm-attr-use" type="button" title="Use this macro"><i class="fa-solid fa-plus"></i></button>
+    </div>`).join("");
+
+  const picker = new Dialog({
+    title: "Pick a Macro",
+    content: `<div class="cm-attr-inspector">
+      <div class="cm-attr-search-row"><i class="fa-solid fa-magnifying-glass"></i>
+        <input id="cm-co-macro-search" type="text" placeholder="Filter macros…" />
+      </div>
+      <div id="cm-co-macro-list" class="cm-attr-list">${rowsHtml}</div>
+    </div>`,
+    buttons: { close: { label: "Close" } },
+    default: "close",
+  }, { classes: ["cm-config-dialog-app"], width: 380, height: 360, resizable: true });
+  picker.render(true);
+
+  setTimeout(() => {
+    const root = picker.element?.[0];
+    if (!root) return;
+    const searchInput = root.querySelector("#cm-co-macro-search");
+    const list        = root.querySelector("#cm-co-macro-list");
+    searchInput?.addEventListener("input", () => {
+      const q = searchInput.value.toLowerCase();
+      list.querySelectorAll(".cm-attr-row").forEach(row => {
+        row.style.display = row.dataset.name.toLowerCase().includes(q) ? "" : "none";
+      });
+    });
+    searchInput?.focus();
+    list?.addEventListener("click", (e) => {
+      const btn = e.target.closest(".cm-attr-use");
+      if (!btn) return;
+      const name = btn.closest(".cm-attr-row")?.dataset.name;
+      if (!name) return;
+      targetInput.value = name;
+      picker.close();
+    });
+  }, 80);
+}
+
+function _pmOpenConfigDialog() {
+  const cfg     = getPartyConfig();
+  const tracked = foundry.utils.deepClone(cfg.trackedFields ?? []);
+  const derived = _pmMergeDefaultDerived(foundry.utils.deepClone(cfg.derivedFields ?? []));
+
+  const trackedHtml = tracked.map(_pmTrackedFieldRowHtml).join("") ||
+    `<div class="cm-pm-empty" id="cm-cfg-tracked-empty">${game.i18n.localize("CM.PartyConfig.NoFields")}</div>`;
+  const derivedHtml = derived.map(f => _pmDerivedFieldRowHtml(f, _CO_PM_RESERVED_DERIVED_IDS.has(f.id))).join("");
+  const restRestoresMovement = cfg.restRestoresMovement !== false;
+
+  const content = `<div class="cm-cfg-dialog">
+    <div class="cm-cfg-section">
+      <div class="cm-cfg-section-hdr">
+        <span>${game.i18n.localize("CM.PartyConfig.PartyRest")}</span>
+        <span class="cm-cfg-hint">Actions triggered by the Rest button</span>
+      </div>
+      <label class="cm-cfg-label-color-row">
+        <input type="checkbox" id="cm-cfg-rest-movement" ${restRestoresMovement ? "checked" : ""} />
+        <span>${game.i18n.localize("CM.PartyConfig.RestRestoresMovement")}</span>
+      </label>
+      <div class="cm-cfg-rest-macro-row">
+        <div class="cm-cfg-path-row">
+          <span class="cm-cfg-field-label">${game.i18n.localize("CM.PartyConfig.RunOnRest")}</span>
+          <input type="text" id="cm-cfg-rest-macro" class="cm-cfg-path"
+                 value="${(cfg.restMacro || "").replace(/"/g, "&quot;")}"
+                 placeholder="Macro name or ID (optional)" />
+          <button id="cm-cfg-rest-macro-pick" class="cm-cfg-path-inspect" type="button" title="Pick a macro">
+            <i class="fa-solid fa-scroll"></i>
+          </button>
+        </div>
+      </div>
+    </div>
+    <div class="cm-cfg-section">
+      <div class="cm-cfg-section-hdr">
+        <span>${game.i18n.localize("CM.PartyConfig.MovementOverrides")}</span>
+        <span class="cm-cfg-hint">Fixed maximums — bypasses derived calculation</span>
+      </div>
+      <label class="cm-cfg-label-color-row">
+        <input type="checkbox" id="cm-cfg-override-overland" ${cfg.overrideOverland ? "checked" : ""} />
+        <span>${game.i18n.localize("CM.PartyConfig.OverlandMax")}</span>
+      </label>
+      <label class="cm-cfg-label-color-row">
+        <input type="checkbox" id="cm-cfg-override-exploration" ${cfg.overrideExploration ? "checked" : ""} />
+        <span>${game.i18n.localize("CM.PartyConfig.ExplorationMax")}</span>
+      </label>
+    </div>
+    <div class="cm-cfg-section">
+      <div class="cm-cfg-section-hdr">
+        <span>${game.i18n.localize("CM.PartyConfig.TrackedFields")}</span>
+        <span class="cm-cfg-hint">Shown on each party member</span>
+        <button id="cm-cfg-add-tracked" class="cm-cfg-add-btn" title="${game.i18n.localize("CM.PartyConfig.AddField")}"><i class="fa-solid fa-plus"></i></button>
+      </div>
+      <label class="cm-cfg-label-color-row">
+        <input type="color" id="cm-cfg-label-color" value="${cfg.labelColor || "#555555"}" title="${game.i18n.localize("CM.PartyConfig.LabelColor")}" />
+        <span>${game.i18n.localize("CM.PartyConfig.LabelColor")}</span>
+      </label>
+      <div id="cm-cfg-tracked-list">${trackedHtml}</div>
+    </div>
+    <div class="cm-cfg-section">
+      <div class="cm-cfg-section-hdr">
+        <span>${game.i18n.localize("CM.PartyManager.DerivedResources")}</span>
+        <span class="cm-cfg-hint">Computed from all members · shown on party token</span>
+        <button id="cm-cfg-add-derived" class="cm-cfg-add-btn" title="${game.i18n.localize("CM.PartyConfig.AddDerivedField")}"><i class="fa-solid fa-plus"></i></button>
+      </div>
+      <div id="cm-cfg-derived-list">${derivedHtml}</div>
+    </div>
+  </div>`;
+
+  const d = new Dialog({
+    title: game.i18n.localize("CM.PartyConfig.Title"),
+    content,
+    buttons: {
+      save: {
+        label: game.i18n.localize("CM.Config.Save"),
+        callback: async (jqHtml) => {
+          const root = jqHtml[0];
+          const newTracked = [];
+          root.querySelectorAll(".cm-cfg-field-row").forEach(row => {
+            newTracked.push({
+              id:       row.dataset.id,
+              type:     row.querySelector(".cm-cfg-type").value,
+              label:    row.querySelector(".cm-cfg-label").value.trim(),
+              color:    row.querySelector(".cm-cfg-color").value,
+              path:     row.querySelector(".cm-cfg-path").value.trim(),
+              colorMax: row.querySelector(".cm-cfg-color-max").value,
+              pathMax:  row.querySelector(".cm-cfg-path-max").value.trim(),
+              showPct:  row.querySelector(".cm-cfg-show-pct")?.checked ?? false,
+            });
+          });
+          const newDerived = [];
+          root.querySelectorAll(".cm-cfg-derived-row").forEach(row => {
+            newDerived.push({
+              id:         row.dataset.id,
+              derivation: row.querySelector(".cm-cfg-deriv").value,
+              label:      row.querySelector(".cm-cfg-label").value.trim(),
+              color:      row.querySelector(".cm-cfg-color").value,
+              path:       row.querySelector(".cm-cfg-path").value.trim(),
+            });
+          });
+          const labelColor           = root.querySelector("#cm-cfg-label-color")?.value ?? "#555555";
+          const restMacro            = root.querySelector("#cm-cfg-rest-macro")?.value.trim() ?? "";
+          const restRestoresMovement = root.querySelector("#cm-cfg-rest-movement")?.checked ?? true;
+          const overrideOverland     = root.querySelector("#cm-cfg-override-overland")?.checked ?? false;
+          const overrideExploration  = root.querySelector("#cm-cfg-override-exploration")?.checked ?? false;
+          const existing = getPartyConfig();
+          await savePartyConfig({
+            trackedFields: newTracked, derivedFields: newDerived, labelColor,
+            restMacro, restRestoresMovement, overrideOverland, overrideExploration,
+            overlandMax:    existing.overlandMax    ?? "",
+            explorationMax: existing.explorationMax ?? "",
+          });
+          _pmRenderMembers();
+          _pmRenderToken();
+          _pmRefreshRestControls();
+        },
+      },
+      cancel: { label: "Cancel" },
+    },
+    default: "save",
+  }, { classes: ["cm-config-dialog-app"], width: 540 });
+
+  d.render(true);
+
+  setTimeout(() => {
+    const root = d.element?.[0];
+    if (!root) return;
+
+    root.querySelector("#cm-cfg-add-tracked")?.addEventListener("click", () => {
+      const f = { id: foundry.utils.randomID(6), type: "single", label: "", color: "#aaaaaa", path: "", colorMax: "#666666", pathMax: "" };
+      const container = root.querySelector("#cm-cfg-tracked-list");
+      container.querySelector("#cm-cfg-tracked-empty")?.remove();
+      container.insertAdjacentHTML("beforeend", _pmTrackedFieldRowHtml(f));
+      _pmBindTrackedRowEvents(container.lastElementChild);
+    });
+
+    root.querySelector("#cm-cfg-add-derived")?.addEventListener("click", () => {
+      const f = { id: foundry.utils.randomID(6), derivation: "lowest", label: "", color: "#8899bb", path: "" };
+      root.querySelector("#cm-cfg-derived-list").insertAdjacentHTML("beforeend", _pmDerivedFieldRowHtml(f, false));
+    });
+
+    root.querySelector("#cm-cfg-derived-list")?.addEventListener("click", (e) => {
+      const btn = e.target.closest(".cm-cfg-remove:not([disabled])");
+      if (btn) btn.closest(".cm-cfg-derived-row")?.remove();
+    });
+
+    root.querySelectorAll(".cm-cfg-field-row").forEach(row => _pmBindTrackedRowEvents(row));
+
+    root.querySelector("#cm-cfg-rest-macro-pick")?.addEventListener("click", (e) => {
+      e.preventDefault();
+      _pmOpenMacroPicker(root.querySelector("#cm-cfg-rest-macro"));
+    });
+
+    root.addEventListener("click", (e) => {
+      const btn = e.target.closest(".cm-cfg-path-inspect");
+      if (!btn || btn.id === "cm-cfg-rest-macro-pick") return;
+      e.preventDefault();
+      const inp = btn.closest(".cm-cfg-path-row")?.querySelector("input");
+      if (inp) _pmOpenAttributeInspector(inp);
+    });
+  }, 80);
 }
