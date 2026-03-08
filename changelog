@@ -3,8 +3,12 @@
 
 ## Major
 - Initial setup for the campaign Overview window.
+- Integrated Location viewer into Campaign Overview
+- Integrated party viewer into Campaign Overview
+- Session manager created withing Campaign Overview
 ## Minor
-
+- Location notes add into session notes automatically.
+- Session's now compress into journal pages when completed.
 
 # v0.2.0
 

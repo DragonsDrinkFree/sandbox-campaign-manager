@@ -820,6 +820,86 @@
   flex: 1;
 }
 
+/* ── Status pill ── */
+.cm-sess-status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 10px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.cm-sess-status-pill--prep      { background: #1e2840; border: 1px solid #3a5aaa; color: #88aadd; }
+.cm-sess-status-pill--active    { background: #1a3a1a; border: 1px solid #4a7c4e; color: #8bc78e; }
+.cm-sess-status-pill--completed { background: #2a1f3a; border: 1px solid #6a4a9a; color: #b088cc; }
+
+/* ── Action row (start + finish buttons) ── */
+.cm-sess-action-row {
+  border-bottom: 1px solid #252525;
+  background: #141414;
+  gap: 6px;
+}
+
+/* ── Finish button ── */
+.cm-sess-finish-btn {
+  background: #2a1a1a;
+  border: 1px solid #7c4a4e;
+  border-radius: 4px;
+  color: #c78b8e;
+  cursor: pointer;
+  font-size: 11px;
+  padding: 3px 10px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  white-space: nowrap;
+  transition: background 0.12s;
+}
+.cm-sess-finish-btn:hover { background: #3a1f20; }
+
+/* ── Completed session view ── */
+.cm-sess-completed-view {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.cm-sess-completed-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  background: #1c1427;
+  border-bottom: 1px solid #3a2a55;
+  flex-shrink: 0;
+}
+
+.cm-sess-completed-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: #b088cc;
+}
+
+.cm-sess-completed-date {
+  font-size: 11px;
+  color: #776688;
+  flex: 1;
+}
+
+/* Journal body inside the completed session view needs to scroll */
+.cm-sess-completed-view .cm-lv-journal-body {
+  overflow-y: auto;
+  padding: 10px 12px;
+  min-height: 0;
+}
+
 /* ── Session note — location reference badge ── */
 .cm-sess-note-location {
   display: inline-flex;

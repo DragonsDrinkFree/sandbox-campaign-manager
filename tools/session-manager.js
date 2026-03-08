@@ -31,7 +31,7 @@ export async function saveSessions(s)  { return game.settings.set(MODULE_ID, "se
 export function newSessionId() { return foundry.utils.randomID(8); }
 export function newNoteId()    { return foundry.utils.randomID(8); }
 
-export const SESSION_STATUSES = ["prep", "active", "archived"];
+export const SESSION_STATUSES = ["prep", "active", "completed"];
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -61,9 +61,9 @@ export function getSessionsForParty(partyId) {
   return Object.values(all)
     .filter(s => s.partyId === partyId)
     .sort((a, b) => {
-      // Active first, then archived, then prep
-      const order = { active: 0, archived: 1, prep: 2 };
-      const od = (order[a.status] ?? 2) - (order[b.status] ?? 2);
+      // Active first, then prep, then completed at the bottom
+      const order = { active: 0, prep: 1, completed: 2 };
+      const od = (order[a.status] ?? 1) - (order[b.status] ?? 1);
       if (od !== 0) return od;
       // Within same status: most-recent worldTimestamp first
       const ta = a.worldTimestamp ?? -Infinity;

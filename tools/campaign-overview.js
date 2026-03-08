@@ -322,27 +322,30 @@ function _sessionsHTML() {
       </button>
     </div>
 
-    <!-- Row 2: status + name + start -->
+    <!-- Row 2: status pill + name + world date -->
     <div class="cm-sess-row cm-sess-meta-row" id="cm-sess-meta-row" style="display:none;">
-      <select id="cm-sess-status" class="cm-sess-status-select">
-        <option value="prep">${game.i18n.localize("CM.Sessions.StatusPrep")}</option>
-        <option value="active">${game.i18n.localize("CM.Sessions.StatusActive")}</option>
-        <option value="archived">${game.i18n.localize("CM.Sessions.StatusArchived")}</option>
-      </select>
+      <span id="cm-sess-status-pill" class="cm-sess-status-pill"></span>
       <input id="cm-sess-title" class="cm-sess-title-input" type="text"
         placeholder="${game.i18n.localize("CM.Sessions.TitlePlaceholder")}">
       <input id="cm-sess-worlddate" class="cm-sess-worlddate-input" type="text"
         placeholder="${game.i18n.localize("CM.Sessions.WorldDatePlaceholder")}"
         title="${game.i18n.localize("CM.Sessions.WorldDateTitle")}">
+    </div>
+
+    <!-- Row 3: start + finish buttons -->
+    <div class="cm-sess-row cm-sess-action-row" id="cm-sess-action-row" style="display:none;">
       <button id="cm-sess-start" class="cm-sess-start-btn" title="${game.i18n.localize("CM.Sessions.StartSession")}">
         <i class="fa-solid fa-play"></i> ${game.i18n.localize("CM.Sessions.StartSession")}
       </button>
+      <button id="cm-sess-finish" class="cm-sess-finish-btn" title="Finish Session" style="display:none;">
+        <i class="fa-solid fa-flag-checkered"></i> Finish Session
+      </button>
     </div>
 
-    <!-- Row 3: date-ran info bar -->
+    <!-- Row 4: date-ran info bar -->
     <div class="cm-sess-info-bar" id="cm-sess-info-bar" style="display:none;"></div>
 
-    <!-- Row 4: filter + new note -->
+    <!-- Row 5: filter + new note (active sessions only) -->
     <div class="cm-sess-row cm-sess-filter-row" id="cm-sess-filter-row" style="display:none;">
       <input id="cm-sess-note-filter" class="cm-sess-filter-input" type="text"
         placeholder="${game.i18n.localize("CM.Sessions.FilterPlaceholder")}">
@@ -351,8 +354,22 @@ function _sessionsHTML() {
       </button>
     </div>
 
-    <!-- Notes log -->
+    <!-- Notes log (active/prep sessions) -->
     <div class="cm-sess-notes-log" id="cm-sess-notes-log" style="display:none;"></div>
+
+    <!-- Completed session view -->
+    <div class="cm-sess-completed-view" id="cm-sess-completed-view" style="display:none;">
+      <div class="cm-sess-completed-bar" id="cm-sess-completed-bar">
+        <span class="cm-sess-completed-label">
+          <i class="fa-solid fa-flag-checkered"></i> Completed
+        </span>
+        <span id="cm-sess-completed-date" class="cm-sess-completed-date"></span>
+        <button id="cm-sess-open-journal" class="cm-sess-icon-btn" title="Open in Journal" style="display:none;">
+          <i class="fa-solid fa-book-open"></i> Open Journal
+        </button>
+      </div>
+      <div class="cm-lv-journal-body" id="cm-sess-journal-body"></div>
+    </div>
 
     <!-- No-sessions placeholder -->
     <div class="cm-co-placeholder" id="cm-sess-placeholder" style="display:none;">
@@ -392,39 +409,49 @@ function _bindSessionEvents(panel) {
     _refreshSessionList(panel);
   });
 
-  // Status change
-  panel.querySelector("#cm-sess-status").addEventListener("change", async (e) => {
-    await _patchSession(panel, { status: e.target.value });
-    _refreshStatusBtn(panel);
-    _refreshInfoBar(panel);
-  });
-
-  // Title blur → save
+  // Title blur → save (blocked for completed sessions)
   panel.querySelector("#cm-sess-title").addEventListener("change", async (e) => {
+    const sess = _getActiveSession();
+    if (!sess || sess.status === "completed") return;
     await _patchSession(panel, { title: e.target.value.trim() || game.i18n.localize("CM.Sessions.DefaultTitle") });
     _refreshSessionList(panel);   // update dropdown label
   });
 
-  // World date blur → save
+  // World date blur → save (blocked for completed sessions)
   panel.querySelector("#cm-sess-worlddate").addEventListener("change", async (e) => {
+    const sess = _getActiveSession();
+    if (!sess || sess.status === "completed") return;
     await _patchSession(panel, { worldDate: e.target.value });
   });
 
   // Start session
   panel.querySelector("#cm-sess-start").addEventListener("click", async () => {
     const sess = _getActiveSession();
-    if (!sess) return;
-    // If already active/archived — do nothing special for now (button becomes "Restart")
+    if (!sess || sess.status === "completed") return;
     const patch = {
       status:         "active",
       worldTimestamp: game.time.worldTime,
       dateRan:        new Date().toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }),
+      realWorldStart: Date.now(),
     };
     await _patchSession(panel, patch);
-    panel.querySelector("#cm-sess-status").value = "active";
     _refreshStatusBtn(panel);
     _refreshInfoBar(panel);
     _refreshNotesList(panel);
+    _refreshSessionList(panel);
+  });
+
+  // Finish session
+  panel.querySelector("#cm-sess-finish").addEventListener("click", () => {
+    _finishSession(panel);
+  });
+
+  // Open journal (completed sessions)
+  panel.querySelector("#cm-sess-open-journal").addEventListener("click", () => {
+    const sess = _getActiveSession();
+    if (!sess?.journalPageUuid) return;
+    const doc = fromUuidSync(sess.journalPageUuid);
+    if (doc) doc.sheet?.render(true);
   });
 
   // Note filter
@@ -481,9 +508,9 @@ function _refreshSessionList(panel) {
   }
 
   const statusLabel = {
-    prep:     game.i18n.localize("CM.Sessions.StatusPrep"),
-    active:   game.i18n.localize("CM.Sessions.StatusActive"),
-    archived: game.i18n.localize("CM.Sessions.StatusArchived"),
+    prep:      game.i18n.localize("CM.Sessions.StatusPrep"),
+    active:    game.i18n.localize("CM.Sessions.StatusActive"),
+    completed: "Completed",
   };
 
   sel.innerHTML = sessions.map(s =>
@@ -500,48 +527,93 @@ function _refreshSessionList(panel) {
 function _refreshSessionDetail(panel) {
   const sess = _getActiveSession();
 
-  const metaRow   = panel.querySelector("#cm-sess-meta-row");
-  const filterRow = panel.querySelector("#cm-sess-filter-row");
-  const notesLog  = panel.querySelector("#cm-sess-notes-log");
-  const placeholder = panel.querySelector("#cm-sess-placeholder");
+  const metaRow       = panel.querySelector("#cm-sess-meta-row");
+  const actionRow     = panel.querySelector("#cm-sess-action-row");
+  const filterRow     = panel.querySelector("#cm-sess-filter-row");
+  const notesLog      = panel.querySelector("#cm-sess-notes-log");
+  const completedView = panel.querySelector("#cm-sess-completed-view");
+  const placeholder   = panel.querySelector("#cm-sess-placeholder");
+
+  const _hideAll = () => {
+    metaRow.style.display       = "none";
+    actionRow.style.display     = "none";
+    filterRow.style.display     = "none";
+    notesLog.style.display      = "none";
+    completedView.style.display = "none";
+  };
 
   if (!sess) {
-    metaRow.style.display   = "none";
-    filterRow.style.display = "none";
-    notesLog.style.display  = "none";
+    _hideAll();
     placeholder.style.display = "";
     return;
   }
 
   placeholder.style.display = "none";
   metaRow.style.display     = "";
-  filterRow.style.display   = "";
-  notesLog.style.display    = "";
 
-  panel.querySelector("#cm-sess-status").value    = sess.status;
-  panel.querySelector("#cm-sess-title").value     = sess.title;
-  panel.querySelector("#cm-sess-worlddate").value = sess.worldDate ?? "";
+  // Populate editable fields (readonly for completed)
+  const titleInput = panel.querySelector("#cm-sess-title");
+  const dateInput  = panel.querySelector("#cm-sess-worlddate");
+  titleInput.value    = sess.title;
+  dateInput.value     = sess.worldDate ?? "";
+  titleInput.readOnly = sess.status === "completed";
+  dateInput.readOnly  = sess.status === "completed";
 
   _refreshStatusBtn(panel);
   _refreshInfoBar(panel);
-  _refreshNotesList(panel);
+
+  if (sess.status === "completed") {
+    // Show completed view; hide notes/filter
+    actionRow.style.display     = "none";
+    filterRow.style.display     = "none";
+    notesLog.style.display      = "none";
+    completedView.style.display = "";
+    _renderCompletedSession(panel, sess);
+  } else {
+    // Active / prep — show notes interface
+    actionRow.style.display     = "";
+    filterRow.style.display     = "";
+    notesLog.style.display      = "";
+    completedView.style.display = "none";
+    _refreshNotesList(panel);
+  }
 }
 
 function _refreshStatusBtn(panel) {
   const sess = _getActiveSession();
-  const btn  = panel.querySelector("#cm-sess-start");
-  if (!sess || !btn) return;
+  if (!sess) return;
 
-  if (sess.status === "active") {
-    btn.innerHTML = `<i class="fa-solid fa-rotate-right"></i> ${game.i18n.localize("CM.Sessions.RestartSession")}`;
-    btn.title = game.i18n.localize("CM.Sessions.RestartSessionTitle");
-    btn.classList.add("cm-sess-start-btn--restart");
-  } else {
-    btn.innerHTML = `<i class="fa-solid fa-play"></i> ${game.i18n.localize("CM.Sessions.StartSession")}`;
-    btn.title = game.i18n.localize("CM.Sessions.StartSession");
-    btn.classList.remove("cm-sess-start-btn--restart");
+  // Status pill
+  const pill = panel.querySelector("#cm-sess-status-pill");
+  if (pill) {
+    const PILL_LABEL = { prep: "Prep", active: "Active", completed: "Completed" };
+    pill.textContent = PILL_LABEL[sess.status] ?? sess.status;
+    pill.className   = `cm-sess-status-pill cm-sess-status-pill--${sess.status}`;
   }
-  btn.disabled = sess.status === "archived";
+
+  // Start / Finish buttons
+  const startBtn  = panel.querySelector("#cm-sess-start");
+  const finishBtn = panel.querySelector("#cm-sess-finish");
+  if (!startBtn) return;
+
+  if (sess.status === "completed") {
+    startBtn.style.display  = "none";
+    if (finishBtn) finishBtn.style.display = "none";
+    return;
+  }
+
+  startBtn.style.display = "";
+  if (sess.status === "active") {
+    startBtn.innerHTML = `<i class="fa-solid fa-rotate-right"></i> ${game.i18n.localize("CM.Sessions.RestartSession")}`;
+    startBtn.title     = game.i18n.localize("CM.Sessions.RestartSessionTitle");
+    startBtn.classList.add("cm-sess-start-btn--restart");
+    if (finishBtn) finishBtn.style.display = "";
+  } else {
+    startBtn.innerHTML = `<i class="fa-solid fa-play"></i> ${game.i18n.localize("CM.Sessions.StartSession")}`;
+    startBtn.title     = game.i18n.localize("CM.Sessions.StartSession");
+    startBtn.classList.remove("cm-sess-start-btn--restart");
+    if (finishBtn) finishBtn.style.display = "none";
+  }
 }
 
 function _refreshInfoBar(panel) {
@@ -746,6 +818,248 @@ async function _deleteNote(panel, noteId) {
   s.notes = (s.notes ?? []).filter(n => n.id !== noteId);
   await saveSessions(all);
   _refreshNotesList(panel);
+}
+
+// ── Session completion ────────────────────────────────────────────────────────
+
+function _finishSession(panel) {
+  const sess = _getActiveSession();
+  if (!sess || sess.status !== "active") return;
+
+  const confirmed = new Promise((resolve) => {
+    new Dialog({
+      title: "Finish Session",
+      content: `<p>Complete <strong>${_escHtml(sess.title)}</strong>?</p>
+        <p style="font-size:12px;color:#999;">This will create a journal page from the session notes and lock the session.</p>`,
+      buttons: {
+        confirm: {
+          icon: '<i class="fa-solid fa-flag-checkered"></i>',
+          label: "Finish Session",
+          callback: () => resolve(true),
+        },
+        cancel: {
+          icon: '<i class="fa-solid fa-xmark"></i>',
+          label: "Cancel",
+          callback: () => resolve(false),
+        },
+      },
+      default: "cancel",
+    }).render(true);
+  });
+
+  confirmed.then(async (ok) => {
+    if (!ok) return;
+    await _completeSession(panel);
+  });
+}
+
+async function _completeSession(panel) {
+  const sess = _getActiveSession();
+  if (!sess) return;
+
+  const party          = getActiveParty();
+  const partyName      = party?.name ?? "Unknown Party";
+  const realWorldEnd   = Date.now();
+  const completedAt    = new Date(realWorldEnd).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+  const endWorldTs     = game.time.worldTime;
+
+  // Build the journal page HTML content
+  const pageHtml = _buildSessionJournalHTML(sess, partyName, completedAt, endWorldTs, realWorldEnd);
+
+  // Get or create the party category page in the campaign journal, then create the session page
+  let journalPageUuid = null;
+  const journalId = game.settings.get(MODULE_ID, "campaignJournalId") ?? "";
+  const journal   = journalId ? game.journal.get(journalId) : null;
+
+  if (journal) {
+    try {
+      // Ensure party category page exists
+      await _ensurePartyCategoryPage(journal, partyName);
+
+      // Find category page to sort after
+      const categoryPage = journal.pages.find(p =>
+        p.flags?.[MODULE_ID]?.isPartyCategory && p.flags?.[MODULE_ID]?.partyName === partyName);
+      const categorySort = categoryPage?.sort ?? 0;
+
+      // Find highest sort among existing session pages under this party
+      const partySessPages = journal.pages.filter(p =>
+        p.flags?.[MODULE_ID]?.sessionParty === partyName);
+      const maxSort = partySessPages.reduce((m, p) => Math.max(m, p.sort ?? 0), categorySort);
+
+      // Create session journal page
+      const pageData = {
+        name:   `${sess.title} (${completedAt})`,
+        type:   "text",
+        sort:   maxSort + 100,
+        text:   { content: pageHtml, format: 1 },
+        flags:  { [MODULE_ID]: { sessionParty: partyName, sessionId: sess.id } },
+      };
+      const created = await journal.createEmbeddedDocuments("JournalEntryPage", [pageData]);
+      journalPageUuid = created[0]?.uuid ?? null;
+    } catch (err) {
+      console.error("Campaign Overview | Failed to create session journal page:", err);
+      ui.notifications.warn("Could not create journal page — session will still be marked complete.");
+    }
+  } else {
+    ui.notifications.warn("No Campaign Journal configured. Session completed without a journal page.");
+  }
+
+  // Slim down the session data — keep only what we need
+  const all = foundry.utils.deepClone(getSessions());
+  all[sess.id] = {
+    id:               sess.id,
+    title:            sess.title,
+    partyId:          sess.partyId,
+    status:           "completed",
+    dateRan:          sess.dateRan,
+    completedAt,
+    realWorldStart:   sess.realWorldStart ?? null,
+    realWorldEnd,
+    journalPageUuid:  journalPageUuid ?? "",
+  };
+  await saveSessions(all);
+
+  _refreshSessionList(panel);
+}
+
+async function _ensurePartyCategoryPage(journal, partyName) {
+  const existing = journal.pages.find(p =>
+    p.flags?.[MODULE_ID]?.isPartyCategory && p.flags?.[MODULE_ID]?.partyName === partyName);
+  if (existing) return existing;
+
+  // Determine sort: one slot per party, alphabetical × 10000
+  const parties     = getParties();
+  const partyNames  = Object.values(parties).map(p => p.name).sort();
+  const partyIdx    = partyNames.indexOf(partyName);
+  const sortBase    = (partyIdx >= 0 ? partyIdx : partyNames.length) * 10000;
+
+  const [created] = await journal.createEmbeddedDocuments("JournalEntryPage", [{
+    name:  partyName,
+    type:  "text",
+    sort:  sortBase,
+    text:  { content: `<h1>${_escHtml(partyName)}</h1>`, format: 1 },
+    flags: { [MODULE_ID]: { isPartyCategory: true, partyName } },
+  }]);
+  return created;
+}
+
+function _buildSessionJournalHTML(sess, partyName, completedAt, endWorldTs, realWorldEnd) {
+  const startWorld = sess.worldTimestamp != null ? _formatWorldTime(sess.worldTimestamp) : "—";
+  const endWorld   = endWorldTs != null ? _formatWorldTime(endWorldTs) : "—";
+
+  const rwStart    = sess.realWorldStart != null ? _formatRealDateTime(sess.realWorldStart) : (sess.dateRan ?? "—");
+  const rwEnd      = realWorldEnd        != null ? _formatRealDateTime(realWorldEnd)        : completedAt;
+  const rwDuration = (sess.realWorldStart != null && realWorldEnd != null)
+    ? _formatRealDuration(sess.realWorldStart, realWorldEnd) : null;
+
+  // Header
+  let html = `<h2>Session Info</h2>
+<p><strong>Party:</strong> ${_escHtml(partyName)}</p>
+<p><strong>Session Start:</strong> ${_escHtml(rwStart)}</p>
+<p><strong>Session End:</strong> ${_escHtml(rwEnd)}</p>${rwDuration ? `\n<p><strong>Duration:</strong> ${_escHtml(rwDuration)}</p>` : ""}
+<p><strong>World Start:</strong> ${_escHtml(startWorld)}</p>
+<p><strong>World End:</strong> ${_escHtml(endWorld)}</p>`;
+
+  if (sess.worldDate) {
+    html += `\n<p><strong>In-World Date:</strong> ${_escHtml(sess.worldDate)}</p>`;
+  }
+
+  // Notes
+  const notes = sess.notes ?? [];
+  if (notes.length > 0) {
+    html += `\n<hr>\n<h2>Session Notes</h2>`;
+
+    // Group by location if any have a locationRef
+    const withLoc    = notes.filter(n => n.locationRef);
+    const withoutLoc = notes.filter(n => !n.locationRef);
+
+    if (withLoc.length > 0) {
+      // Gather unique locations
+      const locGroups = {};
+      withLoc.forEach(n => {
+        const key = `${n.locationRef.i},${n.locationRef.j}`;
+        if (!locGroups[key]) locGroups[key] = { ref: n.locationRef, notes: [] };
+        locGroups[key].notes.push(n);
+      });
+
+      for (const { ref, notes: locNotes } of Object.values(locGroups)) {
+        const locLabel = ref.hexName && ref.hexName !== "Unknown"
+          ? `Hex #${_escHtml(String(ref.hexNum))} — ${_escHtml(ref.hexName)}`
+          : `Hex #${_escHtml(String(ref.hexNum))}`;
+        html += `\n<h3><i class="fa-solid fa-map-location-dot"></i> ${locLabel}</h3>`;
+        locNotes.forEach(n => {
+          const delta = n.worldTimestampDelta != null ? `[+${formatSessionDelta(n.worldTimestampDelta)}] ` : "";
+          const tags  = (n.tags ?? []).length ? ` <em>(${n.tags.map(t => _escHtml(t)).join(", ")})</em>` : "";
+          html += `\n<p><strong>${_escHtml(delta)}</strong>${tags}<br>${_escHtml(n.text)}</p>`;
+        });
+      }
+    }
+
+    if (withoutLoc.length > 0) {
+      if (withLoc.length > 0) html += `\n<h3>General Notes</h3>`;
+      withoutLoc.forEach(n => {
+        const delta = n.worldTimestampDelta != null ? `[+${formatSessionDelta(n.worldTimestampDelta)}] ` : "";
+        const tags  = (n.tags ?? []).length ? ` <em>(${n.tags.map(t => _escHtml(t)).join(", ")})</em>` : "";
+        html += `\n<p><strong>${_escHtml(delta)}</strong>${tags}<br>${_escHtml(n.text)}</p>`;
+      });
+    }
+  }
+
+  return html;
+}
+
+function _formatRealDateTime(ms) {
+  return new Date(ms).toLocaleString(undefined, {
+    year: "numeric", month: "short", day: "numeric",
+    hour: "numeric", minute: "2-digit",
+  });
+}
+
+function _formatRealDuration(startMs, endMs) {
+  const totalMins = Math.round(Math.abs(endMs - startMs) / 60000);
+  const hrs  = Math.floor(totalMins / 60);
+  const mins = totalMins % 60;
+  if (hrs === 0)  return `${mins}m`;
+  if (mins === 0) return `${hrs}h`;
+  return `${hrs}h ${mins}m`;
+}
+
+function _renderCompletedSession(panel, sess) {
+  const dateEl   = panel.querySelector("#cm-sess-completed-date");
+  const openBtn  = panel.querySelector("#cm-sess-open-journal");
+  const bodyEl   = panel.querySelector("#cm-sess-journal-body");
+
+  // Show date and duration in the bar
+  if (dateEl) {
+    const parts = [];
+    if (sess.completedAt) parts.push(sess.completedAt);
+    if (sess.realWorldStart && sess.realWorldEnd) {
+      parts.push(`· ${_formatRealDuration(sess.realWorldStart, sess.realWorldEnd)}`);
+    }
+    dateEl.textContent = parts.length ? `— ${parts.join(" ")}` : "";
+  }
+
+  if (!sess.journalPageUuid) {
+    if (openBtn) openBtn.style.display = "none";
+    if (bodyEl) bodyEl.innerHTML = `<p class="cm-lv-empty">No journal page linked to this session.</p>`;
+    return;
+  }
+
+  const doc = fromUuidSync(sess.journalPageUuid);
+  if (!doc) {
+    if (openBtn) openBtn.style.display = "none";
+    if (bodyEl) bodyEl.innerHTML = `<p class="cm-lv-empty cm-lv-error">Journal page not found.</p>`;
+    return;
+  }
+
+  if (openBtn) openBtn.style.display = "";
+
+  const content = doc.text?.content ?? "";
+  if (bodyEl) {
+    bodyEl.innerHTML = content
+      ? `<div class="cm-lv-journal-content">${content}</div>`
+      : `<p class="cm-lv-empty">Page is empty.</p>`;
+  }
 }
 
 // ── Session patch helper ──────────────────────────────────────────────────────
