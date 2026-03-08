@@ -233,10 +233,6 @@ Hooks.on("updateScene", (scene, changes) => {
       _startTracker();
     } else {
       stopTracker();
-      if (game.settings.get(MODULE_ID, "hexPreviewActive")) {
-        game.settings.set(MODULE_ID, "hexPreviewActive", false);
-        stopHexPreview();
-      }
     }
     ui.controls.render({ reset: true }); // sceneSettings changed — rebuild button visibility
   }

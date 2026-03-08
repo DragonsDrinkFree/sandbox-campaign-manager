@@ -152,11 +152,6 @@
       "BadDie": "Bad encounter die formula:",
       "SubTableNotFound": "Sub-table UUID not found: \"{uuid}\""
     },
-    "HexPreview": {
-      "Terrain": "Terrain",
-      "Region": "Region",
-      "Encounter": "Encounter"
-    },
     "PartyManager": {
       "Title": "Party Manager",
       "Configure": "Configure actor data paths",
