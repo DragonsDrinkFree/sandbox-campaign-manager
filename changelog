@@ -1,11 +1,20 @@
-# v0.x.x
+# v0.2.0
 
 ## Major
 - Implemented Localization baseline (Currently English Only)
-- 
+- Hex status + Other Hex data Entry thigns put in place.
+- Implemented Location Viewer
+- Initial Implementation of Fog of war overlay.
+- Fog of war is now party Token Dependent.
+- Overland Token Vision/reveal logic Initialization
+- Terrain based token vision added.
 ## Minor
 - Various CSS Changes for visibility.
 - GM control over player view of map overlays.
 - Hidden From Players
 - Thickened the Region Lines of maps for better clarity.
 - added visual effect to the eraser tool to help better showcase what is being erased.
+- Fixed Painting tool to no longer drag selection box
+- Terrain and Regions can no longer be painted at the same time
+- Added quick button to show/hide fog for the GM.
+- Switching parties now deletes the inactive party token from the map, and adds the active party token.

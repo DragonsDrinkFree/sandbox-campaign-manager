@@ -12,9 +12,11 @@ import {
   setSceneFlag,
   cellKey,
   startPainting, stopPainting,
-  renderTerrainOverlay, renderRegionOverlay, renderHexConfigOverlay,
+  renderTerrainOverlay, renderRegionOverlay, renderHexConfigOverlay, renderFogOverlay,
   flushPaint,
   destroyHoverTooltip,
+  DEFAULT_STATUS_OPTIONS,
+  getMapStatusOptions,
 } from "./map-manager.js";
 
 // ── Open / close ──────────────────────────────────────────────────────────────
@@ -68,6 +70,10 @@ function _panelHTML() {
         class="${MM.regionVisible ? "active" : ""}">
         <i class="fa-solid fa-border-all"></i>
       </button>
+      ${game.user?.isGM ? `<button id="cm-toggle-fog-vis" title="${game.i18n.localize("CM.MapManager.ToggleFog")}"
+        class="${MM.fogVisible ? "active" : ""}">
+        <i class="fa-solid fa-cloud"></i>
+      </button>` : ""}
       <button id="cm-close-mm" title="${game.i18n.localize("CM.MapManager.Close")}"><i class="fa-solid fa-xmark"></i></button>
     </div>
   </div>
@@ -90,6 +96,13 @@ function _panelHTML() {
     <button id="cm-map-config" class="cm-map-config-btn">
       <i class="fa-solid fa-gear"></i> ${game.i18n.localize("CM.MapManager.MapConfig")}
     </button>
+  </div>
+
+  <div class="cm-section-label">Paint Fog Status</div>
+  <div class="cm-fog-status-paint-row">
+    <select id="cm-fog-status-paint">
+      <option value="">— None —</option>
+    </select>
   </div>
 
   <div class="cm-section-label">${game.i18n.localize("CM.MapManager.TerrainTypes")}</div>
@@ -189,6 +202,12 @@ function _bindEvents(panel) {
     if (MM.regionGfx) MM.regionGfx.visible = MM.regionVisible;
     e.currentTarget.classList.toggle("active", MM.regionVisible);
   });
+  panel.querySelector("#cm-toggle-fog-vis")?.addEventListener("click", (e) => {
+    MM.fogVisible = !MM.fogVisible;
+    game.settings.set(MODULE_ID, "fogVisible", MM.fogVisible);
+    renderFogOverlay();
+    e.currentTarget.classList.toggle("active", MM.fogVisible);
+  });
 
   // Player visibility toggles
   panel.querySelector("#cm-toggle-terrain-players").addEventListener("click", async (e) => {
@@ -209,7 +228,23 @@ function _bindEvents(panel) {
   // Map Config
   panel.querySelector("#cm-map-config").addEventListener("click", async () => {
     const result = await _showConfigDialog(game.i18n.localize("CM.Config.MapConfigTitle"), null, null, getMapConfig() ?? {}, []);
-    if (result !== null) await setSceneFlag("mapConfig", result.data);
+    if (result !== null) { await setSceneFlag("mapConfig", result.data); renderFogOverlay(); _refreshFogStatusDropdown(panel); }
+  });
+
+  // Fog status paint dropdown
+  panel.querySelector("#cm-fog-status-paint").addEventListener("change", (e) => {
+    const id = e.target.value || null;
+    MM.activeFogStatusId = id;
+    if (id) {
+      // Deselect terrain and region when a status is selected
+      MM.activeTerrainId = null;
+      MM.activeRegionId  = null;
+      MM.erasing         = false;
+      _refreshTerrainList(panel);
+      _refreshRegionList(panel);
+    }
+    _refreshModeButtons(panel);
+    _refreshActiveLabel(panel);
   });
 
   // Add terrain type
@@ -305,7 +340,14 @@ function _bindEvents(panel) {
     }
     MM.activeTerrainId = MM.activeTerrainId === row.dataset.id ? null : row.dataset.id;
     MM.erasing = false;
-    if (MM.activeTerrainId) _ensureVisible(panel);
+    if (MM.activeTerrainId) {
+      _ensureVisible(panel);
+      // Deselect region and fog status when a terrain is selected
+      MM.activeRegionId    = null;
+      MM.activeFogStatusId = null;
+      _resetFogStatusDropdown(panel);
+      _refreshRegionList(panel);
+    }
     _refreshModeButtons(panel);
     _refreshTerrainList(panel);
     _refreshActiveLabel(panel);
@@ -323,7 +365,14 @@ function _bindEvents(panel) {
     }
     MM.activeRegionId = MM.activeRegionId === row.dataset.id ? null : row.dataset.id;
     MM.erasing = false;
-    if (MM.activeRegionId) _ensureVisible(panel);
+    if (MM.activeRegionId) {
+      _ensureVisible(panel);
+      // Deselect terrain and fog status when a region is selected
+      MM.activeTerrainId   = null;
+      MM.activeFogStatusId = null;
+      _resetFogStatusDropdown(panel);
+      _refreshTerrainList(panel);
+    }
     _refreshModeButtons(panel);
     _refreshRegionList(panel);
     _refreshActiveLabel(panel);
@@ -365,9 +414,24 @@ function _bindEvents(panel) {
 function _refreshAll(panel) {
   _refreshTerrainList(panel);
   _refreshRegionList(panel);
+  _refreshFogStatusDropdown(panel);
   _updateBrushDisplay(panel);
   _refreshModeButtons(panel);
   _refreshActiveLabel(panel);
+}
+
+function _refreshFogStatusDropdown(panel) {
+  const sel = panel.querySelector("#cm-fog-status-paint");
+  if (!sel) return;
+  const opts = getMapStatusOptions();
+  const current = MM.activeFogStatusId;
+  sel.innerHTML = `<option value="">— None —</option>` +
+    opts.map(s => `<option value="${s.id}"${s.id === current ? " selected" : ""}>${s.label}</option>`).join("");
+}
+
+function _resetFogStatusDropdown(panel) {
+  const sel = panel.querySelector("#cm-fog-status-paint");
+  if (sel) sel.value = "";
 }
 
 function _refreshTerrainList(panel) {
@@ -404,7 +468,7 @@ function _updateBrushDisplay(panel) {
 }
 
 function _refreshModeButtons(panel) {
-  const inPaintMode = !MM.erasing && !MM.configureMode && (!!MM.activeTerrainId || !!MM.activeRegionId);
+  const inPaintMode = !MM.erasing && !MM.configureMode && (!!MM.activeTerrainId || !!MM.activeRegionId || !!MM.activeFogStatusId);
   panel.querySelector("#cm-paint-btn").classList.toggle("active", inPaintMode);
   panel.querySelector("#cm-erase-btn").classList.toggle("active", MM.erasing);
   panel.querySelector("#cm-configure-btn").classList.toggle("active", MM.configureMode);
@@ -423,6 +487,11 @@ function _refreshActiveLabel(panel) {
   } else if (MM.erasing) {
     const what = [MM.eraseTerrain && "terrain", MM.eraseRegion && "region", MM.eraseHexConfig && "config"].filter(Boolean).join(" + ") || "nothing";
     label.innerHTML = `Mode: <b style="color:#e07070">${game.i18n.format("CM.MapManager.ErasingLabel", {what})}</b>`;
+  } else if (MM.activeFogStatusId) {
+    const s = getMapStatusOptions().find(o => o.id === MM.activeFogStatusId);
+    label.innerHTML = s
+      ? `Mode: Painting status <b style="color:#88aaff">${s.label}</b>`
+      : game.i18n.localize("CM.MapManager.SelectHint");
   } else if (t || r) {
     const parts = [];
     if (t) parts.push(`<b style="color:${t.color}">${t.name}</b>`);
@@ -596,9 +665,22 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
       <input id="dlg-cfg-color" type="color" value="${color ?? "#44aa44"}">
     </div>` : "";
 
+  const hexLinkState = isHexLevel ? {
+    name:            data.name            ?? null,
+    hexNumber:       data.hexNumber       ?? null,
+    journalPageUuid: data.journalPageUuid ?? null,
+  } : null;
+
   const hexNameRow = isHexLevel ? `
     <div class="cm-config-row"><label>${game.i18n.localize("CM.Config.HexName")}</label>
-      <input id="dlg-hex-name" type="text" placeholder="${game.i18n.localize("CM.Config.HexNamePlaceholder")}" value="${_esc(data.name ?? "")}">
+      <div class="cm-hex-link-display">
+        <button class="cm-hex-link-btn" id="dlg-hex-link-btn" title="Link hex journal page">
+          <i class="fa-solid fa-link"></i>
+        </button>
+        <span id="dlg-hex-num-display" class="cm-hex-num-disp">${_esc(data.hexNumber ?? "??")}</span>
+        <span class="cm-hex-sep"> — </span>
+        <span id="dlg-hex-name-display" class="cm-hex-name-disp${!(data.hexNumber || data.name) ? " cm-hex-name-unknown" : ""}">${_esc(data.name ?? "Unknown")}</span>
+      </div>
     </div>` : "";
 
   const tagsSection = `
@@ -620,6 +702,124 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
     </div>
   ` : "";
 
+  const journalSection = isMapLevel ? `
+    <div class="cm-config-section-title">${game.i18n.localize("CM.Config.HexJournal")}</div>
+    <div class="cm-config-row cm-journal-row">
+      <label>${game.i18n.localize("CM.Config.HexJournalLabel")}</label>
+      <div class="cm-journal-input-group">
+        <input id="dlg-hex-journal-uuid" type="text" placeholder="JournalEntry.XXXXXXXX"
+          value="${_esc(data.hexJournalId ?? '')}">
+        <span id="dlg-hex-journal-name" class="cm-journal-resolve"></span>
+      </div>
+    </div>` : "";
+
+  const fogSection = isMapLevel ? `
+    <div class="cm-config-section-title">Fog of War</div>
+    <div class="cm-config-row">
+      <label>Enable Fog of War</label>
+      <input type="checkbox" id="dlg-fog-enabled" ${data.fogEnabled ? "checked" : ""}>
+    </div>
+    <div class="cm-config-row cm-fog-opacity-row">
+      <label>GM Opacity</label>
+      <div class="cm-fog-opacity-group">
+        <input type="range"  id="dlg-fog-gm-opacity-slider" min="0" max="100" value="${data.fogGmOpacity ?? 50}">
+        <input type="number" id="dlg-fog-gm-opacity-input"  min="0" max="100" value="${data.fogGmOpacity ?? 50}" class="cm-fog-opacity-input">
+        <span>%</span>
+      </div>
+    </div>
+    <div class="cm-config-section-title">Overlay</div>
+    <div class="cm-config-row">
+      <label>Type</label>
+      <select id="dlg-fog-overlay-type">
+        <option value="color" ${(data.fogOverlayType ?? "color") === "color" ? "selected" : ""}>Color</option>
+        <option value="image" ${data.fogOverlayType === "image" ? "selected" : ""}>Image</option>
+      </select>
+    </div>
+    <div id="dlg-fog-color-row" class="cm-config-row"${data.fogOverlayType === "image" ? ' style="display:none"' : ""}>
+      <label>Color</label>
+      <input type="color" id="dlg-fog-color" value="${data.fogOverlayColor ?? "#000000"}">
+    </div>
+    <div id="dlg-fog-image-row" class="cm-config-row"${data.fogOverlayType !== "image" ? ' style="display:none"' : ""}>
+      <label>Image</label>
+      <div class="cm-fog-image-group">
+        <input type="text" id="dlg-fog-image" value="${_esc(data.fogOverlayImage ?? "")}" placeholder="path/to/image.png">
+        <button type="button" id="dlg-fog-image-browse" title="Browse files"><i class="fa-solid fa-folder-open"></i></button>
+      </div>
+    </div>
+  ` : "";
+
+  const statusOptionsSection = isMapLevel ? (() => {
+    const opts = data.statusOptions ?? DEFAULT_STATUS_OPTIONS;
+    const rows = opts.map((s, i) =>
+      `<div class="cm-status-row" data-id="${_esc(s.id)}">
+        <span class="cm-status-drag-handle" title="Drag to reorder">⠿</span>
+        <span class="cm-status-tier-indicator">${i === opts.length - 1 ? "↓" : "│"}</span>
+        <input class="cm-status-label" type="text" value="${_esc(s.label)}" maxlength="32">
+        <input class="cm-status-fog" type="checkbox" ${s.fog ? "checked" : ""} title="Fog of War">
+        <button class="cm-status-delete" type="button" title="Remove">×</button>
+      </div>`
+    ).join("");
+    return `
+    <div class="cm-config-section-title">Location Status</div>
+    <div class="cm-status-header">
+      <span></span>
+      <span></span>
+      <span class="cm-status-col-name">Status Name</span>
+      <span class="cm-status-col-fog">Fog</span>
+      <span class="cm-status-col-delete"></span>
+    </div>
+    <div id="dlg-status-list" class="cm-status-list">${rows}</div>
+    <div class="cm-status-add-row">
+      <div class="cm-status-add-top">
+        <input id="dlg-status-new" type="text"
+          placeholder="${game.i18n.localize("CM.Config.StatusNewPlaceholder")}" maxlength="32">
+        <button id="dlg-status-add" type="button" class="cm-status-add-btn">+</button>
+      </div>
+      <button id="dlg-status-restore" type="button" class="cm-status-restore-btn">${game.i18n.localize("CM.Config.StatusRestore")}</button>
+    </div>`;
+  })() : "";
+
+  const overlandVisionSection = isMapLevel ? (() => {
+    const mode         = data.visionMode ?? "manual";
+    const opts         = data.statusOptions ?? DEFAULT_STATUS_OPTIONS;
+    const mkOpts       = (selectedId) => opts.map(s =>
+      `<option value="${_esc(s.id)}" ${s.id === (selectedId ?? "") ? "selected" : ""}>${_esc(s.label)}</option>`
+    ).join("");
+    const enteredEnabled = !!data.visionEnteredEnabled;
+    const showBasic    = mode === "auto-basic";
+    const showStatus   = mode === "auto-basic" || mode === "auto-terrain";
+    return `
+    <div class="cm-config-section-title">Overland Vision</div>
+    <div class="cm-config-row">
+      <label>Vision Mode</label>
+      <select id="dlg-vision-mode">
+        <option value="manual"       ${mode === "manual"       ? "selected" : ""}>Manual</option>
+        <option value="auto-basic"   ${mode === "auto-basic"   ? "selected" : ""}>Auto: Basic</option>
+        <option value="auto-terrain" ${mode === "auto-terrain" ? "selected" : ""}>Auto: Terrain</option>
+      </select>
+    </div>
+    <div id="dlg-vision-basic-opts" class="cm-vision-basic-opts"${!showBasic ? ' style="display:none"' : ""}>
+      <div class="cm-config-row">
+        <label>Vision Distance</label>
+        <input type="number" id="dlg-vision-distance" min="0" max="20"
+               value="${data.visionDistance ?? 1}" class="cm-vision-distance-input">
+      </div>
+    </div>
+    <div id="dlg-vision-status-opts" class="cm-vision-basic-opts"${!showStatus ? ' style="display:none"' : ""}>
+      <div class="cm-config-row">
+        <label>Vision Status Change</label>
+        <select id="dlg-vision-status">${mkOpts(data.visionStatusId)}</select>
+      </div>
+      <div class="cm-config-row">
+        <label>Entered Cell Status</label>
+        <div class="cm-vision-entered-group">
+          <input type="checkbox" id="dlg-vision-entered-enabled" ${enteredEnabled ? "checked" : ""}>
+          <select id="dlg-vision-entered-status" ${enteredEnabled ? "" : "disabled"}>${mkOpts(data.visionEnteredStatusId)}</select>
+        </div>
+      </div>
+    </div>`;
+  })() : "";
+
   const isTerrainLevel = currentLabel === "Terrain";
   const movementCostSection = isTerrainLevel ? `
     <div class="cm-config-section-title">${game.i18n.localize("CM.Config.MovementCost")}</div>
@@ -627,6 +827,17 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
       <input id="dlg-movement-cost" type="number" min="0" step="0.5"
         value="${data.movementCost ?? 1}" style="width:44px"
         title="${game.i18n.localize("CM.Config.MovementCostTitle")}">
+    </div>
+    <div class="cm-config-section-title">Overland Vision</div>
+    <div class="cm-config-row">
+      <label>Vision Distance</label>
+      <input type="number" id="dlg-terrain-vision-distance" min="0" max="20"
+             value="${data.visionDistance ?? 1}" class="cm-vision-distance-input">
+    </div>
+    <div class="cm-config-row">
+      <label>Obstruction Tier</label>
+      <input type="number" id="dlg-terrain-obstruction-tier" min="0" max="99"
+             value="${data.obstructionTier ?? 0}" class="cm-vision-distance-input">
     </div>
   ` : "";
 
@@ -644,10 +855,33 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
       <label for="dlg-enc-override">${game.i18n.localize("CM.Config.OverridePrimary")}</label>
     </div>` : "";
 
-  const content = `<div class="cm-config-dialog">
+  const content = isMapLevel
+    ? `<div class="cm-config-dialog">
+    <div class="cm-config-tabs">
+      <button class="cm-config-tab active" data-tab="basic">Basic</button>
+      <button class="cm-config-tab" data-tab="fog">Fog Overlay</button>
+    </div>
+    <div class="cm-config-tab-panel" data-panel="basic">
+      ${basicSettingsSection}
+      ${journalSection}
+      ${tagsSection}
+      <div class="cm-config-section-title">${game.i18n.localize("CM.Config.EncounterTables")}</div>
+      <div class="cm-encounter-section">
+        <div id="dlg-enc-list" class="cm-enc-list"></div>
+        <button id="dlg-enc-add" type="button" class="cm-enc-add-btn">
+          <i class="fa-solid fa-plus"></i> ${game.i18n.localize("CM.Config.AddEncounterEntry")}
+        </button>
+      </div>
+    </div>
+    <div class="cm-config-tab-panel" data-panel="fog" style="display:none">
+      ${fogSection}
+      ${statusOptionsSection}
+      ${overlandVisionSection}
+    </div>
+  </div>`
+    : `<div class="cm-config-dialog">
     ${nameRow}
     ${hexNameRow}
-    ${basicSettingsSection}
     ${movementCostSection}
     ${tagsSection}
     <div class="cm-config-section-title">${game.i18n.localize("CM.Config.EncounterTables")}</div>
@@ -692,16 +926,44 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
             const result = { data: { tags: tList, encounters } };
             if (isMapLevel) {
               result.data.hoursPerDay = parseInt(el.querySelector("#dlg-hours-per-day")?.value) || 24;
+              const journalUuid = el.querySelector("#dlg-hex-journal-uuid")?.value.trim();
+              if (journalUuid) result.data.hexJournalId = journalUuid;
+              else delete result.data.hexJournalId;
+              const statusRows = [...el.querySelectorAll("#dlg-status-list .cm-status-row")];
+              const statusOpts = statusRows.map((r, idx) => {
+                const opt = {
+                  id:    r.dataset.id,
+                  label: r.querySelector(".cm-status-label")?.value.trim() || "Status",
+                  fog:   r.querySelector(".cm-status-fog")?.checked ?? false,
+                };
+                if (idx === 0) opt.default = true; // first in list is always the default
+                return opt;
+              }).filter(s => s.id && s.label);
+              result.data.statusOptions   = statusOpts.length ? statusOpts : DEFAULT_STATUS_OPTIONS;
+              result.data.fogEnabled      = el.querySelector("#dlg-fog-enabled")?.checked ?? false;
+              result.data.fogGmOpacity    = Math.max(0, Math.min(100, parseInt(el.querySelector("#dlg-fog-gm-opacity-input")?.value) || 0));
+              result.data.fogOverlayType  = el.querySelector("#dlg-fog-overlay-type")?.value ?? "color";
+              result.data.fogOverlayColor = el.querySelector("#dlg-fog-color")?.value ?? "#000000";
+              result.data.fogOverlayImage = el.querySelector("#dlg-fog-image")?.value.trim() ?? "";
+              result.data.visionMode           = el.querySelector("#dlg-vision-mode")?.value ?? "manual";
+              result.data.visionDistance       = Math.max(0, parseInt(el.querySelector("#dlg-vision-distance")?.value) || 1);
+              result.data.visionStatusId       = el.querySelector("#dlg-vision-status")?.value ?? "";
+              result.data.visionEnteredEnabled = el.querySelector("#dlg-vision-entered-enabled")?.checked ?? false;
+              result.data.visionEnteredStatusId = el.querySelector("#dlg-vision-entered-status")?.value ?? "";
             }
             if (isTerrainLevel) {
-              result.data.movementCost = parseFloat(el.querySelector("#dlg-movement-cost")?.value) || 1;
+              result.data.movementCost      = parseFloat(el.querySelector("#dlg-movement-cost")?.value) || 1;
+              result.data.visionDistance    = Math.max(0, parseInt(el.querySelector("#dlg-terrain-vision-distance")?.value) || 0);
+              result.data.obstructionTier   = Math.max(0, parseInt(el.querySelector("#dlg-terrain-obstruction-tier")?.value) || 0);
             }
             if (hasName) {
               result.name  = el.querySelector("#dlg-cfg-name")?.value.trim() || name;
               result.color = el.querySelector("#dlg-cfg-color")?.value ?? color;
             }
             if (isHexLevel) {
-              result.data.name = el.querySelector("#dlg-hex-name")?.value.trim() ?? "";
+              result.data.name = hexLinkState.name ?? "";
+              if (hexLinkState.hexNumber     !== null) result.data.hexNumber     = hexLinkState.hexNumber;
+              if (hexLinkState.journalPageUuid !== null) result.data.journalPageUuid = hexLinkState.journalPageUuid;
             }
             resolve(result);
           },
@@ -717,6 +979,16 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
       render:  (html) => {
         const el = html[0] ?? html;
         el.closest?.(".app.dialog")?.classList.add("cm-config-dialog-app");
+
+        // ── Tab switching ────────────────────────────────────────────────────
+        el.querySelectorAll(".cm-config-tab").forEach(tab => {
+          tab.addEventListener("click", () => {
+            el.querySelectorAll(".cm-config-tab").forEach(t => t.classList.remove("active"));
+            el.querySelectorAll(".cm-config-tab-panel").forEach(p => { p.style.display = "none"; });
+            tab.classList.add("active");
+            el.querySelector(`.cm-config-tab-panel[data-panel="${tab.dataset.tab}"]`).style.display = "";
+          });
+        });
 
         const chainEl    = el.querySelector("#dlg-chain-display");
         const overrideCb = el.querySelector("#dlg-enc-override");
@@ -885,10 +1157,342 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
         el.querySelectorAll(".cm-tag-remove").forEach(btn =>
           btn.addEventListener("click", () => btn.closest(".cm-tag-chip").remove())
         );
+
+        // ── Journal resolve ──────────────────────────────────────────────────
+        const journalInput = el.querySelector("#dlg-hex-journal-uuid");
+        const journalName  = el.querySelector("#dlg-hex-journal-name");
+        function resolveJournalName() {
+          if (!journalInput || !journalName) return;
+          const v = journalInput.value.trim();
+          if (!v) { journalName.textContent = ""; journalName.className = "cm-journal-resolve"; return; }
+          let doc = null;
+          try { doc = game.journal?.get(v) ?? fromUuidSync?.(v) ?? null; } catch(e) {}
+          journalName.textContent = doc?.name
+            ? `✓ ${doc.name}`
+            : game.i18n.localize("CM.Config.HexJournalNotFound");
+          journalName.className = `cm-journal-resolve ${doc ? "cm-journal-found" : "cm-journal-error"}`;
+        }
+        journalInput?.addEventListener("input", resolveJournalName);
+        resolveJournalName();
+
+        // ── Status options CRUD + drag-to-reorder ────────────────────────────
+        const statusList = el.querySelector("#dlg-status-list");
+        let _draggedStatusRow = null;
+
+        function _updateStatusTierIndicators() {
+          if (!statusList) return;
+          const rows = [...statusList.querySelectorAll(".cm-status-row")];
+          rows.forEach((row, i) => {
+            const ind = row.querySelector(".cm-status-tier-indicator");
+            if (ind) ind.textContent = (i === rows.length - 1) ? "↓" : "│";
+          });
+        }
+
+        function _bindStatusRow(row) {
+          row.querySelector(".cm-status-delete")?.addEventListener("click", () => {
+            row.remove();
+            _updateStatusTierIndicators();
+          });
+
+          // Drag is initiated only from the handle so text inputs still select text normally
+          row.querySelector(".cm-status-drag-handle")?.addEventListener("mousedown", () => {
+            row.draggable = true;
+          });
+
+          row.addEventListener("dragstart", (e) => {
+            _draggedStatusRow = row;
+            e.dataTransfer.effectAllowed = "move";
+            setTimeout(() => row.classList.add("cm-status-dragging"), 0);
+          });
+
+          row.addEventListener("dragend", () => {
+            row.draggable = false;
+            row.classList.remove("cm-status-dragging");
+            statusList?.querySelectorAll(".cm-status-row").forEach(r =>
+              r.classList.remove("cm-status-drag-above", "cm-status-drag-below")
+            );
+            _draggedStatusRow = null;
+            _updateStatusTierIndicators();
+          });
+
+          row.addEventListener("dragover", (e) => {
+            e.preventDefault();
+            statusList?.querySelectorAll(".cm-status-row").forEach(r =>
+              r.classList.remove("cm-status-drag-above", "cm-status-drag-below")
+            );
+            const rect = row.getBoundingClientRect();
+            row.classList.add(e.clientY < rect.top + rect.height / 2
+              ? "cm-status-drag-above" : "cm-status-drag-below");
+          });
+
+          row.addEventListener("dragleave", () => {
+            row.classList.remove("cm-status-drag-above", "cm-status-drag-below");
+          });
+
+          row.addEventListener("drop", (e) => {
+            e.preventDefault();
+            if (!_draggedStatusRow || _draggedStatusRow === row) return;
+            const rect = row.getBoundingClientRect();
+            if (e.clientY < rect.top + rect.height / 2) {
+              statusList.insertBefore(_draggedStatusRow, row);
+            } else {
+              row.after(_draggedStatusRow);
+            }
+            _updateStatusTierIndicators();
+          });
+        }
+
+        statusList?.querySelectorAll(".cm-status-row").forEach(_bindStatusRow);
+
+        el.querySelector("#dlg-status-add")?.addEventListener("click", () => {
+          const inp   = el.querySelector("#dlg-status-new");
+          const label = inp?.value.trim();
+          if (!label || !statusList) return;
+          const slug = label.toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, "");
+          const id   = slug || foundry.utils.randomID(6);
+          const row  = document.createElement("div");
+          row.className  = "cm-status-row";
+          row.dataset.id = id;
+          row.innerHTML  = `
+            <span class="cm-status-drag-handle" title="Drag to reorder">⠿</span>
+            <span class="cm-status-tier-indicator">↓</span>
+            <input class="cm-status-label" type="text" value="${_esc(label)}" maxlength="32">
+            <input class="cm-status-fog" type="checkbox" title="Fog of War">
+            <button class="cm-status-delete" type="button" title="Remove">×</button>`;
+          _bindStatusRow(row);
+          statusList.appendChild(row);
+          _updateStatusTierIndicators();
+          if (inp) inp.value = "";
+        });
+
+        el.querySelector("#dlg-status-restore")?.addEventListener("click", () => {
+          if (!statusList) return;
+          statusList.innerHTML = DEFAULT_STATUS_OPTIONS.map((s, i) =>
+            `<div class="cm-status-row" data-id="${_esc(s.id)}">
+              <span class="cm-status-drag-handle" title="Drag to reorder">⠿</span>
+              <span class="cm-status-tier-indicator">${i === DEFAULT_STATUS_OPTIONS.length - 1 ? "↓" : "│"}</span>
+              <input class="cm-status-label" type="text" value="${_esc(s.label)}" maxlength="32">
+              <input class="cm-status-fog" type="checkbox" ${s.fog ? "checked" : ""} title="Fog of War">
+              <button class="cm-status-delete" type="button" title="Remove">×</button>
+            </div>`
+          ).join("");
+          statusList.querySelectorAll(".cm-status-row").forEach(_bindStatusRow);
+        });
+
+        // ── Fog of War controls ──────────────────────────────────────────────
+        const fogTypeEl = el.querySelector("#dlg-fog-overlay-type");
+        fogTypeEl?.addEventListener("change", () => {
+          el.querySelector("#dlg-fog-color-row").style.display = fogTypeEl.value === "color" ? "" : "none";
+          el.querySelector("#dlg-fog-image-row").style.display = fogTypeEl.value === "image" ? "" : "none";
+        });
+
+        // ── Overland Vision controls ─────────────────────────────────────────
+        const visionModeEl = el.querySelector("#dlg-vision-mode");
+        visionModeEl?.addEventListener("change", () => {
+          const v = visionModeEl.value;
+          el.querySelector("#dlg-vision-basic-opts").style.display  = v === "auto-basic"   ? "" : "none";
+          el.querySelector("#dlg-vision-status-opts").style.display = (v === "auto-basic" || v === "auto-terrain") ? "" : "none";
+        });
+
+        const enteredCbEl = el.querySelector("#dlg-vision-entered-enabled");
+        enteredCbEl?.addEventListener("change", () => {
+          const sel = el.querySelector("#dlg-vision-entered-status");
+          if (sel) sel.disabled = !enteredCbEl.checked;
+        });
+
+        // GM opacity slider ↔ number input sync
+        const opacitySlider = el.querySelector("#dlg-fog-gm-opacity-slider");
+        const opacityInput  = el.querySelector("#dlg-fog-gm-opacity-input");
+        opacitySlider?.addEventListener("input", () => {
+          if (opacityInput) opacityInput.value = opacitySlider.value;
+        });
+        opacityInput?.addEventListener("input", () => {
+          const clamped = Math.max(0, Math.min(100, parseInt(opacityInput.value) || 0));
+          opacityInput.value = clamped;
+          if (opacitySlider) opacitySlider.value = clamped;
+        });
+        el.querySelector("#dlg-fog-image-browse")?.addEventListener("click", () => {
+          new FilePicker({
+            type:     "image",
+            current:  el.querySelector("#dlg-fog-image")?.value ?? "",
+            callback: (path) => {
+              const inp = el.querySelector("#dlg-fog-image");
+              if (inp) inp.value = path;
+            },
+          }).render(true);
+        });
+
+        // ── Hex journal link button ──────────────────────────────────────────
+        if (isHexLevel) {
+          const linkBtn = el.querySelector("#dlg-hex-link-btn");
+          const numDisp = el.querySelector("#dlg-hex-num-display");
+          const namDisp = el.querySelector("#dlg-hex-name-display");
+          linkBtn?.addEventListener("click", () => {
+            _showDlgHexPicker(linkBtn, (linked) => {
+              hexLinkState.name            = linked.name;
+              hexLinkState.hexNumber       = linked.hexNumber;
+              hexLinkState.journalPageUuid = linked.journalPageUuid;
+              numDisp.textContent = linked.hexNumber ?? "??";
+              namDisp.textContent = linked.name ?? "Unknown";
+              namDisp.className   = "cm-hex-name-disp" + (linked.name ? "" : " cm-hex-name-unknown");
+            });
+          });
+        }
       },
     });
     dlg.render(true);
   });
+}
+
+// ── Hex page picker for config dialog ─────────────────────────────────────────
+
+function _closeDlgPicker() {
+  document.getElementById("cm-dlg-hex-picker")?.remove();
+}
+
+function _showDlgHexPicker(anchorBtn, onSelect) {
+  _closeDlgPicker();
+
+  const cfg       = getMapConfig();
+  const journalId = cfg?.hexJournalId;
+  if (!journalId) {
+    ui.notifications?.warn("No Map Config Journal configured. Set one in Map Config.");
+    return;
+  }
+
+  let journal = null;
+  try { journal = fromUuidSync(journalId); } catch(e) {}
+  journal = journal ?? game.journal?.get(journalId);
+  if (!journal || journal.documentName !== "JournalEntry") {
+    ui.notifications?.warn("Map Config Journal not found.");
+    return;
+  }
+
+  const pages = journal.pages?.contents ?? [];
+  const itemsHtml = pages.length
+    ? pages.map(p =>
+        `<div class="cm-lv-picker-item" data-uuid="${_esc(p.uuid)}" data-name="${_esc(p.name)}">
+           <i class="fa-solid fa-file-lines"></i>
+           <span>${_esc(p.name)}</span>
+         </div>`
+      ).join("")
+    : `<p class="cm-lv-picker-empty">No pages in this journal.</p>`;
+
+  const popup = document.createElement("div");
+  popup.id        = "cm-dlg-hex-picker";
+  popup.className = "cm-lv-picker-popup";
+  popup.innerHTML = `
+    <div class="cm-lv-picker-search-row">
+      <i class="fa-solid fa-magnifying-glass cm-lv-picker-search-icon"></i>
+      <input class="cm-lv-picker-search" placeholder="Search hex pages…" type="text" autocomplete="off">
+      <button class="cm-lv-picker-new-btn" id="cm-dlg-picker-new-btn" title="Create new hex page">
+        <i class="fa-solid fa-plus"></i>
+      </button>
+    </div>
+    <div class="cm-lv-picker-create-row" id="cm-dlg-picker-create-row" style="display:none">
+      <input class="cm-lv-picker-new-input" id="cm-dlg-picker-new-num"  placeholder="Hex #"    type="text" autocomplete="off">
+      <input class="cm-lv-picker-new-input" id="cm-dlg-picker-new-name" placeholder="Hex Name" type="text" autocomplete="off">
+      <button class="cm-lv-picker-new-confirm" id="cm-dlg-picker-new-confirm" title="Create page">
+        <i class="fa-solid fa-check"></i>
+      </button>
+    </div>
+    <div class="cm-lv-picker-list" id="cm-dlg-picker-list">${itemsHtml}</div>`;
+
+  const rect = anchorBtn.getBoundingClientRect();
+  popup.style.left = `${rect.left}px`;
+  popup.style.top  = `${rect.bottom + 6}px`;
+  document.body.appendChild(popup);
+
+  const searchInput = popup.querySelector(".cm-lv-picker-search");
+  const listEl      = popup.querySelector("#cm-dlg-picker-list");
+
+  searchInput.addEventListener("input", () => {
+    const q = searchInput.value.trim().toLowerCase();
+    listEl.querySelectorAll(".cm-lv-picker-item").forEach(item => {
+      item.style.display = item.dataset.name.toLowerCase().includes(q) ? "" : "none";
+    });
+    let anyVisible = [...listEl.querySelectorAll(".cm-lv-picker-item")]
+      .some(item => item.style.display !== "none");
+    let emptyEl = listEl.querySelector(".cm-lv-picker-empty");
+    if (!emptyEl) {
+      emptyEl = document.createElement("p");
+      emptyEl.className = "cm-lv-picker-empty";
+      emptyEl.textContent = "No matches.";
+      listEl.appendChild(emptyEl);
+    }
+    emptyEl.style.display = anyVisible ? "none" : "";
+  });
+
+  searchInput.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { _closeDlgPicker(); e.stopPropagation(); }
+    if (e.key === "Enter") {
+      const first = listEl.querySelector(".cm-lv-picker-item:not([style*='none'])");
+      if (first) { _closeDlgPicker(); _parseDlgPage(first.dataset.uuid, first.dataset.name, onSelect); }
+    }
+  });
+  searchInput.focus();
+
+  const newBtn     = popup.querySelector("#cm-dlg-picker-new-btn");
+  const createRow  = popup.querySelector("#cm-dlg-picker-create-row");
+  const numInput   = popup.querySelector("#cm-dlg-picker-new-num");
+  const nameInput  = popup.querySelector("#cm-dlg-picker-new-name");
+  const confirmBtn = popup.querySelector("#cm-dlg-picker-new-confirm");
+
+  newBtn.addEventListener("click", () => {
+    const open = createRow.style.display !== "none";
+    createRow.style.display = open ? "none" : "";
+    newBtn.classList.toggle("cm-lv-picker-new-btn-active", !open);
+    if (!open) numInput.focus();
+  });
+
+  const doCreate = async () => {
+    const num  = numInput.value.trim();
+    const name = nameInput.value.trim();
+    if (!num || !name) { ui.notifications?.warn("Hex # and Hex Name are required."); return; }
+    _closeDlgPicker();
+    const created = await journal.createEmbeddedDocuments("JournalEntryPage", [{
+      name: `${num} - ${name}`, type: "text", text: { content: "" },
+    }]);
+    const page = created?.[0];
+    if (!page) { ui.notifications?.warn("Failed to create journal page."); return; }
+    onSelect({ hexNumber: num, name, journalPageUuid: page.uuid });
+  };
+
+  confirmBtn.addEventListener("click", doCreate);
+  nameInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter")  { e.preventDefault(); doCreate(); }
+    if (e.key === "Escape") { createRow.style.display = "none"; searchInput.focus(); }
+  });
+  numInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter")  { e.preventDefault(); nameInput.focus(); }
+    if (e.key === "Escape") { createRow.style.display = "none"; searchInput.focus(); }
+  });
+
+  listEl.addEventListener("click", (e) => {
+    const item = e.target.closest(".cm-lv-picker-item");
+    if (!item) return;
+    _closeDlgPicker();
+    _parseDlgPage(item.dataset.uuid, item.dataset.name, onSelect);
+  });
+
+  const onOutside = (e) => {
+    if (!popup.contains(e.target) && e.target !== anchorBtn) {
+      _closeDlgPicker();
+      document.removeEventListener("mousedown", onOutside, true);
+    }
+  };
+  setTimeout(() => document.addEventListener("mousedown", onOutside, true), 0);
+}
+
+function _parseDlgPage(uuid, pageName, onSelect) {
+  const dashIdx = pageName.indexOf(" - ");
+  let hexNumber = null;
+  let name      = pageName;
+  if (dashIdx > -1) {
+    hexNumber = pageName.slice(0, dashIdx).trim() || null;
+    name      = pageName.slice(dashIdx + 3).trim() || pageName;
+  }
+  onSelect({ hexNumber, name, journalPageUuid: uuid });
 }
 
 function _esc(str) {
@@ -919,11 +1523,20 @@ Hooks.on("cm:openHexConfig", async (i, j) => {
   const parents = _getParentConfigs(i, j);
   const result  = await _showConfigDialog(game.i18n.format("CM.Config.HexConfigTitle", {i, j}), null, null, cfg, parents, "Hex");
   if (result === null) return;
-  const all = foundry.utils.deepClone(getHexConfigs());
-  const d         = result.data;
-  const hasEnc    = d?.encounters?.length > 0;
-  const isEmpty   = !d || ((!d.tags || !d.tags.length) && !d.name && !hasEnc);
-  if (isEmpty) delete all[key]; else all[key] = d;
+  const all      = foundry.utils.deepClone(getHexConfigs());
+  const d        = result.data;
+  // Preserve fields not managed by the config dialog
+  const existing = all[key] ?? {};
+  const merged   = { ...d };
+  for (const f of ["partyStatus", "notes"]) {
+    if (existing[f] !== undefined) merged[f] = existing[f];
+  }
+  const hasEnc         = merged.encounters?.length > 0;
+  const hasPartyStatus = merged.partyStatus && Object.values(merged.partyStatus).some(v => v != null);
+  const isEmpty = !merged.tags?.length && !merged.name && !hasEnc
+    && !merged.hexNumber && !hasPartyStatus
+    && !merged.journalPageUuid && !merged.notes?.length;
+  if (isEmpty) delete all[key]; else all[key] = merged;
   MM._sentHexConfig = foundry.utils.deepClone(all);
   await setSceneFlag("hexConfigs", all);
   renderHexConfigOverlay();

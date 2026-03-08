@@ -3,10 +3,10 @@
    FoundryVTT V13 — Entry point
    ============================================================ */
 
-import { startHexPreview, stopHexPreview }               from "./tools/hex-preview.js";
+import { openLocationViewer, closeLocationViewer, refreshLocationViewer } from "./tools/location-viewer.js";
 import { startTracker, stopTracker }                     from "./tools/token-tracker.js";
 import { toggleMapManagerUI, refreshPanelLists, closeMapManagerUI } from "./tools/map-manager-ui.js";
-import { togglePartyManagerUI }                          from "./tools/party-manager-ui.js";
+import { togglePartyManagerUI, setTrackerToggle }        from "./tools/party-manager-ui.js";
 import { getActiveParty, getActivePartyId, getParties, saveParties, getPartyConfig } from "./tools/party-manager.js";
 import { startEncounterWatcher }                          from "./tools/encounter-manager.js";
 import {
@@ -14,19 +14,23 @@ import {
   MM,
   initMapGfx, destroyMapGfx,
   migrateIfNeeded,
-  renderTerrainOverlay, renderRegionOverlay, renderHexConfigOverlay,
+  renderTerrainOverlay, renderRegionOverlay, renderHexConfigOverlay, renderFogOverlay,
   getTerrainAtPoint, getTerrainAtOffset,
   getRegionAtPoint, getRegionAtOffset,
   getResolvedConfig,
   getMapConfig,
   getSceneSettings,
+  applyAutoVision,
 } from "./tools/map-manager.js";
 
 // ── Settings ──────────────────────────────────────────────────────────────────
 
 Hooks.once("init", () => {
-  game.settings.register(MODULE_ID, "hexPreviewActive", {
+  game.settings.register(MODULE_ID, "locationViewerActive", {
     scope: "client", config: false, type: Boolean, default: false,
+  });
+  game.settings.register(MODULE_ID, "locationViewerPos", {
+    scope: "client", config: false, type: Object, default: {},
   });
   game.settings.register(MODULE_ID, "trackerActive", {
     scope: "client", config: false, type: Boolean, default: false,
@@ -35,6 +39,9 @@ Hooks.once("init", () => {
     scope: "client", config: false, type: Boolean, default: true,
   });
   game.settings.register(MODULE_ID, "regionVisible", {
+    scope: "client", config: false, type: Boolean, default: true,
+  });
+  game.settings.register(MODULE_ID, "fogVisible", {
     scope: "client", config: false, type: Boolean, default: true,
   });
   game.settings.register(MODULE_ID, "terrainVisiblePlayers", {
@@ -79,6 +86,10 @@ function _startTracker() {
   });
 }
 
+// Live reference to the location-viewer tool definition — used to sync toggle state
+// when the viewer is closed from outside the toolbox (e.g. X button on another tab).
+let _lvToolRef = null;
+
 Hooks.on("getSceneControlButtons", (controls) => {
   controls[MODULE_ID] = {
     name:        MODULE_ID,
@@ -95,33 +106,18 @@ Hooks.on("getSceneControlButtons", (controls) => {
         order:   0,
         visible: true,
       },
-      "hex-preview": {
-        name:    "hex-preview",
-        title:   game.i18n.localize("CM.Controls.HexPreview"),
-        icon:    "fa-solid fa-magnifying-glass",
+      "location-viewer": {
+        name:    "location-viewer",
+        title:   game.i18n.localize("CM.Controls.LocationViewer"),
+        icon:    "fa-solid fa-map-location-dot",
         order:   1,
         toggle:  true,
-        active:  game.settings.get(MODULE_ID, "hexPreviewActive"),
+        active:  game.settings.get(MODULE_ID, "locationViewerActive"),
         visible: _isOverlandScene(),
         onChange: (event, active) => {
-          // Guard: only act when the state actually changes, preventing Foundry
-          // from auto-starting the preview when the control group tab is opened.
-          if (!!active === game.settings.get(MODULE_ID, "hexPreviewActive")) return;
-          game.settings.set(MODULE_ID, "hexPreviewActive", active);
-          if (active) startHexPreview(); else stopHexPreview();
-        },
-      },
-      "token-tracker": {
-        name:    "token-tracker",
-        title:   game.i18n.localize("CM.Controls.TokenTracker"),
-        icon:    "fa-solid fa-route",
-        order:   2,
-        toggle:  true,
-        active:  game.settings.get(MODULE_ID, "trackerActive"),
-        visible: _isOverlandScene(),
-        onChange: (event, active) => {
-          game.settings.set(MODULE_ID, "trackerActive", active);
-          if (active) _startTracker(); else stopTracker();
+          if (!!active === game.settings.get(MODULE_ID, "locationViewerActive")) return;
+          game.settings.set(MODULE_ID, "locationViewerActive", active);
+          if (active) openLocationViewer(); else closeLocationViewer();
         },
       },
       "map-manager": {
@@ -145,15 +141,37 @@ Hooks.on("getSceneControlButtons", (controls) => {
       },
     },
   };
+  // Store a live reference to the LV tool so we can update its internal toggle
+  // state when the setting changes from outside the toolbox click path.
+  _lvToolRef = controls[MODULE_ID]?.tools?.["location-viewer"] ?? null;
+});
+
+// Whenever scene controls render (including switching toolbox tabs), check whether
+// the Location Viewer panel is actually open and correct the toggle button if not.
+Hooks.on("renderSceneControls", () => {
+  const lvPanel = document.getElementById("cm-location-viewer");
+  const isOpen  = !!lvPanel && lvPanel.style.display !== "none";
+  if (isOpen) return;
+
+  if (_lvToolRef?.active) _lvToolRef.active = false;
+  if (game.settings.get(MODULE_ID, "locationViewerActive")) {
+    game.settings.set(MODULE_ID, "locationViewerActive", false);
+  }
+  document.querySelector('[data-tool="location-viewer"]')?.classList.remove("active");
 });
 
 // ── Ready ─────────────────────────────────────────────────────────────────────
 
 Hooks.once("ready", () => {
   console.log("Campaign Master | Ready.");
+  _prevActivePartyId = getActivePartyId();
+  setTrackerToggle((active) => {
+    game.settings.set(MODULE_ID, "trackerActive", active);
+    if (active) _startTracker(); else stopTracker();
+  });
   // canvasReady fires after ready and is authoritative for MM-gated tools;
   // these handle the case where canvasReady fires first on initial load.
-  if (game.settings.get(MODULE_ID, "hexPreviewActive") && _isOverlandScene()) startHexPreview();
+  if (game.settings.get(MODULE_ID, "locationViewerActive") && _isOverlandScene()) openLocationViewer();
   if (_isOverlandScene()) { game.settings.set(MODULE_ID, "trackerActive", true); _startTracker(); }
   startEncounterWatcher({ getResolvedConfig, getMapConfig });
 });
@@ -169,6 +187,7 @@ Hooks.on("canvasReady", async () => {
 
   MM.terrainVisible = game.settings.get(MODULE_ID, "terrainVisible");
   MM.regionVisible  = game.settings.get(MODULE_ID, "regionVisible");
+  MM.fogVisible     = game.settings.get(MODULE_ID, "fogVisible");
   const mmEnabled = _isOverlandScene();
   if (MM.terrainGfx)   MM.terrainGfx.visible   = mmEnabled && _effectiveVisible(MM.terrainVisible, "terrainVisiblePlayers");
   if (MM.regionGfx)    MM.regionGfx.visible     = mmEnabled && _effectiveVisible(MM.regionVisible, "regionVisiblePlayers");
@@ -180,15 +199,18 @@ Hooks.on("canvasReady", async () => {
     _startTracker();
   } else {
     stopTracker();
-    if (game.settings.get(MODULE_ID, "hexPreviewActive")) {
-      game.settings.set(MODULE_ID, "hexPreviewActive", false);
-      stopHexPreview();
+    if (game.settings.get(MODULE_ID, "locationViewerActive")) {
+      game.settings.set(MODULE_ID, "locationViewerActive", false);
+      closeLocationViewer();
     }
   }
+
+  refreshLocationViewer();
 
   renderTerrainOverlay();
   renderRegionOverlay();
   renderHexConfigOverlay();
+  renderFogOverlay();
   refreshPanelLists();
   ui.controls.render({ reset: true }); // rebuild controls so map-manager visibility reflects this scene
 });
@@ -199,6 +221,7 @@ Hooks.on("updateScene", (scene, changes) => {
   if (MM._isPainting) return;
   renderTerrainOverlay();
   renderRegionOverlay();
+  renderFogOverlay();
   refreshPanelLists();
   if (changes.flags[MODULE_ID].sceneSettings !== undefined) {
     const mmEnabled = _isOverlandScene();
@@ -210,10 +233,6 @@ Hooks.on("updateScene", (scene, changes) => {
       _startTracker();
     } else {
       stopTracker();
-      if (game.settings.get(MODULE_ID, "hexPreviewActive")) {
-        game.settings.set(MODULE_ID, "hexPreviewActive", false);
-        stopHexPreview();
-      }
     }
     ui.controls.render({ reset: true }); // sceneSettings changed — rebuild button visibility
   }
@@ -227,6 +246,63 @@ Hooks.on("updateSetting", (setting) => {
   const mmEnabled = _isOverlandScene();
   if (MM.terrainGfx) MM.terrainGfx.visible = mmEnabled && game.settings.get(MODULE_ID, "terrainVisiblePlayers");
   if (MM.regionGfx)  MM.regionGfx.visible  = mmEnabled && game.settings.get(MODULE_ID, "regionVisiblePlayers");
+});
+
+// When the active party changes: swap party tokens on the scene (overland only),
+// then re-render fog and overlays since fog status is party-specific.
+Hooks.on("updateSetting", async (setting) => {
+  if (setting.key !== `${MODULE_ID}.activePartyId`) return;
+
+  const newPartyId = setting.value ?? "";
+  const oldPartyId = _prevActivePartyId;
+  _prevActivePartyId = newPartyId;
+
+  if (_isOverlandScene() && game.user.isGM && oldPartyId !== newPartyId) {
+    const allParties = foundry.utils.deepClone(getParties());
+
+    // ── Save outgoing party token position and remove it from the scene ──────
+    if (oldPartyId) {
+      const oldParty = allParties[oldPartyId];
+      if (oldParty?.partyTokenId) {
+        const tokenDoc = canvas.scene.tokens.find(t => t.actor?.id === oldParty.partyTokenId);
+        if (tokenDoc) {
+          const gs     = canvas.grid.size;
+          const cx     = tokenDoc.x + tokenDoc.width  * gs / 2;
+          const cy     = tokenDoc.y + tokenDoc.height * gs / 2;
+          const offset = canvas.grid.getOffset({ x: cx, y: cy });
+          oldParty.tokenGridPos = { i: offset.i, j: offset.j };
+          await saveParties(allParties);
+          await tokenDoc.delete();
+        }
+      }
+    }
+
+    // ── Place incoming party token at its stored grid position ────────────────
+    if (newPartyId) {
+      const newParty = getParties()[newPartyId];
+      if (newParty?.partyTokenId && newParty.tokenGridPos) {
+        // Don't create a duplicate if the actor's token is already on the scene
+        const existing = canvas.scene.tokens.find(t => t.actor?.id === newParty.partyTokenId);
+        if (!existing) {
+          const actor = game.actors.get(newParty.partyTokenId);
+          if (actor) {
+            const { i, j } = newParty.tokenGridPos;
+            const tokenData = actor.prototypeToken.toObject();
+            tokenData.actorId = actor.id;  // link token → actor (not included in prototypeToken data)
+            const center = canvas.grid.getCenterPoint({ i, j });
+            tokenData.x = center.x - (tokenData.width  * canvas.grid.size / 2);
+            tokenData.y = center.y - (tokenData.height * canvas.grid.size / 2);
+            await canvas.scene.createEmbeddedDocuments("Token", [tokenData]);
+          }
+        }
+      }
+    }
+  }
+
+  if (!_isOverlandScene()) return;
+  renderFogOverlay();
+  renderTerrainOverlay();
+  renderRegionOverlay();
 });
 
 // ── Scene Configuration UI ────────────────────────────────────────────────────
@@ -319,6 +395,10 @@ Hooks.on("renderSceneConfig", (app, html) => {
 // the persistent store (in the "parties" world setting). Cleared on cm:partyRest.
 
 const _partyMovementCache = new Map();
+
+// Tracks the active party ID from the previous tick so we know which party we
+// are switching *away from* when activePartyId changes.
+let _prevActivePartyId = "";
 
 Hooks.on("cm:partyRest", (partyId) => {
   _partyMovementCache.delete(partyId);
@@ -591,6 +671,42 @@ Hooks.on("renderChatMessage", (_message, html) => {
       await canvas.scene?.tokens.get(undo.tokenId)?.update({ x: undo.oldX, y: undo.oldY });
     });
   }
+});
+
+// ── Auto Vision + position tracking: fires when the party token moves ─────────
+
+Hooks.on("updateToken", async (tokenDoc, changes) => {
+  if (!game.user.isGM) return;
+  if (changes.x === undefined && changes.y === undefined) return;
+  if (!_isOverlandScene()) return;
+
+  const party = getActiveParty();
+  if (!party?.partyTokenId) return;
+
+  const actor = tokenDoc.actor;
+  if (!actor || actor.id !== party.partyTokenId) return;
+
+  const gs    = canvas.grid.size;
+  const newCX = (changes.x ?? tokenDoc.x) + tokenDoc.width  * gs / 2;
+  const newCY = (changes.y ?? tokenDoc.y) + tokenDoc.height * gs / 2;
+  const hex   = canvas.grid.getOffset({ x: newCX, y: newCY });
+
+  // Keep the party's stored grid position current so it is available when
+  // another party is switched in (and this party's token needs to be re-placed).
+  const prev = party.tokenGridPos;
+  if (prev?.i !== hex.i || prev?.j !== hex.j) {
+    const allParties = foundry.utils.deepClone(getParties());
+    if (allParties[party.id]) {
+      allParties[party.id].tokenGridPos = { i: hex.i, j: hex.j };
+      // Preserve in-memory movement remaining so this save doesn't overwrite a concurrent deduction
+      if (_partyMovementCache.has(party.id)) {
+        allParties[party.id].movementRemaining = _partyMovementCache.get(party.id);
+      }
+      saveParties(allParties); // fire-and-forget
+    }
+  }
+
+  await applyAutoVision(party.id, hex.i, hex.j);
 });
 
 // ── Public API ────────────────────────────────────────────────────────────────

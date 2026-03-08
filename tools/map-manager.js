@@ -10,11 +10,13 @@ export const MODULE_ID = "sandbox-campaign-manager";
 export const MM = {
   terrainGfx:    null,   // PIXI.Graphics — terrain hex fills
   regionGfx:     null,   // PIXI.Graphics — region border outlines
-  cursorGfx:     null,   // PIXI.Graphics — brush preview
   hexConfigGfx:  null,   // PIXI.Container — hex config cog symbols
+  fogGfx:        null,   // PIXI.Container — fog of war overlay
+  cursorGfx:     null,   // PIXI.Graphics — brush preview
 
   terrainVisible: true,
   regionVisible:  true,
+  fogVisible:     true,
 
   painting:    false,
   isDragging:  false,
@@ -23,8 +25,9 @@ export const MM = {
   hardBorders:        false,
   hardTerrainBorders: false,
 
-  activeTerrainId: null,
-  activeRegionId:  null,
+  activeTerrainId:  null,
+  activeRegionId:   null,
+  activeFogStatusId: null,   // fog status id being painted; null = not painting status
 
   erasing:        false,
   eraseTerrain:   true,
@@ -111,6 +114,88 @@ export async function migrateIfNeeded() {
 
 // ── BFS brush footprint ───────────────────────────────────────────────────────
 
+/**
+ * Returns the tier (list index) of a status id within statusOptions.
+ * Unset/null status is treated as the default status's index.
+ * Unknown ids return -1 so any defined status can overwrite them.
+ */
+function _getStatusTier(statusId, statusOptions) {
+  if (statusId == null) {
+    const defIdx = statusOptions.findIndex(s => s.default);
+    return defIdx >= 0 ? defIdx : 0;
+  }
+  return statusOptions.findIndex(s => s.id === statusId);
+}
+
+/** Returns all hex offsets within `range` steps of the center (inclusive). */
+function _getHexesInRange(centerI, centerJ, range) {
+  if (range <= 0) return [{ i: centerI, j: centerJ }];
+  const visited = new Set();
+  const result  = [];
+  let frontier  = [{ i: centerI, j: centerJ }];
+  visited.add(cellKey(centerI, centerJ));
+  result.push({ i: centerI, j: centerJ });
+  for (let ring = 1; ring <= range; ring++) {
+    const next = [];
+    for (const cell of frontier) {
+      for (const n of canvas.grid.getAdjacentOffsets(cell)) {
+        const k = cellKey(n.i, n.j);
+        if (!visited.has(k)) {
+          visited.add(k);
+          result.push({ i: n.i, j: n.j });
+          next.push({ i: n.i, j: n.j });
+        }
+      }
+    }
+    frontier = next;
+  }
+  return result;
+}
+
+/**
+ * Terrain-aware BFS: returns all hex offsets reachable within `range` steps
+ * where propagation through a hex is blocked if that hex's terrain obstruction
+ * tier exceeds `tokenObstruction`. Blocked hexes ARE included (they are
+ * revealed) but vision does not propagate beyond them.
+ */
+function _getHexesInRangeTerrain(centerI, centerJ, range, tokenObstruction) {
+  if (range <= 0) return [{ i: centerI, j: centerJ }];
+  const terrainCells = getTerrainCells();
+  const terrainTypes = getTerrainTypes();
+
+  const _obstructionOf = (i, j) => {
+    const tid = terrainCells[cellKey(i, j)];
+    if (!tid) return 0;
+    return Math.max(0, parseInt(terrainTypes[tid]?.data?.obstructionTier ?? 0) || 0);
+  };
+
+  const visited  = new Set();
+  const result   = [];
+  // Each frontier entry tracks whether this path was already blocked
+  let frontier   = [{ i: centerI, j: centerJ, blocked: false }];
+  visited.add(cellKey(centerI, centerJ));
+  result.push({ i: centerI, j: centerJ });
+
+  for (let ring = 1; ring <= range; ring++) {
+    const next = [];
+    for (const cell of frontier) {
+      if (cell.blocked) continue; // don't expand past a blocking hex
+      for (const n of canvas.grid.getAdjacentOffsets(cell)) {
+        const k = cellKey(n.i, n.j);
+        if (!visited.has(k)) {
+          visited.add(k);
+          result.push({ i: n.i, j: n.j });
+          const nObstruction = _obstructionOf(n.i, n.j);
+          const isBlocked    = nObstruction > tokenObstruction;
+          next.push({ i: n.i, j: n.j, blocked: isBlocked });
+        }
+      }
+    }
+    frontier = next;
+  }
+  return result;
+}
+
 export function getBrushOffsets(centerI, centerJ) {
   if (MM.brushSize <= 1) return [{ i: centerI, j: centerJ }];
   const visited = new Set();
@@ -141,9 +226,15 @@ export function getBrushOffsets(centerI, centerJ) {
 export function initMapGfx() {
   const layer = canvas.interface ?? canvas.stage;
 
+  // Fog sits at the bottom so terrain/region always render on top of it.
+  // This ensures GMs always see terrain/region regardless of fog opacity.
+  if (!MM.fogGfx) {
+    MM.fogGfx = new PIXI.Container();
+    layer.addChildAt(MM.fogGfx, 0);
+  }
   if (!MM.terrainGfx) {
     MM.terrainGfx = new PIXI.Graphics();
-    layer.addChildAt(MM.terrainGfx, 0);
+    layer.addChild(MM.terrainGfx);
   }
   if (!MM.regionGfx) {
     MM.regionGfx = new PIXI.Graphics();
@@ -166,7 +257,34 @@ export function destroyMapGfx() {
   if (MM.terrainGfx)   { try { MM.terrainGfx.destroy();   } catch(e) {} MM.terrainGfx   = null; }
   if (MM.regionGfx)    { try { MM.regionGfx.destroy();    } catch(e) {} MM.regionGfx    = null; }
   if (MM.hexConfigGfx) { try { MM.hexConfigGfx.destroy(); } catch(e) {} MM.hexConfigGfx = null; }
+  if (MM.fogGfx)       { try { MM.fogGfx.destroy();       } catch(e) {} MM.fogGfx       = null; }
   if (MM.cursorGfx)    { try { MM.cursorGfx.destroy();    } catch(e) {} MM.cursorGfx    = null; }
+}
+
+// ── Fog visibility filter ─────────────────────────────────────────────────────
+//
+// Returns null (no restriction) for GM or when fog is disabled.
+// For players, returns a function (key) => boolean — true means the hex is
+// visible (fog cleared), false means it is still fogged (should not render).
+
+function _buildFogFilter() {
+  const cfg = getMapConfig();
+  if (!cfg.fogEnabled) return null;
+  if (game.user?.isGM) return null;
+
+  const partyId        = _activePartyId();
+  const statusOptions  = getMapStatusOptions();
+  const defaultStatus  = statusOptions.find(s => s.default) ?? statusOptions[0];
+  const defaultHasFog  = defaultStatus?.fog ?? false;
+  const fogByStatus    = Object.fromEntries(statusOptions.map(s => [s.id, !!s.fog]));
+  const hexConfigs     = getHexConfigs();
+
+  return (key) => {
+    const data     = hexConfigs[key];
+    const statusId = getHexStatusForParty(data, partyId);
+    const hasFog   = statusId !== undefined ? (fogByStatus[statusId] ?? defaultHasFog) : defaultHasFog;
+    return !hasFog; // true = visible
+  };
 }
 
 // ── Terrain overlay ───────────────────────────────────────────────────────────
@@ -178,9 +296,11 @@ export function renderTerrainOverlay(cellsOverride = null) {
   const cells     = cellsOverride ?? getTerrainCells();
   const types     = getTerrainTypes();
   const gridShape = canvas.grid.getShape();
+  const fogFilter = _buildFogFilter(); // null for GM; function for players
   MM.terrainGfx.clear();
 
   for (const [key, typeId] of Object.entries(cells)) {
+    if (fogFilter && !fogFilter(key)) continue; // hide fogged hexes for players
     const type = types[typeId];
     if (!type) continue;
     const [i, j] = key.split(",").map(Number);
@@ -212,13 +332,15 @@ function _drawFilledCell(gfx, i, j, color, shape, alpha = 0.4) {
 
 export function renderRegionOverlay(cellsOverride = null) {
   if (!canvas.scene || !MM.regionGfx) return;
-  const cells   = cellsOverride ?? getRegionCells();
-  const regions = getRegions();
+  const cells     = cellsOverride ?? getRegionCells();
+  const regions   = getRegions();
+  const fogFilter = _buildFogFilter(); // null for GM; function for players
   MM.regionGfx.clear();
 
   const byRegion = {};
   for (const [key, regionId] of Object.entries(cells)) {
     if (!regions[regionId]) continue;
+    if (fogFilter && !fogFilter(key)) continue; // hide fogged hexes for players
     if (!byRegion[regionId]) byRegion[regionId] = [];
     byRegion[regionId].push(key);
   }
@@ -411,6 +533,7 @@ export function renderCursorPreview(worldX, worldY) {
     ? getTerrainTypes()[MM.activeTerrainId] : null;
   const region = !MM.erasing && MM.activeRegionId
     ? getRegions()[MM.activeRegionId] : null;
+  const fogStatusActive = !MM.erasing && !!MM.activeFogStatusId;
 
   // Pre-fetch cell data once for erase-hit detection
   const terrainCells = MM.erasing ? (MM._pendingTerrain ?? getTerrainCells()) : null;
@@ -432,6 +555,10 @@ export function renderCursorPreview(worldX, worldY) {
     } else if (region) {
       const c = parseInt(region.color.replace("#", ""), 16);
       _drawCursorCell(MM.cursorGfx, center, shape, c, c, 0.1, 2);
+    }
+
+    if (fogStatusActive) {
+      _drawCursorCell(MM.cursorGfx, center, shape, 0x88aaff, 0x88aaff, 0.3, 1);
     }
 
     // White overlay on cells that will actually be erased (have data to remove)
@@ -518,21 +645,44 @@ function _renderInspectCursor(worldX, worldY) {
 }
 
 function _hasActiveBrush() {
-  return MM.erasing || !!MM.activeTerrainId || !!MM.activeRegionId;
+  return MM.erasing || !!MM.activeTerrainId || !!MM.activeRegionId || !!MM.activeFogStatusId;
 }
 
 // ── Paint engine ──────────────────────────────────────────────────────────────
 
 let _paintDebounce = null;
 
+// Converts a DOM clientX/clientY into Foundry world-space coordinates.
+function _clientToWorld(clientX, clientY) {
+  const view = canvas.app.view;
+  const rect  = view.getBoundingClientRect();
+  // Map from CSS pixels → canvas buffer pixels → world coords via stage inverse-transform
+  const cx = (clientX - rect.left) / rect.width  * view.width;
+  const cy = (clientY - rect.top)  / rect.height * view.height;
+  return canvas.stage.toLocal({ x: cx, y: cy });
+}
+
 export function startPainting() {
   if (MM.painting) return;
   MM.painting = true;
 
-  const onDown = (event) => {
-    if (event.data.button !== 0) return;
-    event.stopPropagation();
-    const pos = event.data.getLocalPosition(canvas.stage);
+  // Foundry's rubber-band drag-select is initiated by a DOM-level pointerdown listener
+  // on canvas.app.view.  A capture-phase listener on the same element that calls
+  // stopPropagation() fires BEFORE Foundry's handler, preventing the drag from starting.
+  const onDown = (e) => {
+    if (e.button !== 0) return;
+    // Only intercept clicks directly on the canvas, not on MM panel UI elements
+    if (e.target !== canvas.app.view) return;
+
+    const pos = _clientToWorld(e.clientX, e.clientY);
+
+    // If the click lands on a token, let Foundry handle it so tokens can still be dragged.
+    const hitToken = canvas.tokens?.placeables?.find(t => t.bounds?.contains(pos.x, pos.y));
+    if (hitToken) return;
+
+    // stopImmediatePropagation prevents other listeners on document (including Foundry's
+    // rubber-band drag-select) from firing. Must be at document level to fire first.
+    e.stopImmediatePropagation();
     if (MM.configureMode) {
       const off = canvas.grid.getOffset({ x: pos.x, y: pos.y });
       Hooks.call("cm:openHexConfig", off.i, off.j);
@@ -544,8 +694,8 @@ export function startPainting() {
     _applyBrush(pos);
   };
 
-  const onMove = (event) => {
-    const pos = event.data.getLocalPosition(canvas.stage);
+  const onMove = (e) => {
+    const pos = _clientToWorld(e.clientX, e.clientY);
     if (MM.configureMode) {
       _hideHoverTooltip();
       _renderInspectCursor(pos.x, pos.y);
@@ -558,7 +708,7 @@ export function startPainting() {
     } else {
       clearCursorPreview();
       _renderInspectCursor(pos.x, pos.y);
-      _updateHoverTooltip(pos.x, pos.y, event.clientX ?? 0, event.clientY ?? 0);
+      _updateHoverTooltip(pos.x, pos.y, e.clientX, e.clientY);
     }
   };
 
@@ -569,9 +719,14 @@ export function startPainting() {
     clearCursorPreview();
   };
 
-  canvas.stage.on("mousedown", onDown);
-  canvas.stage.on("mousemove", onMove);
-  canvas.stage.on("mouseup",   onUp);
+  const view = canvas.app.view;
+  // Register pointerdown at document level (capture phase) so it fires BEFORE Foundry's
+  // canvas-level listeners. stopImmediatePropagation() in the handler then prevents
+  // Foundry's rubber-band drag-select from ever starting.
+  document.addEventListener("pointerdown", onDown, { capture: true });
+  view.addEventListener("pointermove", onMove);
+  // Listen on window so pointerup outside the canvas still ends the stroke
+  window.addEventListener("pointerup", onUp);
   MM._paintHandlers = { onDown, onMove, onUp };
 }
 
@@ -584,9 +739,10 @@ export function stopPainting() {
 
   const h = MM._paintHandlers;
   if (h) {
-    canvas.stage.off("mousedown", h.onDown);
-    canvas.stage.off("mousemove", h.onMove);
-    canvas.stage.off("mouseup",   h.onUp);
+    const view = canvas.app?.view;
+    document.removeEventListener("pointerdown", h.onDown, { capture: true });
+    view?.removeEventListener("pointermove", h.onMove);
+    window.removeEventListener("pointerup",  h.onUp);
     MM._paintHandlers = null;
   }
 
@@ -653,6 +809,16 @@ function _applyBrush(pos) {
           changed = true;
         }
       }
+      if (MM.activeFogStatusId) {
+        const partyId = _activePartyId();
+        const existing = MM._pendingHexConfig[key];
+        const currentStatus = existing?.partyStatus?.[partyId] ?? null;
+        if (currentStatus !== MM.activeFogStatusId) {
+          const partyStatus = { ...(existing?.partyStatus ?? {}), [partyId]: MM.activeFogStatusId };
+          MM._pendingHexConfig[key] = { ...(existing ?? {}), partyStatus };
+          changed = true;
+        }
+      }
     }
   }
 
@@ -661,6 +827,7 @@ function _applyBrush(pos) {
   MM._isPainting = true;
   renderTerrainOverlay(MM._pendingTerrain);
   renderRegionOverlay(MM._pendingRegion);
+  if (MM.activeFogStatusId) renderFogOverlay(MM._pendingHexConfig);
 
   clearTimeout(_paintDebounce);
   _paintDebounce = setTimeout(flushPaint, 200);
@@ -699,9 +866,222 @@ export async function flushPaint() {
   MM._isPainting = false;
 }
 
+// ── Fog of War overlay ────────────────────────────────────────────────────────
+
+/** Returns the GM fog opacity as a 0–1 value (reads from mapConfig). */
+export function getFogGmOpacity() {
+  const cfg = getMapConfig();
+  return Math.max(0, Math.min(100, cfg.fogGmOpacity ?? 50)) / 100;
+}
+
+export function renderFogOverlay(hexConfigsOverride = null) {
+  if (!canvas.scene || !MM.fogGfx) return;
+  MM.fogGfx.removeChildren();
+  MM.fogGfx.alpha = 1;
+
+  const cfg = getMapConfig();
+  if (!cfg.fogEnabled) return;
+
+  const isGM   = game.user?.isGM ?? false;
+  if (isGM && !MM.fogVisible) return;
+  const opacity = isGM ? getFogGmOpacity() : 1.0;
+  if (opacity <= 0) return;
+
+  const partyId       = _activePartyId();
+  const statusOptions = getMapStatusOptions();
+  const defaultStatus = statusOptions.find(s => s.default) ?? statusOptions[0];
+  const defaultHasFog = defaultStatus?.fog ?? false;
+
+  const fogByStatus = {};
+  for (const s of statusOptions) fogByStatus[s.id] = !!s.fog;
+
+  const { x, y, width, height } = canvas.dimensions.sceneRect;
+  const hexConfigs = hexConfigsOverride ?? getHexConfigs();
+  const shape      = canvas.grid.getShape();
+
+  // AlphaFilter forces PIXI to render this container to an offscreen texture first,
+  // isolating BLEND_MODES.ERASE so it only erases within this container and never
+  // bleeds through to layers below fogGfx.
+  const container   = new PIXI.Container();
+  container.filters = [new PIXI.AlphaFilter(1)];
+  MM.fogGfx.addChild(container);
+  MM.fogGfx.alpha = opacity;
+
+  const overlayType  = cfg.fogOverlayType ?? "color";
+  const overlayColor = parseInt((cfg.fogOverlayColor ?? "#000000").replace("#", ""), 16);
+  const overlayImage = cfg.fogOverlayImage ?? "";
+
+  if (defaultHasFog) {
+    // ── Full-scene overlay with holes erased for revealed hexes ───────────────
+    if (overlayType === "image" && overlayImage) {
+      const tex    = PIXI.Texture.from(overlayImage);
+      const sprite = new PIXI.Sprite(tex);
+      sprite.x = x; sprite.y = y;
+      sprite.width = width; sprite.height = height;
+      container.addChild(sprite);
+    } else {
+      const gfx = new PIXI.Graphics();
+      gfx.lineStyle(0);
+      gfx.beginFill(overlayColor, 1);
+      gfx.drawRect(x, y, width, height);
+      gfx.endFill();
+      container.addChild(gfx);
+    }
+
+    // Erase hexes whose status has fog: false
+    const eraser = new PIXI.Graphics();
+    eraser.blendMode = PIXI.BLEND_MODES.ERASE;
+    eraser.lineStyle(0);
+    eraser.beginFill(0xffffff, 1);
+    for (const [key, data] of Object.entries(hexConfigs)) {
+      const statusId = getHexStatusForParty(data, partyId);
+      const hasFog   = statusId !== undefined ? (fogByStatus[statusId] ?? defaultHasFog) : defaultHasFog;
+      if (!hasFog) _fogHexPath(eraser, ...key.split(",").map(Number), shape);
+    }
+    eraser.endFill();
+    container.addChild(eraser);
+
+  } else {
+    // ── Draw overlay only on hexes whose status has fog: true ────────────────
+    // Collect fogged hex keys
+    const foggedKeys = [];
+    for (const [key, data] of Object.entries(hexConfigs)) {
+      const statusId = getHexStatusForParty(data, partyId);
+      const hasFog   = statusId !== undefined ? (fogByStatus[statusId] ?? false) : false;
+      if (hasFog) foggedKeys.push(key);
+    }
+
+    if (foggedKeys.length === 0) return;
+
+    if (overlayType === "image" && overlayImage) {
+      // Full-scene image, masked to only the fogged hexes
+      const maskGfx = new PIXI.Graphics();
+      maskGfx.lineStyle(0);
+      maskGfx.beginFill(0xffffff, 1);
+      for (const key of foggedKeys) _fogHexPath(maskGfx, ...key.split(",").map(Number), shape);
+      maskGfx.endFill();
+
+      const tex    = PIXI.Texture.from(overlayImage);
+      const sprite = new PIXI.Sprite(tex);
+      sprite.x = x; sprite.y = y;
+      sprite.width = width; sprite.height = height;
+      sprite.mask = maskGfx;
+
+      container.addChild(maskGfx);
+      container.addChild(sprite);
+    } else {
+      // Color fill on individual fogged hexes
+      const gfx = new PIXI.Graphics();
+      gfx.lineStyle(0);
+      gfx.beginFill(overlayColor, 1);
+      for (const key of foggedKeys) _fogHexPath(gfx, ...key.split(",").map(Number), shape);
+      gfx.endFill();
+      container.addChild(gfx);
+    }
+  }
+}
+
+/** Draws a hex path (no fill/line setup) into an active PIXI.Graphics context. */
+function _fogHexPath(gfx, i, j, shape) {
+  const center = canvas.grid.getCenterPoint({ i, j });
+  if (shape?.length > 0) {
+    gfx.moveTo(center.x + shape[0].x, center.y + shape[0].y);
+    for (let k = 1; k < shape.length; k++) gfx.lineTo(center.x + shape[k].x, center.y + shape[k].y);
+    gfx.closePath();
+  } else {
+    gfx.drawCircle(center.x, center.y, canvas.grid.size / 2);
+  }
+}
+
 // ── Full re-render ────────────────────────────────────────────────────────────
 
 export function renderAllOverlays() {
+  renderTerrainOverlay();
+  renderRegionOverlay();
+}
+
+// ── Auto Vision ───────────────────────────────────────────────────────────────
+
+/**
+ * Called when the active party token moves. If the map is configured for
+ * Auto: Basic vision, reveals all fogged hexes within the configured vision
+ * distance around the new hex position for the given party.
+ *
+ * Only hexes that are currently fogged for this party are updated — already-
+ * revealed hexes are never downgraded.
+ */
+export async function applyAutoVision(partyId, centerI, centerJ) {
+  const mapCfg = getMapConfig();
+  if (!mapCfg.fogEnabled) return;
+  const visionMode = mapCfg.visionMode ?? "manual";
+  if (visionMode !== "auto-basic" && visionMode !== "auto-terrain") return;
+
+  const visionStatusId   = mapCfg.visionStatusId;
+  const enteredEnabled   = !!mapCfg.visionEnteredEnabled;
+  const enteredStatusId  = mapCfg.visionEnteredStatusId;
+
+  // Nothing to do if neither mode has a target status configured
+  if (!visionStatusId && !(enteredEnabled && enteredStatusId)) return;
+
+  const statusOptions = getMapStatusOptions();
+  const configs     = foundry.utils.deepClone(getHexConfigs());
+  let changed       = false;
+  const changedKeys = new Set();
+
+  // Helper: try to upgrade a hex to targetStatusId; mutates configs in-place.
+  const _tryUpgrade = (i, j, targetStatusId) => {
+    if (!targetStatusId) return;
+    const targetTier = _getStatusTier(targetStatusId, statusOptions);
+    if (targetTier < 0) return; // unknown status — skip
+    const key      = cellKey(i, j);
+    const existing = configs[key] ?? {};
+    const curTier  = _getStatusTier(getHexStatusForParty(existing, partyId), statusOptions);
+    if (targetTier <= curTier) return; // already at equal or higher tier — don't downgrade
+    const partyStatus = { ...(existing.partyStatus ?? {}), [partyId]: targetStatusId };
+    configs[key] = { ...existing, partyStatus };
+    changedKeys.add(key);
+    changed = true;
+  };
+
+  // ── Vision range: apply visionStatusId to all hexes within distance ──
+  if (visionStatusId) {
+    if (visionMode === "auto-terrain") {
+      // Vision distance and obstruction tier come from the token's current hex terrain
+      const centerTerrainId = getTerrainCells()[cellKey(centerI, centerJ)];
+      const centerTerrain   = centerTerrainId ? (getTerrainTypes()[centerTerrainId] ?? null) : null;
+      const visionDistance  = Math.max(0, parseInt(centerTerrain?.data?.visionDistance ?? 1) || 0);
+      const tokenObstruction = Math.max(0, parseInt(centerTerrain?.data?.obstructionTier ?? 0) || 0);
+      for (const { i, j } of _getHexesInRangeTerrain(centerI, centerJ, visionDistance, tokenObstruction)) {
+        _tryUpgrade(i, j, visionStatusId);
+      }
+    } else {
+      const visionDistance = Math.max(0, parseInt(mapCfg.visionDistance ?? 1) || 0);
+      for (const { i, j } of _getHexesInRange(centerI, centerJ, visionDistance)) {
+        _tryUpgrade(i, j, visionStatusId);
+      }
+    }
+  }
+
+  // ── Entered cell: apply enteredStatusId to the exact hex stepped on ──
+  // Runs after the range pass so a higher-tier enteredStatus can further
+  // upgrade the center hex that was just written by the range pass.
+  if (enteredEnabled && enteredStatusId) {
+    _tryUpgrade(centerI, centerJ, enteredStatusId);
+  }
+
+  if (!changed) return;
+  await setSceneFlag("hexConfigs", configs);
+
+  // Keep the MM paint buffers in sync so any in-progress or future paint stroke
+  // starts from the post-vision state, not a stale pre-vision snapshot.
+  MM._sentHexConfig = configs;
+  if (MM._pendingHexConfig !== null) {
+    for (const key of changedKeys) {
+      MM._pendingHexConfig[key] = configs[key];
+    }
+  }
+
+  renderFogOverlay();
   renderTerrainOverlay();
   renderRegionOverlay();
 }
@@ -728,4 +1108,93 @@ export function getRegionAtPoint(x, y) {
   const offset   = canvas.grid.getOffset({ x, y });
   const regionId = getRegionCells()[cellKey(offset.i, offset.j)];
   return regionId ? (getRegions()[regionId] ?? null) : null;
+}
+
+// ── Hex data model ────────────────────────────────────────────────────────────
+//
+// Per-hex data lives in hexConfigs[cellKey(i,j)] alongside the existing
+// encounter/tag config.  These fields are managed outside the paint dialog:
+//   hexNumber      — campaign reference string (e.g. "0412")
+//   name           — hex name; editable in Configure dialog AND auto-populated by Location Viewer
+//                    journal lookup ("Unknown" when hexNumber set but no matching page found)
+//   partyStatus    — { [partyId]: string } — per-party fog status id
+//                    (legacy: "status" field on older records is still honoured as a fallback)
+//   journalPageUuid— UUID of a linked JournalEntryPage
+//   notes          — [{ worldTime, partyId, partyName, text }]
+
+/** Returns the active party id directly from settings (avoids circular import with party-manager). */
+function _activePartyId() {
+  return game.settings.get(MODULE_ID, "activePartyId") ?? "";
+}
+
+/**
+ * Returns the fog status id for a hex relative to a specific party.
+ * Reads `hexData.partyStatus[partyId]` first; falls back to the legacy
+ * `hexData.status` field so old data keeps working.
+ */
+export function getHexStatusForParty(hexData, partyId) {
+  if (!hexData) return undefined;
+  if (partyId && hexData.partyStatus) {
+    const ps = hexData.partyStatus[partyId];
+    if (ps !== undefined) return ps;
+  }
+  return hexData.status; // legacy fallback
+}
+
+export const DEFAULT_STATUS_OPTIONS = [
+  { id: "hidden",     label: "Hidden",     default: true,  fog: true  },
+  { id: "discovered", label: "Discovered"                              },
+  { id: "visited",    label: "Visited"                                 },
+  { id: "explored",   label: "Explored"                                },
+];
+
+/** Returns the configured status options for this map, falling back to defaults. */
+export function getMapStatusOptions() {
+  const cfg = getSceneFlag("mapConfig", {}) ?? {};
+  return cfg.statusOptions ?? DEFAULT_STATUS_OPTIONS;
+}
+
+/** Returns the id of the default status, or the first option's id if none is marked. */
+export function getDefaultStatusId() {
+  const opts = getMapStatusOptions();
+  return opts.find(o => o.default)?.id ?? opts[0]?.id ?? null;
+}
+
+/** Returns all stored data for a hex cell (may be empty object). */
+export function getHexData(i, j) {
+  return getHexConfigs()[cellKey(i, j)] ?? {};
+}
+
+/**
+ * Merges data into a hex cell's stored record and persists it.
+ * Pass null as data to delete the cell's record entirely.
+ */
+export async function setHexData(i, j, data) {
+  const key     = cellKey(i, j);
+  const configs = foundry.utils.deepClone(getHexConfigs());
+  if (data === null) {
+    delete configs[key];
+  } else {
+    configs[key] = { ...(configs[key] ?? {}), ...data };
+  }
+  await setSceneFlag("hexConfigs", configs);
+}
+
+/**
+ * Appends a note to a hex cell and persists it.
+ * @param {number} i
+ * @param {number} j
+ * @param {string} text        - Note body
+ * @param {string|null} partyId   - Active party id at time of note
+ * @param {string|null} partyName - Active party name at time of note
+ * @returns {Array} The updated notes array
+ */
+export async function addHexNote(i, j, text, partyId = null, partyName = null) {
+  const key     = cellKey(i, j);
+  const configs = foundry.utils.deepClone(getHexConfigs());
+  if (!configs[key]) configs[key] = {};
+  if (!Array.isArray(configs[key].notes)) configs[key].notes = [];
+  configs[key].notes.push({ worldTime: game.time.worldTime, partyId, partyName, text });
+  await setSceneFlag("hexConfigs", configs);
+  return configs[key].notes;
 }

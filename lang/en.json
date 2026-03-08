@@ -3,7 +3,7 @@
     "Controls": {
       "CampaignMaster": "Campaign Manager",
       "Select": "Select",
-      "HexPreview": "Hex Preview",
+      "LocationViewer": "Location Viewer",
       "TokenTracker": "Token Movement Tracker",
       "MapManager": "Overland Map Manager",
       "PartyManager": "Party Manager"
@@ -56,6 +56,7 @@
       "Delete": "Delete",
       "ToggleTerrain": "Toggle terrain fills",
       "ToggleRegions": "Toggle region borders",
+      "ToggleFog": "Toggle fog overlay (GM only)",
       "PlayersSee": "Players see:",
       "ToggleTerrainPlayers": "Toggle terrain fills for players",
       "ToggleRegionsPlayers": "Toggle region borders for players",
@@ -102,6 +103,12 @@
       "NoInheritedPrimary": "No inherited primary",
       "OnlyOnePrimary": "Only one Primary encounter entry is allowed per level.",
       "TerrainInheritanceUncertain": "Terrain inheritance uncertain in configuration",
+      "HexJournal": "Hex Journal",
+      "HexJournalLabel": "Journal UUID",
+      "HexJournalNotFound": "Journal not found",
+      "StatusOptions": "Hex Status Options",
+      "StatusNewPlaceholder": "New status\u2026",
+      "StatusRestore": "Restore Defaults",
       "Save": "Save",
       "Cancel": "Cancel"
     },
@@ -144,11 +151,6 @@
       "KeywordMatched": "keyword {keyword} matched",
       "BadDie": "Bad encounter die formula:",
       "SubTableNotFound": "Sub-table UUID not found: \"{uuid}\""
-    },
-    "HexPreview": {
-      "Terrain": "Terrain",
-      "Region": "Region",
-      "Encounter": "Encounter"
     },
     "PartyManager": {
       "Title": "Party Manager",
@@ -211,7 +213,6 @@
       "Average": "Average",
       "Total": "Total",
       "RestMacro": "Rest Macro",
-      "RestRestoresMovement": "Rest Restores Movement",
       "OverlandMax": "Overland Max Override",
       "ExplorationMax": "Exploration Max Override",
       "CannotRemoveDefault": "Cannot remove default fields",
