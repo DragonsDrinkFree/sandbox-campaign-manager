@@ -35,6 +35,12 @@ const RESERVED_DERIVED_DEFAULTS = [
   { id: "exploration", label: "Exploration Movement", color: "#8899bb", path: "", derivation: "lowest" },
 ];
 
+// ── Tracker toggle injection ──────────────────────────────────────────────────
+// Injected by sandbox-campaign-manager.js to avoid circular imports.
+
+let _trackerToggleFn = null;
+export function setTrackerToggle(fn) { _trackerToggleFn = fn; }
+
 // ── Public toggle ─────────────────────────────────────────────────────────────
 
 export function togglePartyManagerUI() {
@@ -95,6 +101,10 @@ function _ensurePanel() {
     <div class="cm-panel-header" id="cm-pm-header">
       <span><i class="fa-solid fa-users" style="margin-right:6px;"></i>${game.i18n.localize("CM.PartyManager.Title")}</span>
       <div class="cm-header-actions">
+        <button id="cm-pm-tracker-btn" title="${game.i18n.localize("CM.Controls.TokenTracker")}"
+          class="${game.settings.get(MODULE_ID, "trackerActive") ? "active" : ""}">
+          <i class="fa-solid fa-route"></i>
+        </button>
         <button id="cm-pm-config-btn" title="${game.i18n.localize("CM.PartyManager.Configure")}"><i class="fa-solid fa-gear"></i></button>
         <button id="cm-pm-close-btn"  title="${game.i18n.localize("CM.PartyManager.Close")}"><i class="fa-solid fa-times"></i></button>
       </div>
@@ -377,6 +387,11 @@ function _memberRowHtml(actorId, cfg, slot) {
 function _bindEvents(el) {
   el.querySelector("#cm-pm-close-btn").addEventListener("click", () => _hidePanel());
   el.querySelector("#cm-pm-config-btn").addEventListener("click", () => _openConfigDialog());
+  el.querySelector("#cm-pm-tracker-btn").addEventListener("click", (e) => {
+    const next = !game.settings.get(MODULE_ID, "trackerActive");
+    _trackerToggleFn?.(next);
+    e.currentTarget.classList.toggle("active", next);
+  });
 
   el.querySelector("#cm-pm-select").addEventListener("change", async (e) => {
     await saveActivePartyId(e.target.value);

@@ -6,7 +6,7 @@
 import { openLocationViewer, closeLocationViewer, refreshLocationViewer } from "./tools/location-viewer.js";
 import { startTracker, stopTracker }                     from "./tools/token-tracker.js";
 import { toggleMapManagerUI, refreshPanelLists, closeMapManagerUI } from "./tools/map-manager-ui.js";
-import { togglePartyManagerUI }                          from "./tools/party-manager-ui.js";
+import { togglePartyManagerUI, setTrackerToggle }        from "./tools/party-manager-ui.js";
 import { getActiveParty, getActivePartyId, getParties, saveParties, getPartyConfig } from "./tools/party-manager.js";
 import { startEncounterWatcher }                          from "./tools/encounter-manager.js";
 import {
@@ -120,19 +120,6 @@ Hooks.on("getSceneControlButtons", (controls) => {
           if (active) openLocationViewer(); else closeLocationViewer();
         },
       },
-      "token-tracker": {
-        name:    "token-tracker",
-        title:   game.i18n.localize("CM.Controls.TokenTracker"),
-        icon:    "fa-solid fa-route",
-        order:   2,
-        toggle:  true,
-        active:  game.settings.get(MODULE_ID, "trackerActive"),
-        visible: _isOverlandScene(),
-        onChange: (event, active) => {
-          game.settings.set(MODULE_ID, "trackerActive", active);
-          if (active) _startTracker(); else stopTracker();
-        },
-      },
       "map-manager": {
         name:    "map-manager",
         title:   game.i18n.localize("CM.Controls.MapManager"),
@@ -178,6 +165,10 @@ Hooks.on("renderSceneControls", () => {
 Hooks.once("ready", () => {
   console.log("Campaign Master | Ready.");
   _prevActivePartyId = getActivePartyId();
+  setTrackerToggle((active) => {
+    game.settings.set(MODULE_ID, "trackerActive", active);
+    if (active) _startTracker(); else stopTracker();
+  });
   // canvasReady fires after ready and is authoritative for MM-gated tools;
   // these handle the case where canvasReady fires first on initial load.
   if (game.settings.get(MODULE_ID, "locationViewerActive") && _isOverlandScene()) openLocationViewer();
