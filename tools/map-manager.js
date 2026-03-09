@@ -98,10 +98,13 @@ export function getMapConfig() {
   return { ...cfg, movementType };
 }
 
-// ── Migration: paintedCells → terrainCells ───────────────────────────────────
+// ── Legacy per-scene migration (superseded by migrations.js v1) ──────────────
+// Kept as a safety net for scenes not yet visited before schema v1 ran.
+// Once schemaVersion >= 1 this is a no-op.
 
 export async function migrateIfNeeded() {
   if (!canvas.scene) return;
+  if ((game.settings.get(MODULE_ID, "schemaVersion") ?? 0) >= 1) return;
   const old = canvas.scene.getFlag(MODULE_ID, "paintedCells");
   if (!old) return;
   const hasTerrain = canvas.scene.getFlag(MODULE_ID, "terrainCells");
@@ -109,7 +112,7 @@ export async function migrateIfNeeded() {
     await canvas.scene.setFlag(MODULE_ID, "terrainCells", old);
   }
   await canvas.scene.update({ [`flags.${MODULE_ID}.-=paintedCells`]: null });
-  console.log("Campaign Master | Migrated paintedCells → terrainCells");
+  console.log("Campaign Master | Migrated paintedCells → terrainCells (per-scene fallback)");
 }
 
 // ── BFS brush footprint ───────────────────────────────────────────────────────

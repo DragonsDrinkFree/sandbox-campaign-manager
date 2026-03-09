@@ -12,6 +12,7 @@
 - Adding font size options for tracked resources.
 - Party viewer tracked resources now have multiple rows to help clean up tracked resources.
 - CSS improvements for Map Config Fog Overlay to better display save/cancel buttons.
+- Added Scheme version as an initial step in being migration compatible for future data structure changes.
 
 # v0.2.0
 

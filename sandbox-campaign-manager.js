@@ -8,6 +8,7 @@ import { startTracker, stopTracker }                     from "./tools/token-tra
 import { toggleMapManagerUI, refreshPanelLists, closeMapManagerUI } from "./tools/map-manager-ui.js";
 import { getActiveParty, getActivePartyId, getParties, saveParties, getPartyConfig } from "./tools/party-manager.js";
 import { startEncounterWatcher }                          from "./tools/encounter-manager.js";
+import { runMigrationsIfNeeded }                          from "./tools/migrations.js";
 import {
   MODULE_ID,
   MM,
@@ -69,6 +70,9 @@ Hooks.once("init", () => {
   });
   game.settings.register(MODULE_ID, "campaignOverviewTabs", {
     scope: "client", config: false, type: Object, default: {},
+  });
+  game.settings.register(MODULE_ID, "schemaVersion", {
+    scope: "world", config: false, type: Number, default: 0,
   });
 });
 
@@ -144,8 +148,9 @@ function _setTrackerActive(active) {
   if (active) _startTracker(); else stopTracker();
 }
 
-Hooks.once("ready", () => {
+Hooks.once("ready", async () => {
   console.log("Campaign Master | Ready.");
+  await runMigrationsIfNeeded();
   _prevActivePartyId = getActivePartyId();
   if (_isOverlandScene()) { game.settings.set(MODULE_ID, "trackerActive", true); _startTracker(); }
   startEncounterWatcher({ getResolvedConfig, getMapConfig });
