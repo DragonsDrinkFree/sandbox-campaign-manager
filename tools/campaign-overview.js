@@ -2508,7 +2508,8 @@ function _pmMemberRowHtml(actorId, cfg, slot) {
 
   const img        = actor.img  ?? "icons/svg/mystery-man.svg";
   const name       = actor.name ?? "Unknown";
-  const labelColor = cfg.labelColor ?? "#555555";
+  const labelColor  = cfg.labelColor  ?? "#555555";
+  const statFontSize = cfg.statFontSize ?? 16;
 
   function _renderTrackedField(f) {
     if (f.type === "currmax") {
@@ -2546,7 +2547,7 @@ function _pmMemberRowHtml(actorId, cfg, slot) {
     .map(fields => {
       const parts = fields.map(_renderTrackedField).filter(Boolean);
       return parts.length
-        ? `<div class="cm-pm-member-stats">${parts.join('<span class="cm-pm-stat-dot"> · </span>')}</div>`
+        ? `<div class="cm-pm-member-stats" style="font-size:${statFontSize}px">${parts.join('<span class="cm-pm-stat-dot"> · </span>')}</div>`
         : "";
     })
     .filter(Boolean)
@@ -3061,6 +3062,12 @@ function _pmOpenConfigDialog() {
       <label class="cm-cfg-label-color-row">
         <input type="color" id="cm-cfg-label-color" value="${cfg.labelColor || "#555555"}" title="${game.i18n.localize("CM.PartyConfig.LabelColor")}" />
         <span>${game.i18n.localize("CM.PartyConfig.LabelColor")}</span>
+        <select id="cm-cfg-stat-font-size" class="cm-cfg-stat-font-size-sel" title="Stat font size">
+          <option value="12" ${(cfg.statFontSize ?? 16) === 12 ? "selected" : ""}>Small</option>
+          <option value="15" ${(cfg.statFontSize ?? 16) === 15 ? "selected" : ""}>Medium</option>
+          <option value="19" ${(cfg.statFontSize ?? 16) === 19 ? "selected" : ""}>Large</option>
+        </select>
+        <span style="font-size:10px;color:#666">Font Size</span>
       </label>
       <div id="cm-cfg-tracked-list">${trackedHtml}</div>
     </div>
@@ -3107,13 +3114,14 @@ function _pmOpenConfigDialog() {
             });
           });
           const labelColor           = root.querySelector("#cm-cfg-label-color")?.value ?? "#555555";
+          const statFontSize         = parseInt(root.querySelector("#cm-cfg-stat-font-size")?.value) || 16;
           const restMacro            = root.querySelector("#cm-cfg-rest-macro")?.value.trim() ?? "";
           const restRestoresMovement = root.querySelector("#cm-cfg-rest-movement")?.checked ?? true;
           const overrideOverland     = root.querySelector("#cm-cfg-override-overland")?.checked ?? false;
           const overrideExploration  = root.querySelector("#cm-cfg-override-exploration")?.checked ?? false;
           const existing = getPartyConfig();
           await savePartyConfig({
-            trackedFields: newTracked, derivedFields: newDerived, labelColor,
+            trackedFields: newTracked, derivedFields: newDerived, labelColor, statFontSize,
             restMacro, restRestoresMovement, overrideOverland, overrideExploration,
             overlandMax:    existing.overlandMax    ?? "",
             explorationMax: existing.explorationMax ?? "",

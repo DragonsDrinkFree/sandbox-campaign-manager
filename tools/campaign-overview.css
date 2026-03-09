@@ -904,11 +904,6 @@
   min-height: 0;
 }
 
-/* ── Party member tracked stats ── */
-.cm-pm-member-stats {
-  font-size: 16px;
-}
-
 /* ── Session note — location reference badge ── */
 .cm-sess-note-location {
   display: inline-flex;
