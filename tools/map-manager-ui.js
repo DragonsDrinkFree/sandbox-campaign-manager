@@ -35,6 +35,29 @@ export function closeMapManagerUI() {
   destroyHoverTooltip();
 }
 
+// ── Visibility toggle helpers (also callable from keybindings) ────────────────
+
+export function toggleTerrainVisibility() {
+  MM.terrainVisible = !MM.terrainVisible;
+  game.settings.set(MODULE_ID, "terrainVisible", MM.terrainVisible);
+  if (MM.terrainGfx) MM.terrainGfx.visible = MM.terrainVisible;
+  document.querySelector("#cm-toggle-terrain-vis")?.classList.toggle("active", MM.terrainVisible);
+}
+
+export function toggleRegionVisibility() {
+  MM.regionVisible = !MM.regionVisible;
+  game.settings.set(MODULE_ID, "regionVisible", MM.regionVisible);
+  if (MM.regionGfx) MM.regionGfx.visible = MM.regionVisible;
+  document.querySelector("#cm-toggle-region-vis")?.classList.toggle("active", MM.regionVisible);
+}
+
+export function toggleFogVisibility() {
+  MM.fogVisible = !MM.fogVisible;
+  game.settings.set(MODULE_ID, "fogVisible", MM.fogVisible);
+  renderFogOverlay();
+  document.querySelector("#cm-toggle-fog-vis")?.classList.toggle("active", MM.fogVisible);
+}
+
 // ── Build panel ───────────────────────────────────────────────────────────────
 
 function buildMapManagerUI() {
@@ -190,24 +213,9 @@ function _bindEvents(panel) {
   });
 
   // Visibility toggles
-  panel.querySelector("#cm-toggle-terrain-vis").addEventListener("click", (e) => {
-    MM.terrainVisible = !MM.terrainVisible;
-    game.settings.set(MODULE_ID, "terrainVisible", MM.terrainVisible);
-    if (MM.terrainGfx) MM.terrainGfx.visible = MM.terrainVisible;
-    e.currentTarget.classList.toggle("active", MM.terrainVisible);
-  });
-  panel.querySelector("#cm-toggle-region-vis").addEventListener("click", (e) => {
-    MM.regionVisible = !MM.regionVisible;
-    game.settings.set(MODULE_ID, "regionVisible", MM.regionVisible);
-    if (MM.regionGfx) MM.regionGfx.visible = MM.regionVisible;
-    e.currentTarget.classList.toggle("active", MM.regionVisible);
-  });
-  panel.querySelector("#cm-toggle-fog-vis")?.addEventListener("click", (e) => {
-    MM.fogVisible = !MM.fogVisible;
-    game.settings.set(MODULE_ID, "fogVisible", MM.fogVisible);
-    renderFogOverlay();
-    e.currentTarget.classList.toggle("active", MM.fogVisible);
-  });
+  panel.querySelector("#cm-toggle-terrain-vis").addEventListener("click", () => toggleTerrainVisibility());
+  panel.querySelector("#cm-toggle-region-vis").addEventListener("click", () => toggleRegionVisibility());
+  panel.querySelector("#cm-toggle-fog-vis")?.addEventListener("click", () => toggleFogVisibility());
 
   // Player visibility toggles
   panel.querySelector("#cm-toggle-terrain-players").addEventListener("click", async (e) => {

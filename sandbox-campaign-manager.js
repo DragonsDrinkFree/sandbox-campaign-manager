@@ -5,7 +5,8 @@
 
 import { refreshCampaignOverview, toggleCampaignOverview, closeCampaignOverview } from "./tools/campaign-overview.js";
 import { startTracker, stopTracker }                     from "./tools/token-tracker.js";
-import { toggleMapManagerUI, refreshPanelLists, closeMapManagerUI } from "./tools/map-manager-ui.js";
+import { toggleMapManagerUI, refreshPanelLists, closeMapManagerUI,
+         toggleTerrainVisibility, toggleRegionVisibility, toggleFogVisibility } from "./tools/map-manager-ui.js";
 import { getActiveParty, getActivePartyId, getParties, saveParties, getPartyConfig } from "./tools/party-manager.js";
 import { startEncounterWatcher }                          from "./tools/encounter-manager.js";
 import { runMigrationsIfNeeded }                          from "./tools/migrations.js";
@@ -73,6 +74,37 @@ Hooks.once("init", () => {
   });
   game.settings.register(MODULE_ID, "schemaVersion", {
     scope: "world", config: false, type: Number, default: 0,
+  });
+
+  // ── Keybindings ─────────────────────────────────────────────────────────────
+  game.keybindings.register(MODULE_ID, "toggleCampaignOverview", {
+    name: "CM.Keybinding.ToggleCampaignOverview",
+    editable: [{ key: "KeyF", modifiers: ["Control"] }],
+    onDown: () => { toggleCampaignOverview(); return true; },
+  });
+  game.keybindings.register(MODULE_ID, "toggleMapManager", {
+    name: "CM.Keybinding.ToggleMapManager",
+    editable: [],
+    restricted: true,
+    onDown: () => { toggleMapManagerUI(); return true; },
+  });
+  game.keybindings.register(MODULE_ID, "toggleTerrainVis", {
+    name: "CM.Keybinding.ToggleTerrainVis",
+    editable: [],
+    restricted: true,
+    onDown: () => { toggleTerrainVisibility(); return true; },
+  });
+  game.keybindings.register(MODULE_ID, "toggleRegionVis", {
+    name: "CM.Keybinding.ToggleRegionVis",
+    editable: [],
+    restricted: true,
+    onDown: () => { toggleRegionVisibility(); return true; },
+  });
+  game.keybindings.register(MODULE_ID, "toggleFogVis", {
+    name: "CM.Keybinding.ToggleFogVis",
+    editable: [],
+    restricted: true,
+    onDown: () => { toggleFogVisibility(); return true; },
   });
 });
 

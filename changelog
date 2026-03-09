@@ -13,6 +13,7 @@
 - Party viewer tracked resources now have multiple rows to help clean up tracked resources.
 - CSS improvements for Map Config Fog Overlay to better display save/cancel buttons.
 - Added Scheme version as an initial step in being migration compatible for future data structure changes.
+- Keybind support. Default keybind for campaign overview toggle: ctrl + f
 
 # v0.2.0
 
