@@ -25,6 +25,18 @@
       "path": "lang/en.json"
     }
   ],
+  "packs": [
+    {
+      "name": "sandbox-campaign-manager-guide",
+      "label": "Sandbox Campaign Manager Guide",
+      "path": "packs/sandbox-campaign-manager-guide.db",
+      "type": "JournalEntry",
+      "ownership": {
+        "PLAYER": "OBSERVER",
+        "ASSISTANT": "OWNER"
+      }
+    }
+  ],
   "url": "",
   "manifest": "https://github.com/DragonsDrinkFree/sandbox-campaign-manager/releases/latest/download/module.json",
   "download": "https://github.com/DragonsDrinkFree/sandbox-campaign-manager/releases/latest/download/sandbox-campaign-manager.zip"
