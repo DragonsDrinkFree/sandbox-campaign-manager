@@ -1921,3 +1921,104 @@
   height: 11px;
   margin: 0;
 }
+
+/* ── Tracked field row — new layout with drag handle ── */
+.cm-cfg-field-row {
+  flex-direction: column;
+  gap: 3px;
+}
+
+.cm-cfg-field-drag {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  color: #555;
+  cursor: grab;
+  font-size: 11px;
+  flex-shrink: 0;
+  align-self: flex-start;
+  padding-top: 4px;
+}
+.cm-cfg-field-drag:active { cursor: grabbing; }
+
+.cm-cfg-field-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.cm-cfg-field-top {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: nowrap;
+}
+
+/* Wrap the field-row and drag handle in a flex row */
+.cm-cfg-field-row {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+}
+
+/* Row number label + input */
+.cm-cfg-row-label {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+  font-size: 10px;
+  color: #666;
+  white-space: nowrap;
+}
+.cm-cfg-row-num {
+  width: 32px;
+  height: 22px;
+  background: #1a1a1a;
+  border: 1px solid #3a3a3a;
+  border-radius: 3px;
+  color: #aaa;
+  font-size: 11px;
+  padding: 0 3px;
+  box-sizing: border-box;
+  text-align: center;
+}
+.cm-cfg-row-num:focus { outline: none; border-color: #4a7c4e; }
+
+/* Dragging state */
+.cm-cfg-dragging {
+  opacity: 0.4;
+  border-style: dashed !important;
+}
+
+/* ── Movement Configuration blocks ── */
+.cm-cfg-movement-block {
+  background: #0d0d0d;
+  border: 1px solid #2a2a2a;
+  border-radius: 4px;
+  padding: 6px 8px;
+  margin-bottom: 6px;
+}
+.cm-cfg-movement-block-hdr {
+  font-size: 10px;
+  font-weight: 600;
+  color: #8899bb;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  margin-bottom: 5px;
+}
+/* The derived row inside movement blocks is borderless (already has block border) */
+.cm-cfg-movement-block .cm-cfg-derived-row {
+  background: transparent;
+  border: none;
+  padding: 0;
+  margin-bottom: 4px;
+}
+.cm-cfg-movement-override {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid #222;
+}

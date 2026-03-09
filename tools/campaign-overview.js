@@ -2198,10 +2198,9 @@ function _renderPartyTab(panel) {
 function _partyTabHTML() {
   return `
     <div class="cm-pm-body">
-      <!-- Party selector + CRUD -->
+      <!-- Party CRUD -->
       <div class="cm-pm-section">
         <div class="cm-pm-row">
-          <select id="cm-co-pm-select" class="cm-pm-select"></select>
           <button id="cm-co-pm-new-btn"    class="cm-pm-icon-btn" title="${game.i18n.localize("CM.PartyManager.NewParty")}"><i class="fa-solid fa-plus"></i></button>
           <button id="cm-co-pm-rename-btn" class="cm-pm-icon-btn" title="${game.i18n.localize("CM.PartyManager.RenameParty")}"><i class="fa-solid fa-pen"></i></button>
           <button id="cm-co-pm-delete-btn" class="cm-pm-icon-btn cm-pm-danger" title="${game.i18n.localize("CM.PartyManager.DeleteParty")}"><i class="fa-solid fa-trash"></i></button>
@@ -2259,11 +2258,6 @@ function _partyTabHTML() {
 }
 
 function _bindPartyTabEvents(panel) {
-  panel.querySelector("#cm-co-pm-select").addEventListener("change", async (e) => {
-    await saveActivePartyId(e.target.value);
-    _pmRender();
-  });
-
   panel.querySelector("#cm-co-pm-new-btn").addEventListener("click",    () => _pmPromptNewParty());
   panel.querySelector("#cm-co-pm-rename-btn").addEventListener("click", () => _pmPromptRenameParty());
   panel.querySelector("#cm-co-pm-delete-btn").addEventListener("click", () => _pmPromptDeleteParty());
@@ -2322,16 +2316,8 @@ function _pmRender() {
 function _pmRenderSelector() {
   const panel  = _pmPanel();
   if (!panel) return;
-  const sel      = panel.querySelector("#cm-co-pm-select");
   const parties  = getParties();
   const activeId = getActivePartyId();
-
-  sel.innerHTML = `<option value="">${game.i18n.localize("CM.PartyManager.NoActiveParty")}</option>` +
-    Object.values(parties)
-      .sort((a, b) => a.name.localeCompare(b.name))
-      .map(p => `<option value="${p.id}" ${p.id === activeId ? "selected" : ""}>${p.name}</option>`)
-      .join("");
-
   const hasParty = !!(activeId && parties[activeId]);
   panel.querySelector("#cm-co-pm-rename-btn").disabled = !hasParty;
   panel.querySelector("#cm-co-pm-delete-btn").disabled = !hasParty;
@@ -2468,36 +2454,48 @@ function _pmMemberRowHtml(actorId, cfg, slot) {
   const img        = actor.img  ?? "icons/svg/mystery-man.svg";
   const name       = actor.name ?? "Unknown";
   const labelColor = cfg.labelColor ?? "#555555";
-  const parts      = (cfg.trackedFields ?? [])
-    .filter(f => f.path?.trim())
-    .map(f => {
-      if (f.type === "currmax") {
-        const val    = getActorStat(actor, f.path);
-        const valMax = f.pathMax?.trim() ? getActorStat(actor, f.pathMax) : null;
-        if (val == null && valMax == null) return null;
-        const maxColor = f.colorMax || "#aa3030";
-        const lbl = f.label ? `<span style="color:${labelColor}">${f.label}: </span>` : "";
-        let s = lbl;
-        if (val    != null) s += `<span style="color:${f.color || "#e04040"};font-weight:600">${val}</span>`;
-        if (val    != null && valMax != null) s += `<span class="cm-pm-stat-sep" style="color:${labelColor}"> / </span>`;
-        if (valMax != null) s += `<span style="color:${maxColor}">${valMax}</span>`;
-        if (f.showPct && val != null && valMax != null && Number(valMax) !== 0) {
-          const pct = Math.round(Number(val) / Number(valMax) * 100);
-          s += ` <span style="color:${maxColor};font-size:9px">(${pct}%)</span>`;
-        }
-        return s;
-      } else {
-        const val = getActorStat(actor, f.path);
-        if (val == null) return null;
-        const lbl = f.label ? `<span style="color:${labelColor}">${f.label}: </span>` : "";
-        return `${lbl}<span style="color:${f.color || "#aaa"}">${val}</span>`;
-      }
-    })
-    .filter(Boolean);
 
-  const statsHtml = parts.length
-    ? `<div class="cm-pm-member-stats">${parts.join('<span class="cm-pm-stat-dot"> · </span>')}</div>`
-    : "";
+  function _renderTrackedField(f) {
+    if (f.type === "currmax") {
+      const val    = getActorStat(actor, f.path);
+      const valMax = f.pathMax?.trim() ? getActorStat(actor, f.pathMax) : null;
+      if (val == null && valMax == null) return null;
+      const maxColor = f.colorMax || "#aa3030";
+      const lbl = f.label ? `<span style="color:${labelColor}">${f.label}: </span>` : "";
+      let s = lbl;
+      if (val    != null) s += `<span style="color:${f.color || "#e04040"};font-weight:600">${val}</span>`;
+      if (val    != null && valMax != null) s += `<span class="cm-pm-stat-sep" style="color:${labelColor}"> / </span>`;
+      if (valMax != null) s += `<span style="color:${maxColor}">${valMax}</span>`;
+      if (f.showPct && val != null && valMax != null && Number(valMax) !== 0) {
+        const pct = Math.round(Number(val) / Number(valMax) * 100);
+        s += ` <span style="color:${maxColor};font-size:9px">(${pct}%)</span>`;
+      }
+      return s;
+    } else {
+      const val = getActorStat(actor, f.path);
+      if (val == null) return null;
+      const lbl = f.label ? `<span style="color:${labelColor}">${f.label}: </span>` : "";
+      return `${lbl}<span style="color:${f.color || "#aaa"}">${val}</span>`;
+    }
+  }
+
+  // Group fields by row number (preserving order), render each group on its own line
+  const rowMap = new Map();
+  (cfg.trackedFields ?? []).filter(f => f.path?.trim()).forEach(f => {
+    const r = f.row ?? 1;
+    if (!rowMap.has(r)) rowMap.set(r, []);
+    rowMap.get(r).push(f);
+  });
+
+  const statsHtml = [...rowMap.values()]
+    .map(fields => {
+      const parts = fields.map(_renderTrackedField).filter(Boolean);
+      return parts.length
+        ? `<div class="cm-pm-member-stats">${parts.join('<span class="cm-pm-stat-dot"> · </span>')}</div>`
+        : "";
+    })
+    .filter(Boolean)
+    .join("");
 
   return `<div class="cm-pm-member-row">
     <img class="cm-pm-avatar" src="${img}" title="${name}" data-actorid="${actorId}" />
@@ -2770,32 +2768,42 @@ function _pmComputeDerived(field, party) {
 // ── Party config dialog ────────────────────────────────────────────────────────
 
 function _pmTrackedFieldRowHtml(f) {
-  const cm = f.type === "currmax";
-  return `<div class="cm-cfg-field-row" data-id="${f.id}">
-    <select class="cm-cfg-type">
-      <option value="single"  ${!cm ? "selected" : ""}>${game.i18n.localize("CM.PartyConfig.TypeSingle")}</option>
-      <option value="currmax" ${ cm ? "selected" : ""}>${game.i18n.localize("CM.PartyConfig.TypeCurrMax")}</option>
-    </select>
-    <div class="cm-cfg-colors">
-      <input type="color" class="cm-cfg-color"     value="${f.color    || "#aaaaaa"}" title="${game.i18n.localize("CM.PartyConfig.ValueColor")}" />
-      <input type="color" class="cm-cfg-color-max" value="${f.colorMax || "#666666"}" title="${game.i18n.localize("CM.PartyConfig.MaxColor")}" style="visibility:${cm ? "visible" : "hidden"}" />
-    </div>
-    <input type="text" class="cm-cfg-label" value="${(f.label || "").replace(/"/g, "&quot;")}" placeholder="${game.i18n.localize("CM.PartyConfig.Label")}" />
-    <div class="cm-cfg-paths">
-      <div class="cm-cfg-path-row">
-        <input type="text" class="cm-cfg-path" value="${(f.path || "").replace(/"/g, "&quot;")}" placeholder="${game.i18n.localize("CM.PartyConfig.DotPath")}" />
-        <button class="cm-cfg-path-inspect" type="button" title="${game.i18n.localize("CM.PartyConfig.BrowseAttributes")}"><i class="fa-solid fa-eye"></i></button>
+  const cm  = f.type === "currmax";
+  const row = f.row ?? 1;
+  return `<div class="cm-cfg-field-row" data-id="${f.id}" draggable="true">
+    <span class="cm-cfg-field-drag" title="Drag to reorder"><i class="fa-solid fa-grip-vertical"></i></span>
+    <div class="cm-cfg-field-main">
+      <div class="cm-cfg-field-top">
+        <select class="cm-cfg-type">
+          <option value="single"  ${!cm ? "selected" : ""}>${game.i18n.localize("CM.PartyConfig.TypeSingle")}</option>
+          <option value="currmax" ${ cm ? "selected" : ""}>${game.i18n.localize("CM.PartyConfig.TypeCurrMax")}</option>
+        </select>
+        <div class="cm-cfg-colors">
+          <input type="color" class="cm-cfg-color"     value="${f.color    || "#aaaaaa"}" title="${game.i18n.localize("CM.PartyConfig.ValueColor")}" />
+          <input type="color" class="cm-cfg-color-max" value="${f.colorMax || "#666666"}" title="${game.i18n.localize("CM.PartyConfig.MaxColor")}" style="visibility:${cm ? "visible" : "hidden"}" />
+        </div>
+        <input type="text" class="cm-cfg-label" value="${(f.label || "").replace(/"/g, "&quot;")}" placeholder="${game.i18n.localize("CM.PartyConfig.Label")}" />
+        <label class="cm-cfg-row-label" title="Display row — fields with the same number share a line">
+          <span>Row</span>
+          <input type="number" class="cm-cfg-row-num" min="1" max="9" step="1" value="${row}" />
+        </label>
+        <button class="cm-cfg-remove" title="${game.i18n.localize("CM.PartyConfig.Remove")}">×</button>
       </div>
-      <div class="cm-cfg-path-row cm-cfg-max-row" style="display:${cm ? "" : "none"}">
-        <input type="text" class="cm-cfg-path-max" value="${(f.pathMax || "").replace(/"/g, "&quot;")}" placeholder="${game.i18n.localize("CM.PartyConfig.MaxPath")}" />
-        <button class="cm-cfg-path-inspect" type="button" title="${game.i18n.localize("CM.PartyConfig.BrowseAttributes")}"><i class="fa-solid fa-eye"></i></button>
+      <div class="cm-cfg-paths">
+        <div class="cm-cfg-path-row">
+          <input type="text" class="cm-cfg-path" value="${(f.path || "").replace(/"/g, "&quot;")}" placeholder="${game.i18n.localize("CM.PartyConfig.DotPath")}" />
+          <button class="cm-cfg-path-inspect" type="button" title="${game.i18n.localize("CM.PartyConfig.BrowseAttributes")}"><i class="fa-solid fa-eye"></i></button>
+        </div>
+        <div class="cm-cfg-path-row cm-cfg-max-row" style="display:${cm ? "" : "none"}">
+          <input type="text" class="cm-cfg-path-max" value="${(f.pathMax || "").replace(/"/g, "&quot;")}" placeholder="${game.i18n.localize("CM.PartyConfig.MaxPath")}" />
+          <button class="cm-cfg-path-inspect" type="button" title="${game.i18n.localize("CM.PartyConfig.BrowseAttributes")}"><i class="fa-solid fa-eye"></i></button>
+        </div>
+        <label class="cm-cfg-max-row cm-cfg-pct-label" style="display:${cm ? "flex" : "none"}">
+          <input type="checkbox" class="cm-cfg-show-pct" ${f.showPct ? "checked" : ""} />
+          <span>${game.i18n.localize("CM.PartyConfig.ShowPercent")}</span>
+        </label>
       </div>
-      <label class="cm-cfg-max-row cm-cfg-pct-label" style="display:${cm ? "flex" : "none"}">
-        <input type="checkbox" class="cm-cfg-show-pct" ${f.showPct ? "checked" : ""} />
-        <span>${game.i18n.localize("CM.PartyConfig.ShowPercent")}</span>
-      </label>
     </div>
-    <button class="cm-cfg-remove" title="${game.i18n.localize("CM.PartyConfig.Remove")}">×</button>
   </div>`;
 }
 
@@ -2938,7 +2946,11 @@ function _pmOpenConfigDialog() {
 
   const trackedHtml = tracked.map(_pmTrackedFieldRowHtml).join("") ||
     `<div class="cm-pm-empty" id="cm-cfg-tracked-empty">${game.i18n.localize("CM.PartyConfig.NoFields")}</div>`;
-  const derivedHtml = derived.map(f => _pmDerivedFieldRowHtml(f, _CO_PM_RESERVED_DERIVED_IDS.has(f.id))).join("");
+  // Reserved movement fields go into the Movement Configuration section; only show non-reserved in derived list
+  const overlandDerived    = derived.find(f => f.id === "overland")    ?? _CO_PM_RESERVED_DERIVED_DEFAULTS.find(f => f.id === "overland");
+  const explorationDerived = derived.find(f => f.id === "exploration") ?? _CO_PM_RESERVED_DERIVED_DEFAULTS.find(f => f.id === "exploration");
+  const nonReservedDerived = derived.filter(f => !_CO_PM_RESERVED_DERIVED_IDS.has(f.id));
+  const derivedHtml = nonReservedDerived.map(f => _pmDerivedFieldRowHtml(f, false)).join("");
   const restRestoresMovement = cfg.restRestoresMovement !== false;
 
   const content = `<div class="cm-cfg-dialog">
@@ -2965,17 +2977,25 @@ function _pmOpenConfigDialog() {
     </div>
     <div class="cm-cfg-section">
       <div class="cm-cfg-section-hdr">
-        <span>${game.i18n.localize("CM.PartyConfig.MovementOverrides")}</span>
-        <span class="cm-cfg-hint">Fixed maximums — bypasses derived calculation</span>
+        <span>Movement Configuration</span>
+        <span class="cm-cfg-hint">Derived calculation and optional fixed maximum override</span>
       </div>
-      <label class="cm-cfg-label-color-row">
-        <input type="checkbox" id="cm-cfg-override-overland" ${cfg.overrideOverland ? "checked" : ""} />
-        <span>${game.i18n.localize("CM.PartyConfig.OverlandMax")}</span>
-      </label>
-      <label class="cm-cfg-label-color-row">
-        <input type="checkbox" id="cm-cfg-override-exploration" ${cfg.overrideExploration ? "checked" : ""} />
-        <span>${game.i18n.localize("CM.PartyConfig.ExplorationMax")}</span>
-      </label>
+      <div class="cm-cfg-movement-block">
+        <div class="cm-cfg-movement-block-hdr">Overland Movement</div>
+        ${_pmDerivedFieldRowHtml(overlandDerived, true)}
+        <label class="cm-cfg-label-color-row cm-cfg-movement-override">
+          <input type="checkbox" id="cm-cfg-override-overland" ${cfg.overrideOverland ? "checked" : ""} />
+          <span>Fixed Maximum — overrides derived calculation</span>
+        </label>
+      </div>
+      <div class="cm-cfg-movement-block">
+        <div class="cm-cfg-movement-block-hdr">Exploration Movement</div>
+        ${_pmDerivedFieldRowHtml(explorationDerived, true)}
+        <label class="cm-cfg-label-color-row cm-cfg-movement-override">
+          <input type="checkbox" id="cm-cfg-override-exploration" ${cfg.overrideExploration ? "checked" : ""} />
+          <span>Fixed Maximum — overrides derived calculation</span>
+        </label>
+      </div>
     </div>
     <div class="cm-cfg-section">
       <div class="cm-cfg-section-hdr">
@@ -2995,7 +3015,7 @@ function _pmOpenConfigDialog() {
         <span class="cm-cfg-hint">Computed from all members · shown on party token</span>
         <button id="cm-cfg-add-derived" class="cm-cfg-add-btn" title="${game.i18n.localize("CM.PartyConfig.AddDerivedField")}"><i class="fa-solid fa-plus"></i></button>
       </div>
-      <div id="cm-cfg-derived-list">${derivedHtml}</div>
+      <div id="cm-cfg-derived-list">${derivedHtml || `<div class="cm-pm-empty" id="cm-cfg-derived-empty">${game.i18n.localize("CM.PartyConfig.NoFields")}</div>`}</div>
     </div>
   </div>`;
 
@@ -3018,6 +3038,7 @@ function _pmOpenConfigDialog() {
               colorMax: row.querySelector(".cm-cfg-color-max").value,
               pathMax:  row.querySelector(".cm-cfg-path-max").value.trim(),
               showPct:  row.querySelector(".cm-cfg-show-pct")?.checked ?? false,
+              row:      Number(row.querySelector(".cm-cfg-row-num")?.value ?? 1) || 1,
             });
           });
           const newDerived = [];
@@ -3059,7 +3080,7 @@ function _pmOpenConfigDialog() {
     if (!root) return;
 
     root.querySelector("#cm-cfg-add-tracked")?.addEventListener("click", () => {
-      const f = { id: foundry.utils.randomID(6), type: "single", label: "", color: "#aaaaaa", path: "", colorMax: "#666666", pathMax: "" };
+      const f = { id: foundry.utils.randomID(6), type: "single", label: "", color: "#aaaaaa", path: "", colorMax: "#666666", pathMax: "", row: 1 };
       const container = root.querySelector("#cm-cfg-tracked-list");
       container.querySelector("#cm-cfg-tracked-empty")?.remove();
       container.insertAdjacentHTML("beforeend", _pmTrackedFieldRowHtml(f));
@@ -3068,7 +3089,9 @@ function _pmOpenConfigDialog() {
 
     root.querySelector("#cm-cfg-add-derived")?.addEventListener("click", () => {
       const f = { id: foundry.utils.randomID(6), derivation: "lowest", label: "", color: "#8899bb", path: "" };
-      root.querySelector("#cm-cfg-derived-list").insertAdjacentHTML("beforeend", _pmDerivedFieldRowHtml(f, false));
+      const container = root.querySelector("#cm-cfg-derived-list");
+      container.querySelector("#cm-cfg-derived-empty")?.remove();
+      container.insertAdjacentHTML("beforeend", _pmDerivedFieldRowHtml(f, false));
     });
 
     root.querySelector("#cm-cfg-derived-list")?.addEventListener("click", (e) => {
@@ -3077,6 +3100,29 @@ function _pmOpenConfigDialog() {
     });
 
     root.querySelectorAll(".cm-cfg-field-row").forEach(row => _pmBindTrackedRowEvents(row));
+
+    // Drag-to-reorder tracked fields
+    const trackedList = root.querySelector("#cm-cfg-tracked-list");
+    let _tfDragSrc = null;
+    trackedList?.addEventListener("dragstart", (e) => {
+      const row = e.target.closest(".cm-cfg-field-row");
+      if (!row) return;
+      _tfDragSrc = row;
+      row.classList.add("cm-cfg-dragging");
+      e.dataTransfer.effectAllowed = "move";
+    });
+    trackedList?.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      const row = e.target.closest(".cm-cfg-field-row");
+      if (!row || row === _tfDragSrc) return;
+      const rect = row.getBoundingClientRect();
+      if (e.clientY < rect.top + rect.height / 2) trackedList.insertBefore(_tfDragSrc, row);
+      else row.after(_tfDragSrc);
+    });
+    trackedList?.addEventListener("dragend", () => {
+      _tfDragSrc?.classList.remove("cm-cfg-dragging");
+      _tfDragSrc = null;
+    });
 
     root.querySelector("#cm-cfg-rest-macro-pick")?.addEventListener("click", (e) => {
       e.preventDefault();
