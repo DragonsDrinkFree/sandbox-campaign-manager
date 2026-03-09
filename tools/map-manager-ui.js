@@ -101,6 +101,17 @@ function _panelHTML() {
     </div>
   </div>
 
+  <div class="cm-panel-tabs">
+    <button class="cm-panel-tab active" data-tab="paint">
+      <i class="fa-solid fa-paintbrush"></i> Paint
+    </button>
+    <button class="cm-panel-tab" data-tab="import-export">
+      <i class="fa-solid fa-arrows-rotate"></i> Import / Export
+    </button>
+  </div>
+
+  <div class="cm-panel-tab-body" id="cm-tab-paint">
+
   <div class="cm-player-vis-row">
     <span>${game.i18n.localize("CM.MapManager.PlayersSee")}</span>
     <button id="cm-toggle-terrain-players" title="${game.i18n.localize("CM.MapManager.ToggleTerrainPlayers")}"
@@ -201,12 +212,78 @@ function _panelHTML() {
   </div>
 
   <div id="cm-active-label" class="cm-active-label">${game.i18n.localize("CM.MapManager.SelectHint")}</div>
+
+  </div>
+
+  <div class="cm-panel-tab-body" id="cm-tab-import-export" style="display:none">
+
+  <div class="cm-ie-blurb">This functionality allows you to import/export configuration options from an exported file or from an existing scene.</div>
+
+  <div class="cm-ie-sections">
+    <div class="cm-ie-group">
+      <label class="cm-ie-group-title">
+        <input type="checkbox" class="cm-ie-section-all" data-section="mapConfig" checked> Map Configuration
+      </label>
+      <label class="cm-ie-option"><input type="checkbox" class="cm-ie-check" data-section="mapConfig" data-field="hexJournalId" checked> Linked Map Journal</label>
+      <label class="cm-ie-option"><input type="checkbox" class="cm-ie-check" data-section="mapConfig" data-field="tags" checked> Tags</label>
+      <label class="cm-ie-option"><input type="checkbox" class="cm-ie-check" data-section="mapConfig" data-field="encounters" checked> Encounter Tables</label>
+      <label class="cm-ie-option"><input type="checkbox" class="cm-ie-check" data-section="mapConfig" data-field="statusOptions" checked> Location Status</label>
+      <label class="cm-ie-option"><input type="checkbox" class="cm-ie-check" data-section="mapConfig" data-field="fog" checked> Fog Overlay Configuration</label>
+      <label class="cm-ie-option"><input type="checkbox" class="cm-ie-check" data-section="mapConfig" data-field="vision" checked> Vision</label>
+    </div>
+    <div class="cm-ie-group">
+      <label class="cm-ie-group-title">
+        <input type="checkbox" class="cm-ie-section-all" data-section="terrain" checked> Terrain
+      </label>
+      <label class="cm-ie-option"><input type="checkbox" class="cm-ie-check" data-section="terrain" data-field="basic" checked> Basic Configuration</label>
+      <label class="cm-ie-option"><input type="checkbox" class="cm-ie-check" data-section="terrain" data-field="encounters" checked> Encounters</label>
+    </div>
+    <div class="cm-ie-group">
+      <label class="cm-ie-group-title">
+        <input type="checkbox" class="cm-ie-section-all" data-section="region" checked> Regions
+      </label>
+      <label class="cm-ie-option"><input type="checkbox" class="cm-ie-check" data-section="region" data-field="basic" checked> Basic Configuration</label>
+      <label class="cm-ie-option"><input type="checkbox" class="cm-ie-check" data-section="region" data-field="encounters" checked> Encounter Tables</label>
+    </div>
+  </div>
+
+  <div class="cm-ie-clear-row">
+    <label class="cm-ie-option">
+      <input type="checkbox" id="cm-ie-clear">
+      Clear selected sections before importing
+    </label>
+  </div>
+
+  <div class="cm-ie-actions">
+    <button id="cm-ie-import-scene" class="cm-ie-btn">
+      <i class="fa-solid fa-map"></i> Import from Scene
+    </button>
+    <button id="cm-ie-import-file" class="cm-ie-btn">
+      <i class="fa-solid fa-file-import"></i> Import from File
+    </button>
+    <input type="file" id="cm-ie-file-input" accept=".json" style="display:none">
+    <button id="cm-ie-export" class="cm-ie-btn cm-ie-btn-export">
+      <i class="fa-solid fa-file-export"></i> Export to File
+    </button>
+  </div>
+
+  </div>
   `;
 }
 
 // ── Event binding ─────────────────────────────────────────────────────────────
 
 function _bindEvents(panel) {
+  // Panel tab switching
+  panel.querySelectorAll(".cm-panel-tab").forEach(tab => {
+    tab.addEventListener("click", () => {
+      panel.querySelectorAll(".cm-panel-tab").forEach(t => t.classList.remove("active"));
+      panel.querySelectorAll(".cm-panel-tab-body").forEach(b => { b.style.display = "none"; });
+      tab.classList.add("active");
+      panel.querySelector(`#cm-tab-${tab.dataset.tab}`).style.display = "";
+    });
+  });
+
   // Close
   panel.querySelector("#cm-close-mm").addEventListener("click", () => {
     panel.remove(); stopPainting(); destroyHoverTooltip();
@@ -415,6 +492,58 @@ function _bindEvents(panel) {
     if (confirmed.hexConfig) { clears.push(setSceneFlag("hexConfigs",   {})); renderHexConfigOverlay({}); }
     await Promise.all(clears);
   });
+
+  // ── Import / Export ──────────────────────────────────────────────────────────
+
+  // Section-level "select all" checkboxes
+  panel.querySelectorAll(".cm-ie-section-all").forEach(master => {
+    // Keep master in sync when children change
+    const _syncMaster = () => {
+      const children = [...panel.querySelectorAll(`.cm-ie-check[data-section="${master.dataset.section}"]`)];
+      const allChecked = children.every(c => c.checked);
+      const someChecked = children.some(c => c.checked);
+      master.checked = allChecked;
+      master.indeterminate = !allChecked && someChecked;
+    };
+    panel.querySelectorAll(`.cm-ie-check[data-section="${master.dataset.section}"]`).forEach(child => {
+      child.addEventListener("change", _syncMaster);
+    });
+    // Master toggles all children
+    master.addEventListener("change", () => {
+      panel.querySelectorAll(`.cm-ie-check[data-section="${master.dataset.section}"]`)
+        .forEach(child => { child.checked = master.checked; });
+    });
+  });
+
+  panel.querySelector("#cm-ie-import-scene").addEventListener("click", () => _ieImportFromScene(panel));
+  panel.querySelector("#cm-ie-import-file").addEventListener("click", () => {
+    new Dialog({
+      title: "Import from File",
+      content: `<p style="margin:8px 0"><i class="fa-solid fa-triangle-exclamation" style="color:#c8a84b"></i> <b>Warning:</b> Importing a file will import all data contained in the export.</p>`,
+      buttons: {
+        confirm: { label: "Continue", callback: () => panel.querySelector("#cm-ie-file-input").click() },
+        cancel:  { label: "Cancel" },
+      },
+      default: "confirm",
+    }).render(true);
+  });
+  panel.querySelector("#cm-ie-file-input").addEventListener("change", (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async (ev) => {
+      try {
+        const data = JSON.parse(ev.target.result);
+        e.target.value = "";
+        await _ieApplyImport(data, panel);
+      } catch (err) {
+        ui.notifications.error("Campaign Manager | Invalid import file.");
+        console.error(err);
+      }
+    };
+    reader.readAsText(file);
+  });
+  panel.querySelector("#cm-ie-export").addEventListener("click", () => _ieExport(panel));
 }
 
 // ── Refresh helpers ───────────────────────────────────────────────────────────
@@ -1607,6 +1736,257 @@ function _makeDraggable(panel, handle) {
     };
     document.addEventListener("mousemove", onMove);
     document.addEventListener("mouseup",   onUp);
+  });
+}
+
+// ── Import / Export helpers ───────────────────────────────────────────────────
+
+function _ieGetSelections(panel) {
+  const sel = { mapConfig: {}, terrain: {}, region: {} };
+  panel.querySelectorAll(".cm-ie-check").forEach(cb => {
+    if (!sel[cb.dataset.section]) sel[cb.dataset.section] = {};
+    sel[cb.dataset.section][cb.dataset.field] = cb.checked;
+  });
+  return sel;
+}
+
+function _ieBuildExportData(sourceMapConfig, sourceTerrainTypes, sourceRegions, sel) {
+  const out = { version: 1, source: "sandbox-campaign-manager" };
+
+  // Map Config
+  const mc = sourceMapConfig ?? {};
+  const mcOut = {};
+  if (sel.mapConfig.hexJournalId) mcOut.hexJournalId = mc.hexJournalId ?? null;
+  if (sel.mapConfig.tags)         mcOut.tags         = mc.tags ?? [];
+  if (sel.mapConfig.encounters)   mcOut.encounters   = mc.encounters ?? [];
+  if (sel.mapConfig.statusOptions) mcOut.statusOptions = mc.statusOptions ?? [];
+  if (sel.mapConfig.fog) {
+    mcOut.fogEnabled      = mc.fogEnabled ?? false;
+    mcOut.fogGmOpacity    = mc.fogGmOpacity ?? 0;
+    mcOut.fogOverlayType  = mc.fogOverlayType ?? "color";
+    mcOut.fogOverlayColor = mc.fogOverlayColor ?? "#000000";
+    mcOut.fogOverlayImage = mc.fogOverlayImage ?? "";
+  }
+  if (sel.mapConfig.vision) {
+    mcOut.visionMode            = mc.visionMode ?? "manual";
+    mcOut.visionDistance        = mc.visionDistance ?? 1;
+    mcOut.visionStatusId        = mc.visionStatusId ?? "";
+    mcOut.visionEnteredEnabled  = mc.visionEnteredEnabled ?? false;
+    mcOut.visionEnteredStatusId = mc.visionEnteredStatusId ?? "";
+  }
+  if (Object.keys(mcOut).length) out.mapConfig = mcOut;
+
+  // Terrain types
+  const tt = sourceTerrainTypes ?? {};
+  const ttOut = {};
+  for (const [id, t] of Object.entries(tt)) {
+    const entry = {};
+    if (sel.terrain.basic) {
+      entry.name  = t.name;
+      entry.color = t.color;
+      entry.data  = {
+        movementCost:    t.data?.movementCost ?? 1,
+        visionDistance:  t.data?.visionDistance ?? 0,
+        obstructionTier: t.data?.obstructionTier ?? 0,
+        tags:            t.data?.tags ?? [],
+      };
+    }
+    if (sel.terrain.encounters) {
+      if (!entry.data) entry.data = {};
+      entry.data.encounters = t.data?.encounters ?? [];
+    }
+    if (Object.keys(entry).length) ttOut[id] = { ...entry, id };
+  }
+  if (Object.keys(ttOut).length) out.terrainTypes = ttOut;
+
+  // Regions
+  const rg = sourceRegions ?? {};
+  const rgOut = {};
+  for (const [id, r] of Object.entries(rg)) {
+    const entry = {};
+    if (sel.region.basic) {
+      entry.name  = r.name;
+      entry.color = r.color;
+      entry.data  = { tags: r.data?.tags ?? [] };
+    }
+    if (sel.region.encounters) {
+      if (!entry.data) entry.data = {};
+      entry.data.encounters = r.data?.encounters ?? [];
+    }
+    if (Object.keys(entry).length) rgOut[id] = { ...entry, id };
+  }
+  if (Object.keys(rgOut).length) out.regions = rgOut;
+
+  return out;
+}
+
+async function _ieApplyImport(data, panel) {
+  if (data.source !== "sandbox-campaign-manager" || data.version !== 1) {
+    ui.notifications.error("Campaign Manager | File is not a valid Campaign Manager export.");
+    return;
+  }
+
+  const sel        = _ieGetSelections(panel);
+  const clearFirst = panel.querySelector("#cm-ie-clear")?.checked ?? false;
+
+  // ── Map Config ───────────────────────────────────────────────────────────────
+  if (data.mapConfig) {
+    const current = getMapConfig() ?? {};
+    const merged  = clearFirst ? {} : { ...current };
+
+    if (sel.mapConfig.hexJournalId && "hexJournalId" in data.mapConfig)
+      merged.hexJournalId = data.mapConfig.hexJournalId;
+    if (sel.mapConfig.tags && data.mapConfig.tags !== undefined)
+      merged.tags = data.mapConfig.tags;
+    if (sel.mapConfig.encounters && data.mapConfig.encounters !== undefined)
+      merged.encounters = data.mapConfig.encounters;
+    if (sel.mapConfig.statusOptions && data.mapConfig.statusOptions !== undefined)
+      merged.statusOptions = data.mapConfig.statusOptions;
+    if (sel.mapConfig.fog) {
+      if (data.mapConfig.fogEnabled     !== undefined) merged.fogEnabled     = data.mapConfig.fogEnabled;
+      if (data.mapConfig.fogGmOpacity   !== undefined) merged.fogGmOpacity   = data.mapConfig.fogGmOpacity;
+      if (data.mapConfig.fogOverlayType !== undefined) merged.fogOverlayType = data.mapConfig.fogOverlayType;
+      if (data.mapConfig.fogOverlayColor !== undefined) merged.fogOverlayColor = data.mapConfig.fogOverlayColor;
+      if (data.mapConfig.fogOverlayImage !== undefined) merged.fogOverlayImage = data.mapConfig.fogOverlayImage;
+    }
+    if (sel.mapConfig.vision) {
+      if (data.mapConfig.visionMode            !== undefined) merged.visionMode            = data.mapConfig.visionMode;
+      if (data.mapConfig.visionDistance        !== undefined) merged.visionDistance        = data.mapConfig.visionDistance;
+      if (data.mapConfig.visionStatusId        !== undefined) merged.visionStatusId        = data.mapConfig.visionStatusId;
+      if (data.mapConfig.visionEnteredEnabled  !== undefined) merged.visionEnteredEnabled  = data.mapConfig.visionEnteredEnabled;
+      if (data.mapConfig.visionEnteredStatusId !== undefined) merged.visionEnteredStatusId = data.mapConfig.visionEnteredStatusId;
+    }
+    await setSceneFlag("mapConfig", merged);
+  }
+
+  // ── Terrain Types ────────────────────────────────────────────────────────────
+  if (data.terrainTypes) {
+    const current = getTerrainTypes();
+    let merged = clearFirst ? {} : { ...current };
+
+    for (const [, srcT] of Object.entries(data.terrainTypes)) {
+      // Find existing by name, or assign a new ID
+      const existingId = Object.values(merged).find(t => t.name === srcT.name)?.id;
+      const targetId   = existingId ?? Math.random().toString(36).slice(2, 10);
+      const existing   = merged[targetId] ?? { id: targetId, name: srcT.name, color: srcT.color ?? "#888888", data: {} };
+
+      if (sel.terrain.basic) {
+        existing.name  = srcT.name ?? existing.name;
+        existing.color = srcT.color ?? existing.color;
+        existing.data  = {
+          ...existing.data,
+          movementCost:    srcT.data?.movementCost    ?? existing.data?.movementCost ?? 1,
+          visionDistance:  srcT.data?.visionDistance  ?? existing.data?.visionDistance ?? 0,
+          obstructionTier: srcT.data?.obstructionTier ?? existing.data?.obstructionTier ?? 0,
+          tags:            srcT.data?.tags            ?? existing.data?.tags ?? [],
+        };
+      }
+      if (sel.terrain.encounters) {
+        existing.data = { ...existing.data, encounters: srcT.data?.encounters ?? [] };
+      }
+      merged[targetId] = existing;
+    }
+    await setSceneFlag("terrainTypes", merged);
+  }
+
+  // ── Regions ──────────────────────────────────────────────────────────────────
+  if (data.regions) {
+    const current = getRegions();
+    let merged = clearFirst ? {} : { ...current };
+
+    for (const [, srcR] of Object.entries(data.regions)) {
+      const existingId = Object.values(merged).find(r => r.name === srcR.name)?.id;
+      const targetId   = existingId ?? Math.random().toString(36).slice(2, 10);
+      const existing   = merged[targetId] ?? { id: targetId, name: srcR.name, color: srcR.color ?? "#888888", data: {} };
+
+      if (sel.region.basic) {
+        existing.name  = srcR.name ?? existing.name;
+        existing.color = srcR.color ?? existing.color;
+        existing.data  = { ...existing.data, tags: srcR.data?.tags ?? existing.data?.tags ?? [] };
+      }
+      if (sel.region.encounters) {
+        existing.data = { ...existing.data, encounters: srcR.data?.encounters ?? [] };
+      }
+      merged[targetId] = existing;
+    }
+    await setSceneFlag("regions", merged);
+  }
+
+  renderTerrainOverlay();
+  renderRegionOverlay();
+  renderFogOverlay();
+  _refreshAll(panel);
+  ui.notifications.info("Campaign Manager | Import complete.");
+}
+
+function _ieExport(panel) {
+  const sel  = _ieGetSelections(panel);
+  const data = _ieBuildExportData(getMapConfig(), getTerrainTypes(), getRegions(), sel);
+  const sceneName = canvas.scene?.name ?? "scene";
+  const filename  = `cm-export-${sceneName.replace(/[^a-z0-9]/gi, "_").toLowerCase()}.json`;
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+  const url  = URL.createObjectURL(blob);
+  const a    = document.createElement("a");
+  a.href     = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+async function _ieImportFromScene(panel) {
+  // Collect all overland scenes except the current one
+  const scenes = game.scenes.filter(s =>
+    s.id !== canvas.scene?.id &&
+    s.getFlag(MODULE_ID, "sceneSettings")?.enabled === true &&
+    s.getFlag(MODULE_ID, "sceneSettings")?.sceneType === "overland"
+  );
+
+  if (!scenes.length) {
+    ui.notifications.warn("Campaign Manager | No other overland scenes found.");
+    return;
+  }
+
+  const sel = _ieGetSelections(panel);
+  const clearFirst = panel.querySelector("#cm-ie-clear")?.checked ?? false;
+
+  // Build dialog content: list of scene buttons
+  const listHtml = scenes.map(s =>
+    `<button class="cm-ie-scene-btn" data-id="${s.id}" style="display:block;width:100%;margin-bottom:4px;padding:6px 10px;background:#1a1a2a;border:1px solid #3a4a70;border-radius:4px;color:#7090cc;cursor:pointer;text-align:left;font-size:13px;">
+      <i class="fa-solid fa-map"></i> ${s.name}
+    </button>`
+  ).join("");
+
+  const content = `<div style="padding:4px 0">${listHtml}</div>`;
+
+  return new Promise((resolve) => {
+    const dlg = new Dialog({
+      title: "Import from Scene",
+      content,
+      buttons: {
+        cancel: { label: "Cancel", callback: () => resolve(null) },
+      },
+      default: "cancel",
+      close: () => resolve(null),
+      render: (html) => {
+        const el = html[0] ?? html;
+        el.querySelectorAll(".cm-ie-scene-btn").forEach(btn => {
+          btn.addEventListener("click", async () => {
+            dlg.close();
+            const scene = game.scenes.get(btn.dataset.id);
+            if (!scene) return;
+            const data = _ieBuildExportData(
+              scene.getFlag(MODULE_ID, "mapConfig"),
+              scene.getFlag(MODULE_ID, "terrainTypes"),
+              scene.getFlag(MODULE_ID, "regions"),
+              sel
+            );
+            await _ieApplyImport(data, panel);
+            resolve(scene);
+          });
+        });
+      },
+    });
+    dlg.render(true);
   });
 }
 

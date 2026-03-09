@@ -6,6 +6,7 @@
 - Integrated Location viewer into Campaign Overview
 - Integrated party viewer into Campaign Overview
 - Session manager created withing Campaign Overview
+- Import/export From Scene/File option for Map Configuration -> Terrain brushes -> Region brushes.
 ## Minor
 - Location notes add into session notes automatically.
 - Session's now compress into journal pages when completed.
