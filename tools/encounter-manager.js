@@ -190,7 +190,7 @@ function _tokenCenter(doc, x, y) {
 
 // ── Watcher ───────────────────────────────────────────────────────────────────
 
-export function startEncounterWatcher({ getResolvedConfig, getMapConfig }) {
+export function startEncounterWatcher({ getResolvedConfig }) {
   if (CM_EM.watcher) return;
 
   // ── Daily ──────────────────────────────────────────────────────────────────
@@ -201,8 +201,7 @@ export function startEncounterWatcher({ getResolvedConfig, getMapConfig }) {
     if (!canvas?.scene)  return;
     if (delta <= 0)      return;
 
-    const mapCfg      = getMapConfig() ?? {};
-    const hoursPerDay = mapCfg.hoursPerDay ?? 24;
+    const hoursPerDay = game.settings.get("sandbox-campaign-manager", "hoursPerDay") ?? 24;
     const secsPerDay  = hoursPerDay * 3600;
     const prevTime    = worldTime - delta;
 

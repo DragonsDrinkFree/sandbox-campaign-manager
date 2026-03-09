@@ -27,6 +27,18 @@ import {
 // ── Settings ──────────────────────────────────────────────────────────────────
 
 Hooks.once("init", () => {
+  // ── Configure Settings (config: true — visible in the settings UI) ───────────
+  game.settings.register(MODULE_ID, "hoursPerDay", {
+    name: "CM.Settings.HoursPerDay",
+    hint: "CM.Settings.HoursPerDayHint",
+    scope:   "world",
+    config:  true,
+    type:    Number,
+    default: 24,
+    range:   { min: 1, max: 48, step: 1 },
+  });
+
+  // ── Internal settings (config: false) ────────────────────────────────────────
   game.settings.register(MODULE_ID, "locationViewerActive", {
     scope: "client", config: false, type: Boolean, default: false,
   });
@@ -185,7 +197,7 @@ Hooks.once("ready", async () => {
   await runMigrationsIfNeeded();
   _prevActivePartyId = getActivePartyId();
   if (_isOverlandScene()) { game.settings.set(MODULE_ID, "trackerActive", true); _startTracker(); }
-  startEncounterWatcher({ getResolvedConfig, getMapConfig });
+  startEncounterWatcher({ getResolvedConfig });
 });
 
 // ── Canvas hooks ──────────────────────────────────────────────────────────────

@@ -1,5 +1,9 @@
 {
   "CM": {
+    "Settings": {
+      "HoursPerDay": "Hours Per Day",
+      "HoursPerDayHint": "Default number of in-game hours in a day. Used by encounter tables and daily checks. Can be overridden per scene in the Overland Map Config."
+    },
     "Controls": {
       "CampaignMaster": "Campaign Manager",
       "Select": "Select",

@@ -833,10 +833,6 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
 
   const basicSettingsSection = isMapLevel ? `
     <div class="cm-config-section-title">${game.i18n.localize("CM.Config.BasicSettings")}</div>
-    <div class="cm-config-row"><label>${game.i18n.localize("CM.Config.HoursPerDay")}</label>
-      <input id="dlg-hours-per-day" type="number" min="1" max="48" step="1"
-        value="${data.hoursPerDay ?? 24}" style="width:44px">
-    </div>
   ` : "";
 
   const journalSection = isMapLevel ? `
@@ -1063,7 +1059,6 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
               });
             const result = { data: { tags: tList, encounters } };
             if (isMapLevel) {
-              result.data.hoursPerDay = parseInt(el.querySelector("#dlg-hours-per-day")?.value) || 24;
               const journalUuid = el.querySelector("#dlg-hex-journal-uuid")?.value.trim();
               if (journalUuid) result.data.hexJournalId = journalUuid;
               else delete result.data.hexJournalId;
