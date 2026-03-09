@@ -991,6 +991,10 @@
   background: #1a1a1a !important;
   color: #ccc !important;
 }
+.cm-config-dialog-app .window-content {
+  overflow-y: auto !important;
+  padding: 8px 8px 0 !important;
+}
 .cm-config-dialog-app .window-content input[type="text"],
 .cm-config-dialog-app .window-content input[type="number"],
 .cm-config-dialog-app .window-content textarea {
@@ -1014,6 +1018,9 @@
   background: #111 !important;
   border-top: 1px solid #333 !important;
   padding: 8px 12px !important;
+  position: sticky !important;
+  bottom: 0 !important;
+  z-index: 10 !important;
 }
 .cm-config-dialog-app .dialog-buttons button {
   background: #222 !important;
@@ -1047,6 +1054,10 @@
   gap: 0;
   border-bottom: 1px solid #333;
   margin-bottom: 4px;
+  position: sticky;
+  top: -8px;
+  z-index: 10;
+  background: #1a1a1a;
 }
 
 .cm-config-tab {

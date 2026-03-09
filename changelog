@@ -1,4 +1,4 @@
-# v0.3.x
+# v0.3.0
 
 
 ## Major
@@ -10,6 +10,8 @@
 - Location notes add into session notes automatically.
 - Session's now compress into journal pages when completed.
 - Adding font size options for tracked resources.
+- Party viewer tracked resources now have multiple rows to help clean up tracked resources.
+- CSS improvements for Map Config Fog Overlay to better display save/cancel buttons.
 
 # v0.2.0
 

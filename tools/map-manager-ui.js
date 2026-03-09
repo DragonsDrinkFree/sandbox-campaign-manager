@@ -901,6 +901,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
       title,
       content,
       width: 560,
+      height: 620,
       buttons: {
         save: {
           icon:  '<i class="fa-solid fa-check"></i>',
