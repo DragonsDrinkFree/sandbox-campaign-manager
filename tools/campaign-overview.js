@@ -328,11 +328,14 @@ function _renderSessionsTab(panel) {
 
 function _sessionsHTML() {
   return `
-    <!-- Row 1: session selector + add -->
+    <!-- Row 1: session selector + add + delete -->
     <div class="cm-sess-row cm-sess-row--top">
       <select id="cm-sess-select" class="cm-sess-select"></select>
       <button id="cm-sess-add" class="cm-sess-icon-btn" title="${game.i18n.localize("CM.Sessions.AddSession")}">
         <i class="fa-solid fa-plus"></i> ${game.i18n.localize("CM.Sessions.AddSession")}
+      </button>
+      <button id="cm-sess-delete" class="cm-sess-icon-btn cm-sess-delete-btn" title="Delete Session" style="display:none;">
+        <i class="fa-solid fa-trash"></i>
       </button>
     </div>
 
@@ -455,6 +458,11 @@ function _bindSessionEvents(panel) {
     _refreshSessionList(panel);
   });
 
+  // Delete session
+  panel.querySelector("#cm-sess-delete").addEventListener("click", () => {
+    _deleteSession(panel);
+  });
+
   // Finish session
   panel.querySelector("#cm-sess-finish").addEventListener("click", () => {
     _finishSession(panel);
@@ -556,12 +564,16 @@ function _refreshSessionDetail(panel) {
     completedView.style.display = "none";
   };
 
+  const deleteBtn = panel.querySelector("#cm-sess-delete");
+
   if (!sess) {
     _hideAll();
     placeholder.style.display = "";
+    if (deleteBtn) deleteBtn.style.display = "none";
     return;
   }
 
+  if (deleteBtn) deleteBtn.style.display = "";
   placeholder.style.display = "none";
   metaRow.style.display     = "";
 
@@ -858,12 +870,71 @@ function _finishSession(panel) {
         },
       },
       default: "cancel",
-    }).render(true);
+    }, { classes: ["cm-config-dialog-app"], width: 360 }).render(true);
   });
 
   confirmed.then(async (ok) => {
     if (!ok) return;
     await _completeSession(panel);
+  });
+}
+
+function _deleteSession(panel) {
+  const sess = _getActiveSession();
+  if (!sess) return;
+
+  const isCompleted = sess.status === "completed";
+  const hasJournal  = isCompleted && !!sess.journalPageUuid;
+
+  const extraContent = hasJournal
+    ? `<label style="display:flex;align-items:center;gap:8px;margin-top:10px;font-size:12px;color:#ccc;cursor:pointer;">
+        <input type="checkbox" id="cm-sess-del-journal" style="accent-color:#c04040;cursor:pointer;" />
+        <span>Also delete the journal page for this session</span>
+       </label>`
+    : "";
+
+  const result = new Promise((resolve) => {
+    new Dialog({
+      title: "Delete Session",
+      content: `<p>Delete <strong>${_escHtml(sess.title)}</strong>?</p>
+        <p style="font-size:12px;color:#999;">This cannot be undone.</p>
+        ${extraContent}`,
+      buttons: {
+        confirm: {
+          icon: '<i class="fa-solid fa-trash"></i>',
+          label: "Delete",
+          callback: (jqHtml) => {
+            const delJournal = hasJournal && jqHtml[0].querySelector("#cm-sess-del-journal")?.checked;
+            resolve({ ok: true, delJournal });
+          },
+        },
+        cancel: {
+          icon: '<i class="fa-solid fa-xmark"></i>',
+          label: "Cancel",
+          callback: () => resolve({ ok: false }),
+        },
+      },
+      default: "cancel",
+    }, { classes: ["cm-config-dialog-app"], width: 360 }).render(true);
+  });
+
+  result.then(async ({ ok, delJournal }) => {
+    if (!ok) return;
+
+    // Optionally delete journal page
+    if (delJournal && sess.journalPageUuid) {
+      const page = fromUuidSync(sess.journalPageUuid);
+      if (page) await page.parent?.deleteEmbeddedDocuments("JournalEntryPage", [page.id]);
+    }
+
+    // Remove session record
+    const all = foundry.utils.deepClone(getSessions());
+    delete all[sess.id];
+    await saveSessions(all);
+
+    CO.activeSessionId = null;
+    CO.noteFilter = "";
+    _refreshSessionList(panel);
   });
 }
 
@@ -887,27 +958,18 @@ async function _completeSession(panel) {
 
   if (journal) {
     try {
-      // Ensure party category page exists
-      await _ensurePartyCategoryPage(journal, partyName);
+      // Get or create the native V13 JournalEntryCategory for this party
+      const categoryId = await _ensurePartyCategory(journal, partyName);
 
-      // Find category page to sort after
-      const categoryPage = journal.pages.find(p =>
-        p.flags?.[MODULE_ID]?.isPartyCategory && p.flags?.[MODULE_ID]?.partyName === partyName);
-      const categorySort = categoryPage?.sort ?? 0;
-
-      // Find highest sort among existing session pages under this party
-      const partySessPages = journal.pages.filter(p =>
-        p.flags?.[MODULE_ID]?.sessionParty === partyName);
-      const maxSort = partySessPages.reduce((m, p) => Math.max(m, p.sort ?? 0), categorySort);
-
-      // Create session journal page
+      // Create session journal page, assigned to the party's category
       const pageData = {
-        name:   `${sess.title} (${completedAt})`,
-        type:   "text",
-        sort:   maxSort + 100,
-        text:   { content: pageHtml, format: 1 },
-        flags:  { [MODULE_ID]: { sessionParty: partyName, sessionId: sess.id } },
+        name:  `${sess.title} (${completedAt})`,
+        type:  "text",
+        text:  { content: pageHtml, format: 1 },
+        flags: { [MODULE_ID]: { sessionParty: partyName, sessionId: sess.id } },
       };
+      if (categoryId) pageData.category = categoryId;
+
       const created = await journal.createEmbeddedDocuments("JournalEntryPage", [pageData]);
       journalPageUuid = created[0]?.uuid ?? null;
     } catch (err) {
@@ -936,25 +998,18 @@ async function _completeSession(panel) {
   _refreshSessionList(panel);
 }
 
-async function _ensurePartyCategoryPage(journal, partyName) {
-  const existing = journal.pages.find(p =>
-    p.flags?.[MODULE_ID]?.isPartyCategory && p.flags?.[MODULE_ID]?.partyName === partyName);
-  if (existing) return existing;
-
-  // Determine sort: one slot per party, alphabetical × 10000
-  const parties     = getParties();
-  const partyNames  = Object.values(parties).map(p => p.name).sort();
-  const partyIdx    = partyNames.indexOf(partyName);
-  const sortBase    = (partyIdx >= 0 ? partyIdx : partyNames.length) * 10000;
-
-  const [created] = await journal.createEmbeddedDocuments("JournalEntryPage", [{
-    name:  partyName,
-    type:  "text",
-    sort:  sortBase,
-    text:  { content: `<h1>${_escHtml(partyName)}</h1>`, format: 1 },
-    flags: { [MODULE_ID]: { isPartyCategory: true, partyName } },
-  }]);
-  return created;
+async function _ensurePartyCategory(journal, partyName) {
+  // Use Foundry V13's native JournalEntryCategory system
+  if (!journal.categories) return null;
+  const existing = journal.categories.find(c => c.name === partyName);
+  if (existing) return existing.id;
+  try {
+    const [created] = await journal.createEmbeddedDocuments("JournalEntryCategory", [{ name: partyName }]);
+    return created?.id ?? null;
+  } catch (err) {
+    console.warn("Campaign Overview | Could not create journal category:", err.message);
+    return null;
+  }
 }
 
 function _buildSessionJournalHTML(sess, partyName, completedAt, endWorldTs, realWorldEnd) {

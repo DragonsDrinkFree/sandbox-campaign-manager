@@ -862,6 +862,10 @@
 }
 .cm-sess-finish-btn:hover { background: #3a1f20; }
 
+/* ── Delete session button (trash icon, danger coloring) ── */
+.cm-sess-delete-btn { color: #884444; }
+.cm-sess-delete-btn:hover { background: #3a1515 !important; color: #e87070 !important; border-color: #622 !important; }
+
 /* ── Completed session view ── */
 .cm-sess-completed-view {
   flex: 1;
