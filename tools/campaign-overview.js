@@ -328,9 +328,12 @@ function _renderSessionsTab(panel) {
 
 function _sessionsHTML() {
   return `
-    <!-- Row 1: session selector + add + delete -->
+    <!-- Row 1: session selector + search + add + delete -->
     <div class="cm-sess-row cm-sess-row--top">
       <select id="cm-sess-select" class="cm-sess-select"></select>
+      <button id="cm-sess-search" class="cm-sess-icon-btn cm-sess-search-btn" title="Search all sessions">
+        <i class="fa-solid fa-magnifying-glass"></i>
+      </button>
       <button id="cm-sess-add" class="cm-sess-icon-btn" title="${game.i18n.localize("CM.Sessions.AddSession")}">
         <i class="fa-solid fa-plus"></i> ${game.i18n.localize("CM.Sessions.AddSession")}
       </button>
@@ -404,6 +407,9 @@ function _bindSessionEvents(panel) {
     CO.noteFilter = "";
     _refreshSessionDetail(panel);
   });
+
+  // Session search dialog
+  panel.querySelector("#cm-sess-search").addEventListener("click", () => _showSessionSearchDialog(panel));
 
   // Add new session
   panel.querySelector("#cm-sess-add").addEventListener("click", async () => {
@@ -503,6 +509,259 @@ function _bindSessionEvents(panel) {
 
 // ── Session list refresh ──────────────────────────────────────────────────────
 
+function _showSessionSearchDialog(panel) {
+  const partyId  = getActivePartyId();
+  const sessions = partyId ? getSessionsForParty(partyId) : [];
+
+  const MONTHS = ["January","February","March","April","May","June",
+                  "July","August","September","October","November","December"];
+
+  const statusLabel = {
+    prep:      game.i18n.localize("CM.Sessions.StatusPrep"),
+    active:    game.i18n.localize("CM.Sessions.StatusActive"),
+    completed: "Completed",
+  };
+
+  // Pre-extract plain text from linked journal pages so they can be searched
+  const journalText = {};
+  const journalDoc  = {};
+  for (const s of sessions) {
+    if (s.status === "completed" && s.journalPageUuid) {
+      const doc = fromUuidSync(s.journalPageUuid);
+      if (doc) {
+        journalDoc[s.id]  = doc;
+        journalText[s.id] = (doc.text?.content ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
+      }
+    }
+  }
+
+  // Parse realWorldStart into Date for each session that has one
+  const sessionDates = {};
+  for (const s of sessions) {
+    if (s.realWorldStart != null) sessionDates[s.id] = new Date(s.realWorldStart);
+  }
+
+  // Collect unique years, months, days present in the data for dropdown options
+  const usedYears  = [...new Set(Object.values(sessionDates).map(d => d.getFullYear()))].sort((a,b) => b-a);
+  const usedMonths = [...new Set(Object.values(sessionDates).map(d => d.getMonth()))].sort((a,b) => a-b);
+  const usedDays   = [...new Set(Object.values(sessionDates).map(d => d.getDate()))].sort((a,b) => a-b);
+
+  const _opt = (val, label) => `<option value="${val}">${label}</option>`;
+  const monthOpts = usedMonths.map(m => _opt(m, MONTHS[m])).join("");
+  const dayOpts   = usedDays.map(d => _opt(d, d)).join("");
+  const yearOpts  = usedYears.map(y => _opt(y, y)).join("");
+
+  const _buildRows = (filtered) => filtered.map(s => {
+    const label   = statusLabel[s.status] ?? s.status;
+    const dateStr = sessionDates[s.id]
+      ? sessionDates[s.id].toLocaleDateString(undefined, { year:"numeric", month:"short", day:"numeric" })
+      : (s.dateRan ?? "");
+    const dateSpan = dateStr ? `<span class="cm-ss-date">${dateStr}</span>` : "";
+    return `<div class="cm-ss-row" data-id="${s.id}">
+      <input type="checkbox" class="cm-ss-check" data-id="${s.id}">
+      <span class="cm-ss-pill cm-ss-pill--${s.status}">${label}</span>
+      <span class="cm-ss-title">${s.title}</span>
+      ${dateSpan}
+    </div>`;
+  }).join("") || `<div class="cm-ss-empty">No sessions match.</div>`;
+
+  const _buildPreview = (sess) => {
+    if (!sess) return `<div class="cm-ss-preview-empty">Hover a session to preview.</div>`;
+
+    if (sess.status === "completed") {
+      const doc = journalDoc[sess.id];
+      if (!doc)              return `<div class="cm-ss-preview-empty">No journal linked.</div>`;
+      const html = doc.text?.content ?? "";
+      return html
+        ? `<div class="cm-ss-preview-journal journal-entry-page">${html}</div>`
+        : `<div class="cm-ss-preview-empty">Journal page is empty.</div>`;
+    }
+
+    // Active / prep — show notes
+    const notes = sess.notes ?? [];
+    if (!notes.length) return `<div class="cm-ss-preview-empty">No notes yet.</div>`;
+    return notes.map(n => {
+      const tags = n.tags?.length ? `<div class="cm-ss-preview-tags">${n.tags.map(t => `<span class="cm-ss-preview-tag">${t}</span>`).join("")}</div>` : "";
+      return `<div class="cm-ss-preview-note">${tags}<div class="cm-ss-preview-note-text">${n.text ?? ""}</div></div>`;
+    }).join("");
+  };
+
+  const content = `
+    <div class="cm-ss-layout">
+      <div class="cm-ss-left">
+        <div class="cm-ss-filters">
+          <input class="cm-ss-input" id="cm-ss-name" type="text" placeholder="Filter by name…">
+          <div class="cm-ss-date-row">
+            <select class="cm-ss-select" id="cm-ss-month">
+              <option value="">Month</option>${monthOpts}
+            </select>
+            <select class="cm-ss-select" id="cm-ss-day">
+              <option value="">Day</option>${dayOpts}
+            </select>
+            <select class="cm-ss-select" id="cm-ss-year">
+              <option value="">Year</option>${yearOpts}
+            </select>
+          </div>
+          <input class="cm-ss-input" id="cm-ss-notes" type="text" placeholder="Search notes & journal…">
+        </div>
+        <div class="cm-ss-list-header">
+          <label class="cm-ss-select-all-label">
+            <input type="checkbox" id="cm-ss-select-all"> All
+          </label>
+          <button id="cm-ss-delete-sel" class="cm-ss-delete-sel-btn" disabled>
+            <i class="fa-solid fa-trash"></i> Delete (<span id="cm-ss-del-count">0</span>)
+          </button>
+        </div>
+        <div class="cm-ss-list" id="cm-ss-list">${_buildRows(sessions)}</div>
+      </div>
+      <div class="cm-ss-right">
+        <div class="cm-ss-preview-header" id="cm-ss-preview-header">Preview</div>
+        <div class="cm-ss-preview-body" id="cm-ss-preview-body">
+          <div class="cm-ss-preview-empty">Hover a session to preview.</div>
+        </div>
+      </div>
+    </div>`;
+
+  new Dialog({
+    title: "Search Sessions",
+    content,
+    buttons: { close: { label: "Close" } },
+    default: "close",
+    render: (html) => {
+      const el          = html[0] ?? html;
+      const list        = el.querySelector("#cm-ss-list");
+      const previewBody = el.querySelector("#cm-ss-preview-body");
+      const previewHdr  = el.querySelector("#cm-ss-preview-header");
+      const selectAllCb = el.querySelector("#cm-ss-select-all");
+      const deleteBtn   = el.querySelector("#cm-ss-delete-sel");
+      const delCount    = el.querySelector("#cm-ss-del-count");
+
+      const _updateDeleteBtn = () => {
+        const checked = list.querySelectorAll(".cm-ss-check:checked");
+        const n = checked.length;
+        delCount.textContent = n;
+        deleteBtn.disabled = n === 0;
+        // Update select-all indeterminate state
+        const all = list.querySelectorAll(".cm-ss-check");
+        selectAllCb.indeterminate = n > 0 && n < all.length;
+        selectAllCb.checked = all.length > 0 && n === all.length;
+      };
+
+      const _attachRowHandlers = () => {
+        list.querySelectorAll(".cm-ss-row").forEach(row => {
+          const sess = sessions.find(s => s.id === row.dataset.id);
+          const cb   = row.querySelector(".cm-ss-check");
+
+          row.addEventListener("mouseenter", () => {
+            list.querySelectorAll(".cm-ss-row").forEach(r => r.classList.remove("hovered"));
+            row.classList.add("hovered");
+            previewHdr.textContent = sess?.title ?? "Preview";
+            previewBody.innerHTML  = _buildPreview(sess);
+          });
+
+          row.addEventListener("click", (e) => {
+            // If the click was on the checkbox, let it handle itself
+            if (e.target === cb) return;
+            CO.activeSessionId = row.dataset.id;
+            CO.noteFilter = "";
+            _refreshSessionList(panel);
+            _refreshSessionDetail(panel);
+            el.closest(".app.dialog")?.querySelector(".header-button.close")?.click();
+          });
+
+          cb.addEventListener("change", _updateDeleteBtn);
+        });
+        _updateDeleteBtn();
+      };
+
+      selectAllCb.addEventListener("change", () => {
+        list.querySelectorAll(".cm-ss-check").forEach(cb => { cb.checked = selectAllCb.checked; });
+        _updateDeleteBtn();
+      });
+
+      deleteBtn.addEventListener("click", () => {
+        const ids = [...list.querySelectorAll(".cm-ss-check:checked")].map(cb => cb.dataset.id);
+        if (!ids.length) return;
+
+        const toDelete  = sessions.filter(s => ids.includes(s.id));
+        const hasJournal = toDelete.some(s => s.status === "completed" && s.journalPageUuid);
+        const names = toDelete.map(s => `<li>${_escHtml(s.title)}</li>`).join("");
+
+        new Dialog({
+          title: "Delete Sessions",
+          content: `<p>Permanently delete ${ids.length} session${ids.length > 1 ? "s" : ""}?</p>
+            <ul style="font-size:12px;color:#bbb;max-height:120px;overflow-y:auto;margin:6px 0;">${names}</ul>
+            <p style="font-size:12px;color:#999;">This cannot be undone.</p>
+            ${hasJournal ? `<label style="display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12px;color:#ccc;cursor:pointer;">
+              <input type="checkbox" id="cm-ss-del-journals" style="accent-color:#c04040;">
+              <span>Also delete linked journal pages</span>
+            </label>` : ""}`,
+          buttons: {
+            confirm: {
+              icon: '<i class="fa-solid fa-trash"></i>',
+              label: "Delete",
+              callback: async (jqHtml) => {
+                const delJournals = hasJournal && jqHtml[0].querySelector("#cm-ss-del-journals")?.checked;
+                if (delJournals) {
+                  for (const s of toDelete) {
+                    if (s.journalPageUuid) {
+                      const page = fromUuidSync(s.journalPageUuid);
+                      if (page) await page.parent?.deleteEmbeddedDocuments("JournalEntryPage", [page.id]);
+                    }
+                  }
+                }
+                const all = foundry.utils.deepClone(getSessions());
+                for (const id of ids) delete all[id];
+                await saveSessions(all);
+                if (ids.includes(CO.activeSessionId)) CO.activeSessionId = null;
+                CO.noteFilter = "";
+                _refreshSessionList(panel);
+                _refreshSessionDetail(panel);
+                el.closest(".app.dialog")?.querySelector(".header-button.close")?.click();
+              },
+            },
+            cancel: { icon: '<i class="fa-solid fa-xmark"></i>', label: "Cancel" },
+          },
+          default: "cancel",
+        }, { classes: ["cm-config-dialog-app"], width: 420 }).render(true);
+      });
+
+      const _filter = () => {
+        const name  = el.querySelector("#cm-ss-name").value.trim().toLowerCase();
+        const month = el.querySelector("#cm-ss-month").value;  // "" or 0-11
+        const day   = el.querySelector("#cm-ss-day").value;    // "" or 1-31
+        const year  = el.querySelector("#cm-ss-year").value;   // "" or YYYY
+        const query = el.querySelector("#cm-ss-notes").value.trim().toLowerCase();
+
+        const filtered = sessions.filter(s => {
+          if (name && !s.title?.toLowerCase().includes(name)) return false;
+
+          // Date dropdowns — match against realWorldStart
+          if (month !== "" || day !== "" || year !== "") {
+            const d = sessionDates[s.id];
+            if (!d) return false;
+            if (month !== "" && d.getMonth()    !== Number(month)) return false;
+            if (day   !== "" && d.getDate()     !== Number(day))   return false;
+            if (year  !== "" && d.getFullYear() !== Number(year))  return false;
+          }
+
+          if (query) {
+            const inNotes   = s.notes?.some(n => n.text?.toLowerCase().includes(query));
+            const inJournal = journalText[s.id]?.includes(query);
+            if (!inNotes && !inJournal) return false;
+          }
+          return true;
+        });
+        list.innerHTML = _buildRows(filtered);
+        _attachRowHandlers();
+      };
+
+      el.querySelectorAll(".cm-ss-input, .cm-ss-select").forEach(inp => inp.addEventListener("input", _filter));
+      _attachRowHandlers();
+    },
+  }, { width: 760, height: 520, classes: ["cm-ss-dialog"] }).render(true);
+}
+
 function _refreshSessionList(panel) {
   const sel      = panel.querySelector("#cm-sess-select");
   const partyId  = getActivePartyId();
@@ -535,13 +794,27 @@ function _refreshSessionList(panel) {
     completed: "Completed",
   };
 
-  sel.innerHTML = sessions.map(s =>
-    `<option value="${s.id}" ${s.id === CO.activeSessionId ? "selected" : ""}>
-      [${statusLabel[s.status] ?? s.status}] ${s.title}
-    </option>`
-  ).join("");
+  // Show last 10 sessions; always include the currently active one
+  const MAX_SHOWN = 10;
+  let shown = sessions.slice(0, MAX_SHOWN);
+  if (CO.activeSessionId && !shown.find(s => s.id === CO.activeSessionId)) {
+    const pinned = sessions.find(s => s.id === CO.activeSessionId);
+    if (pinned) shown = [pinned, ...shown.slice(0, MAX_SHOWN - 1)];
+  }
+  const overflow = sessions.length > shown.length;
 
-  if (sessions.length === 0) sel.innerHTML = `<option value="">${game.i18n.localize("CM.Sessions.NoSessionsOption")}</option>`;
+  if (sessions.length === 0) {
+    sel.innerHTML = `<option value="">${game.i18n.localize("CM.Sessions.NoSessionsOption")}</option>`;
+  } else {
+    sel.innerHTML = shown.map(s =>
+      `<option value="${s.id}" ${s.id === CO.activeSessionId ? "selected" : ""}>
+        [${statusLabel[s.status] ?? s.status}] ${s.title}
+      </option>`
+    ).join("");
+    if (overflow) {
+      sel.innerHTML += `<option value="" disabled>— ${sessions.length - shown.length} more, use 🔍 to search —</option>`;
+    }
+  }
 
   _refreshSessionDetail(panel);
 }
