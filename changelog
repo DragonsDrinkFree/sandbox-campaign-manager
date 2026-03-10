@@ -3,6 +3,7 @@
 ## Major
 - Began configuration of Campaign Manager Guide
 - Session list limits, and session archive search + Multi Delete
+- Integrated time controls into Campaign Overview
 ## Minor
 - Initial setup for world level settings.
 # v0.3.0

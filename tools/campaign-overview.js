@@ -197,6 +197,17 @@ function _ensurePanel() {
       <select id="cm-co-party-select" class="cm-co-party-select"></select>
     </div>
 
+    <!-- ── Time controls ── -->
+    <div class="cm-co-time-bar">
+      <button class="cm-co-time-btn" data-delta="-86400" title="−1 day">−1d</button>
+      <button class="cm-co-time-btn" data-delta="-3600"  title="−1 hour">−1h</button>
+      <button class="cm-co-time-btn" data-delta="-600"   title="−10 minutes">−10m</button>
+      <button class="cm-co-time-btn cm-co-time-btn--custom" id="cm-co-time-custom" title="Custom time adjustment">Custom</button>
+      <button class="cm-co-time-btn" data-delta="600"    title="+10 minutes">+10m</button>
+      <button class="cm-co-time-btn" data-delta="3600"   title="+1 hour">+1h</button>
+      <button class="cm-co-time-btn" data-delta="86400"  title="+1 day">+1d</button>
+    </div>
+
     <!-- ── Tab bar ── -->
     <div class="cm-co-tab-bar" id="cm-co-tab-bar">
       <button class="cm-co-tab active" data-tab="sessions">
@@ -265,6 +276,60 @@ function _bindEvents(el) {
     const id = e.target.value;
     await saveActivePartyId(id || "");
   });
+
+  // Time controls — quick buttons
+  el.querySelector(".cm-co-time-bar").addEventListener("click", (e) => {
+    const btn = e.target.closest(".cm-co-time-btn[data-delta]");
+    if (!btn) return;
+    game.time.advance(Number(btn.dataset.delta));
+  });
+
+  // Time controls — custom
+  el.querySelector("#cm-co-time-custom").addEventListener("click", () => {
+    _showCustomTimeDialog();
+  });
+}
+
+// ── Custom time dialog ────────────────────────────────────────────────────────
+
+function _showCustomTimeDialog() {
+  const SCALES = [
+    { label: "Minutes", seconds: 60 },
+    { label: "Hours",   seconds: 3600 },
+    { label: "Days",    seconds: 86400 },
+    { label: "Weeks",   seconds: 604800 },
+    { label: "Years",   seconds: 31536000 },
+  ];
+  const scaleOpts = SCALES.map((s, i) => `<option value="${i}">${s.label}</option>`).join("");
+
+  new Dialog({
+    title: "Custom Time Adjustment",
+    content: `
+      <div class="cm-co-custom-time">
+        <label class="cm-co-ct-label">Amount <span style="color:#777;font-size:11px;">(negative to go back)</span></label>
+        <div class="cm-co-ct-row">
+          <input type="number" id="cm-ct-amount" class="cm-co-ct-input" value="1" step="1">
+          <select id="cm-ct-scale" class="cm-co-ct-select">
+            ${scaleOpts}
+          </select>
+        </div>
+      </div>`,
+    buttons: {
+      apply: {
+        icon: '<i class="fa-solid fa-clock"></i>',
+        label: "Apply",
+        callback: (jqHtml) => {
+          const el     = jqHtml[0] ?? jqHtml;
+          const amount = Number(el.querySelector("#cm-ct-amount").value) || 0;
+          const scale  = SCALES[Number(el.querySelector("#cm-ct-scale").value)];
+          if (!amount || !scale) return;
+          game.time.advance(Math.round(amount * scale.seconds));
+        },
+      },
+      cancel: { icon: '<i class="fa-solid fa-xmark"></i>', label: "Cancel" },
+    },
+    default: "apply",
+  }, { width: 300, classes: ["cm-co-custom-time-dialog"] }).render(true);
 }
 
 // ── Render ────────────────────────────────────────────────────────────────────
