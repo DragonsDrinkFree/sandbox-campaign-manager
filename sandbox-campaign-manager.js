@@ -10,6 +10,11 @@ import { toggleMapManagerUI, refreshPanelLists, closeMapManagerUI,
 import { getActiveParty, getActivePartyId, getParties, saveParties, getPartyConfig } from "./tools/party-manager.js";
 import { startEncounterWatcher }                          from "./tools/encounter-manager.js";
 import { runMigrationsIfNeeded }                          from "./tools/migrations.js";
+import { toggleExplorationManagerUI, closeExplorationManagerUI } from "./tools/exploration-manager.js";
+import {
+  initExplorationPainter, destroyExplorationPainter,
+  renderExplorationPaint, reloadExplorationPaintFromFlags,
+} from "./tools/exploration-painter.js";
 import {
   MODULE_ID,
   MM,
@@ -28,14 +33,27 @@ import {
 
 Hooks.once("init", () => {
   // ── Configure Settings (config: true — visible in the settings UI) ───────────
+  // ── Time Management settings ──────────────────────────────────────────────
   game.settings.register(MODULE_ID, "hoursPerDay", {
-    name: "CM.Settings.HoursPerDay",
-    hint: "CM.Settings.HoursPerDayHint",
+    name:  "CM.Settings.HoursPerDay",
+    hint:  "CM.Settings.HoursPerDayHint",
+    group: "CM.Settings.TimeManagement",
     scope:   "world",
     config:  true,
     type:    Number,
     default: 24,
     range:   { min: 1, max: 48, step: 1 },
+  });
+
+  game.settings.register(MODULE_ID, "minutesPerTurn", {
+    name:  "CM.Settings.MinutesPerTurn",
+    hint:  "CM.Settings.MinutesPerTurnHint",
+    group: "CM.Settings.TimeManagement",
+    scope:   "world",
+    config:  true,
+    type:    Number,
+    default: 10,
+    range:   { min: 1, max: 60, step: 1 },
   });
 
   // ── Internal settings (config: false) ────────────────────────────────────────
@@ -73,6 +91,9 @@ Hooks.once("init", () => {
     scope: "world", config: false, type: Object, default: {},
   });
   game.settings.register(MODULE_ID, "campaignOverviewPos", {
+    scope: "client", config: false, type: Object, default: {},
+  });
+  game.settings.register(MODULE_ID, "explorationManagerPos", {
     scope: "client", config: false, type: Object, default: {},
   });
   game.settings.register(MODULE_ID, "campaignJournalId", {
@@ -127,6 +148,11 @@ function _isOverlandScene() {
   return ss.enabled === true && ss.sceneType === "overland";
 }
 
+function _isExplorationScene() {
+  const ss = getSceneSettings();
+  return ss.enabled === true && ss.sceneType === "exploration";
+}
+
 // Returns effective PIXI layer visibility for the current user:
 // GMs use their own client toggle; players use the GM-controlled world setting.
 function _effectiveVisible(gmVisible, playerSettingKey) {
@@ -167,9 +193,17 @@ Hooks.on("getSceneControlButtons", (controls) => {
         icon:    "fa-solid fa-map",
         order:   3,
         button:  true,
-        visible: game.user.isGM && (canvas.scene?.getFlag(MODULE_ID, "sceneSettings")?.enabled === true
-                   && canvas.scene?.getFlag(MODULE_ID, "sceneSettings")?.sceneType === "overland"),
+        visible: game.user.isGM && _isOverlandScene(),
         onChange: () => toggleMapManagerUI(),
+      },
+      "exploration-manager": {
+        name:    "exploration-manager",
+        title:   game.i18n.localize("CM.Controls.ExplorationManager"),
+        icon:    "fa-solid fa-dungeon",
+        order:   4,
+        button:  true,
+        visible: game.user.isGM && _isExplorationScene(),
+        onChange: () => toggleExplorationManagerUI(),
       },
       "campaign-overview": {
         name:    "campaign-overview",
@@ -203,9 +237,12 @@ Hooks.once("ready", async () => {
 // ── Canvas hooks ──────────────────────────────────────────────────────────────
 
 Hooks.on("canvasReady", async () => {
-  destroyMapGfx();     // null zombie refs first (try-catch safe)
-  closeMapManagerUI(); // cursorGfx is null now, so clearCursorPreview() is a no-op
+  destroyMapGfx();           // null zombie refs first (try-catch safe)
+  destroyExplorationPainter();
+  closeMapManagerUI();       // cursorGfx is null now, so clearCursorPreview() is a no-op
   initMapGfx();
+  initExplorationPainter();
+  renderExplorationPaint();
 
   await migrateIfNeeded();
 
@@ -243,6 +280,10 @@ Hooks.on("updateScene", (scene, changes) => {
   renderRegionOverlay();
   renderFogOverlay();
   refreshPanelLists();
+  const mf = changes.flags[MODULE_ID];
+  if (mf.explorationZoneCells !== undefined || mf.explorationLocationCells !== undefined) {
+    reloadExplorationPaintFromFlags();
+  }
   if (changes.flags[MODULE_ID].sceneSettings !== undefined) {
     const mmEnabled = _isOverlandScene();
     if (MM.terrainGfx)   MM.terrainGfx.visible   = mmEnabled && _effectiveVisible(MM.terrainVisible, "terrainVisiblePlayers");
@@ -372,7 +413,9 @@ Hooks.on("renderSceneConfig", (app, html) => {
         </div>
       </div>
       <div id="cm-ss-exploration" ${sType !== "exploration" ? 'style="display:none"' : ""}>
-        <p class="cm-dev-warning">${game.i18n.localize("CM.SceneConfig.ExplorationWip")}</p>
+        <p style="font-size:0.85em;color:#888;margin:4px 0;">
+          Enable Map Manager and set scene type to Exploration to activate the Exploration Manager.
+        </p>
       </div>
     </div>`;
 
@@ -727,6 +770,45 @@ Hooks.on("updateToken", async (tokenDoc, changes) => {
   }
 
   await applyAutoVision(party.id, hex.i, hex.j);
+});
+
+// ── Exploration diagnostic: chat message on token move ────────────────────────
+
+const EXPLO_DIAG_CELL = 16; // must match painter CELL constant
+
+Hooks.on("updateToken", async (tokenDoc, changes) => {
+  if (changes.x === undefined && changes.y === undefined) return;
+  if (!_isExplorationScene()) return;
+
+  const gs  = canvas.grid.size;
+  const px  = (changes.x ?? tokenDoc.x) + tokenDoc.width  * gs / 2;
+  const py  = (changes.y ?? tokenDoc.y) + tokenDoc.height * gs / 2;
+  const snX = Math.round(px / EXPLO_DIAG_CELL) * EXPLO_DIAG_CELL;
+  const snY = Math.round(py / EXPLO_DIAG_CELL) * EXPLO_DIAG_CELL;
+  const key = `${snX},${snY}`;
+
+  const locCells  = canvas.scene?.getFlag(MODULE_ID, "explorationLocationCells") ?? {};
+  const zoneCells = canvas.scene?.getFlag(MODULE_ID, "explorationZoneCells")     ?? {};
+  const locationId = locCells[key] ?? null;
+  const zoneId     = zoneCells[key] ?? null;
+
+  const locations = canvas.scene?.getFlag(MODULE_ID, "rooms") ?? {};
+  const zones     = canvas.scene?.getFlag(MODULE_ID, "zones") ?? {};
+  const locName   = locationId ? (locations[locationId]?.name ?? `[id:${locationId}]`) : "none";
+  const zoneName  = zoneId     ? (zones[zoneId]?.name         ?? `[id:${zoneId}]`)     : "none";
+
+  const content = `<div style="font-family:monospace;font-size:11px;line-height:1.5;padding:4px 6px;background:#111;border:1px solid #444;border-radius:4px;">
+    <b>[CM Exploration Diagnostic]</b><br>
+    Token: <b>${tokenDoc.name}</b><br>
+    Canvas px: (${Math.round(px)}, ${Math.round(py)})<br>
+    Cell key: <b>${key}</b><br>
+    Location IDs in flag: ${Object.keys(locCells).length} cells<br>
+    Zone IDs in flag: ${Object.keys(zoneCells).length} cells<br>
+    Location: <b>${locName}</b> ${locationId ? `(${locationId})` : ""}<br>
+    Zone: <b>${zoneName}</b> ${zoneId ? `(${zoneId})` : ""}
+  </div>`;
+
+  ChatMessage.create({ content, whisper: [game.user.id], speaker: { alias: "CM Debug" } });
 });
 
 // ── Public API ────────────────────────────────────────────────────────────────

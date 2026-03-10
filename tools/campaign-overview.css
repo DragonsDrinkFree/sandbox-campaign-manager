@@ -885,6 +885,40 @@
   height: auto;
 }
 
+/* ── Exploration mode — three note-add buttons ── */
+.cm-lv-explo-note-btns {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+.cm-lv-explo-note-btns .cm-lv-add-note-btn {
+  padding: 3px 8px;
+  font-size: 11px;
+  background: #2a3a2a;
+  border: 1px solid #3a5a3a;
+  border-radius: 4px;
+  color: #8bc78e;
+  cursor: pointer;
+  transition: background 0.1s;
+}
+.cm-lv-explo-note-btns .cm-lv-add-note-btn:hover { background: #333; }
+
+/* Note type label in add-note area */
+.cm-lv-note-type-label {
+  font-size: 11px;
+  font-weight: bold;
+  color: #888;
+  padding: 2px 0 4px;
+}
+
+/* Small type badge in the notes list */
+.cm-lv-note-type-badge {
+  font-size: 10px;
+  font-weight: bold;
+  margin-right: 4px;
+  opacity: 0.85;
+}
+
 /* ── Config dialog — tab reorder list ── */
 .cm-co-cfg-tabs-list {
   list-style: none;

@@ -840,8 +840,14 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
     <div class="cm-config-row cm-journal-row">
       <label>${game.i18n.localize("CM.Config.HexJournalLabel")}</label>
       <div class="cm-journal-input-group">
-        <input id="dlg-hex-journal-uuid" type="text" placeholder="JournalEntry.XXXXXXXX"
-          value="${_esc(data.hexJournalId ?? '')}">
+        <div class="cm-journal-picker-row">
+          <input id="dlg-hex-journal-uuid" type="text" placeholder="JournalEntry.XXXXXXXX"
+            value="${_esc(data.hexJournalId ?? '')}">
+          <button id="dlg-hex-journal-browse" class="cm-journal-pick-btn"
+            title="Browse journals"><i class="fa-solid fa-magnifying-glass"></i></button>
+          <button id="dlg-hex-journal-new" class="cm-journal-pick-btn cm-journal-pick-btn--new"
+            title="Create new journal"><i class="fa-solid fa-plus"></i></button>
+        </div>
         <span id="dlg-hex-journal-name" class="cm-journal-resolve"></span>
       </div>
     </div>` : "";
@@ -1308,6 +1314,41 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
         journalInput?.addEventListener("input", resolveJournalName);
         resolveJournalName();
 
+        // ── Journal browse/create buttons ────────────────────────────────────
+        el.querySelector("#dlg-hex-journal-browse")?.addEventListener("click", (e) => {
+          e.stopPropagation();
+          _openHexJournalPicker(e.currentTarget, (journal) => {
+            journalInput.value = journal.id;
+            resolveJournalName();
+          });
+        });
+
+        el.querySelector("#dlg-hex-journal-new")?.addEventListener("click", () => {
+          new Dialog({
+            title: "Create New Journal",
+            content: `
+              <div class="cm-em-edit-form">
+                <div class="cm-em-edit-row">
+                  <label>Journal Name</label>
+                  <input id="dlg-new-jname" type="text" placeholder="My Journal…">
+                </div>
+              </div>`,
+            buttons: {
+              create: {
+                icon: '<i class="fa-solid fa-plus"></i>', label: "Create",
+                callback: async (jqHtml) => {
+                  const name = (jqHtml[0] ?? jqHtml).querySelector("#dlg-new-jname").value.trim();
+                  if (!name) return;
+                  const journal = await JournalEntry.create({ name, ownership: { default: 0 } });
+                  if (journal) { journalInput.value = journal.id; resolveJournalName(); }
+                },
+              },
+              cancel: { icon: '<i class="fa-solid fa-xmark"></i>', label: "Cancel" },
+            },
+            default: "create",
+          }, { width: 320, classes: ["cm-config-dialog-app"] }).render(true);
+        });
+
         // ── Status options CRUD + drag-to-reorder ────────────────────────────
         const statusList = el.querySelector("#dlg-status-list");
         let _draggedStatusRow = null;
@@ -1712,6 +1753,69 @@ async function _deleteRegion(id, panel) {
 }
 
 // ── Drag to move panel ────────────────────────────────────────────────────────
+
+// ── Hex Journal Picker (Map Config dialog) ────────────────────────────────────
+
+function _openHexJournalPicker(anchorEl, onSelect) {
+  const PICKER_ID = "cm-mm-journal-picker";
+  const existing  = document.getElementById(PICKER_ID);
+  if (existing) { existing.remove(); return; }
+
+  const rect   = anchorEl.getBoundingClientRect();
+  const picker = document.createElement("div");
+  picker.id        = PICKER_ID;
+  picker.className = "cm-em-journal-picker";   // reuse exploration-manager picker styles
+  picker.style.left    = `${rect.left}px`;
+  picker.style.top     = `${rect.bottom + 4}px`;
+  picker.style.zIndex  = "10200";
+
+  const journals = [...game.journal.contents].sort((a, b) => a.name.localeCompare(b.name));
+
+  picker.innerHTML = `
+    <div class="cm-em-picker-header"><i class="fa-solid fa-book"></i> Select Journal</div>
+    <div class="cm-em-picker-filter-row">
+      <input id="cm-mm-jp-filter" class="cm-em-picker-filter" type="text" placeholder="Filter…">
+    </div>
+    <div class="cm-em-picker-list" id="cm-mm-jp-list">
+      ${journals.map(j => `
+        <div class="cm-em-picker-row" data-id="${j.id}" data-name="${_esc(j.name)}">
+          <span class="cm-em-picker-name">
+            <i class="fa-solid fa-book-open" style="margin-right:5px;opacity:0.5;"></i>${_esc(j.name)}
+          </span>
+          <button class="cm-em-picker-link-btn" title="Select"><i class="fa-solid fa-link"></i></button>
+        </div>`).join("")}
+      ${!journals.length ? `<div class="cm-em-picker-empty">No journal entries found.</div>` : ""}
+    </div>`;
+
+  document.body.appendChild(picker);
+
+  picker.querySelector("#cm-mm-jp-filter").focus();
+  picker.querySelector("#cm-mm-jp-filter").addEventListener("input", (e) => {
+    const q = e.target.value.toLowerCase();
+    picker.querySelectorAll(".cm-em-picker-row").forEach(row => {
+      row.style.display = row.dataset.name.toLowerCase().includes(q) ? "" : "none";
+    });
+  });
+
+  picker.querySelector("#cm-mm-jp-list").addEventListener("click", (e) => {
+    const btn = e.target.closest(".cm-em-picker-link-btn");
+    if (!btn) return;
+    const row = btn.closest(".cm-em-picker-row");
+    if (!row) return;
+    const journal = game.journal.get(row.dataset.id);
+    if (journal) onSelect(journal);
+    picker.remove();
+  });
+
+  setTimeout(() => {
+    document.addEventListener("mousedown", function _outside(e) {
+      if (!picker.contains(e.target)) {
+        picker.remove();
+        document.removeEventListener("mousedown", _outside, true);
+      }
+    }, true);
+  }, 0);
+}
 
 function _makeDraggable(panel, handle) {
   let startX, startY, startLeft, startTop;

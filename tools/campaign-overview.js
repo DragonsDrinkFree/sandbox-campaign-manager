@@ -59,6 +59,10 @@ const CO = {
     keyDown:          null,
     keyUp:            null,
     hooks:            null,
+    // Exploration-mode state
+    lockedLocationId:  null,
+    hoverLocationId:   null,
+    currentLocationId: null,
   },
 };
 
@@ -118,11 +122,14 @@ export function refreshCampaignOverview() {
   if (!CO.visible || CO.activeTab !== "location") return;
   // Tear down stale PIXI stage listeners and re-attach to the new canvas
   _teardownLocListeners();
-  CO.loc.mode        = "party";
-  CO.loc.lockedHex   = null;
-  CO.loc.hoverHex    = null;
-  CO.loc.currentHex  = null;
-  CO.loc.ctrlHeld    = false;
+  CO.loc.mode             = "party";
+  CO.loc.lockedHex        = null;
+  CO.loc.hoverHex         = null;
+  CO.loc.currentHex       = null;
+  CO.loc.lockedLocationId  = null;
+  CO.loc.hoverLocationId   = null;
+  CO.loc.currentLocationId = null;
+  CO.loc.ctrlHeld         = false;
   _setupLocListeners();
   _locRefreshDisplay();
 }
@@ -1793,6 +1800,7 @@ function _renderLocationTab(panel) {
 }
 
 function _locationTabHTML() {
+  if (_isExplorScene()) return _locationTabHTMLExploration();
   const modeCls = CO.loc.mode;
   const modeIcon = { party: "fa-users", hover: "fa-eye", locked: "fa-lock" }[modeCls] ?? "fa-users";
   const modeTitle = { party: "Tracking party token", hover: "Ctrl held — hovering", locked: "Locked to hex" }[modeCls] ?? "";
@@ -1887,6 +1895,7 @@ function _locationTabHTML() {
 }
 
 function _bindLocEvents(panel) {
+  if (_isExplorScene()) { _bindLocEventsExploration(panel); return; }
   // Release lock
   panel.querySelector("#cm-co-lv-release").addEventListener("click", () => {
     CO.loc.mode      = "party";
@@ -2052,6 +2061,8 @@ function _locRefreshDisplay() {
   const panel = _locPanel();
   if (!panel || CO.activeTab !== "location" || !CO.visible) return;
 
+  if (_isExplorScene()) { _locRefreshDisplayExploration(); return; }
+
   const hex = _locResolveHex();
   CO.loc.currentHex = hex;
   if (!hex) { _locShowEmpty(); return; }
@@ -2132,10 +2143,11 @@ function _locUpdateModeUI() {
   const pill    = panel.querySelector("#cm-co-lv-mode-pill");
   const release = panel.querySelector("#cm-co-lv-release");
   if (!pill) return;
+  const isExplo = _isExplorScene();
   const cfg = {
-    party:  { icon: "fa-users", title: "Tracking party token", cls: "cm-lv-mode-party"  },
-    hover:  { icon: "fa-eye",   title: "Ctrl held — hovering", cls: "cm-lv-mode-hover"  },
-    locked: { icon: "fa-lock",  title: "Locked to hex",        cls: "cm-lv-mode-locked" },
+    party:  { icon: "fa-users", title: isExplo ? "Tracking party" : "Tracking party token", cls: "cm-lv-mode-party"  },
+    hover:  { icon: "fa-eye",   title: "Ctrl held — hovering",                               cls: "cm-lv-mode-hover"  },
+    locked: { icon: "fa-lock",  title: isExplo ? "Locked to location" : "Locked to hex",    cls: "cm-lv-mode-locked" },
   }[CO.loc.mode];
   pill.innerHTML = `<i class="fa-solid ${cfg.icon}"></i>`;
   pill.title     = cfg.title;
@@ -2163,28 +2175,29 @@ function _locRenderJournal(panel, uuid, isEmpty = false) {
   const nameEl    = panel.querySelector("#cm-co-lv-journal-linked-name");
 
   if (isEmpty || !uuid) {
-    nameEl.textContent      = "";
-    openBtn.style.display   = "none";
-    unlinkBtn.style.display = "none";
-    body.innerHTML = `<p class="cm-lv-empty">No journal linked.<br>
-      <small>Use the <i class="fa-solid fa-link"></i> button to link a hex page.</small></p>`;
+    nameEl.textContent    = "";
+    openBtn.style.display = "none";
+    if (unlinkBtn) unlinkBtn.style.display = "none";
+    body.innerHTML = _isExplorScene()
+      ? `<p class="cm-lv-empty">No journal linked.<br><small>Link a journal page in the Exploration Manager.</small></p>`
+      : `<p class="cm-lv-empty">No journal linked.<br><small>Use the <i class="fa-solid fa-link"></i> button to link a hex page.</small></p>`;
     return;
   }
 
   const doc = fromUuidSync(uuid);
   if (!doc) {
-    nameEl.textContent      = "Journal not found";
-    nameEl.style.color      = "#e07070";
-    openBtn.style.display   = "none";
-    unlinkBtn.style.display = "";
+    nameEl.textContent    = "Journal not found";
+    nameEl.style.color    = "#e07070";
+    openBtn.style.display = "none";
+    if (unlinkBtn) unlinkBtn.style.display = "";
     body.innerHTML = `<p class="cm-lv-empty cm-lv-error">Journal not found.<br><small>${_escHtml(uuid)}</small></p>`;
     return;
   }
 
-  nameEl.textContent      = doc.name ?? "Journal";
-  nameEl.style.color      = "";
-  openBtn.style.display   = "";
-  unlinkBtn.style.display = "";
+  nameEl.textContent    = doc.name ?? "Journal";
+  nameEl.style.color    = "";
+  openBtn.style.display = "";
+  if (unlinkBtn) unlinkBtn.style.display = "";
 
   if (doc.documentName === "JournalEntryPage") {
     const content = doc.text?.content ?? "";
@@ -2294,6 +2307,460 @@ async function _locDeleteNote(idx) {
   _locRefreshDisplay();
 }
 
+// ── Exploration scene helpers ──────────────────────────────────────────────────
+
+const EXPLO_CELL = 16; // matches exploration-painter.js CELL constant
+
+function _isExplorScene() {
+  const ss = canvas.scene?.getFlag(MODULE_ID, "sceneSettings") ?? {};
+  return ss.enabled === true && ss.sceneType === "exploration";
+}
+
+function _explorationCellKey(px, py) {
+  // Painter snaps with Math.round, so stored keys are "snappedPixelX,snappedPixelY" — NOT indices
+  return `${Math.round(px / EXPLO_CELL) * EXPLO_CELL},${Math.round(py / EXPLO_CELL) * EXPLO_CELL}`;
+}
+
+function _getLocationIdAtPixel(px, py) {
+  const cells = canvas.scene?.getFlag(MODULE_ID, "explorationLocationCells") ?? {};
+  return cells[_explorationCellKey(px, py)] ?? null;
+}
+
+function _locGetPartyLocation() {
+  const party = getActiveParty();
+  if (!party) return null;
+
+  // 1. Party token on canvas — use its position
+  if (party.partyTokenId) {
+    const tokenDoc = canvas.scene?.tokens?.find(t => t.actorId === party.partyTokenId);
+    if (tokenDoc) {
+      const gs = canvas.grid.size;
+      const px = tokenDoc.x + tokenDoc.width  * gs / 2;
+      const py = tokenDoc.y + tokenDoc.height * gs / 2;
+      return _getLocationIdAtPixel(px, py);
+    }
+  }
+
+  // 2. No party token — find location with the most party members
+  const members = party.members ?? [];
+  if (!members.length) return null;
+  const cells = canvas.scene?.getFlag(MODULE_ID, "explorationLocationCells") ?? {};
+  const counts = {};
+  for (const actorId of members) {
+    const tokenDoc = canvas.scene?.tokens?.find(t => t.actorId === actorId);
+    if (!tokenDoc) continue;
+    const gs = canvas.grid.size;
+    const px = tokenDoc.x + tokenDoc.width  * gs / 2;
+    const py = tokenDoc.y + tokenDoc.height * gs / 2;
+    const locId = cells[_explorationCellKey(px, py)];
+    if (locId) counts[locId] = (counts[locId] ?? 0) + 1;
+  }
+  const entries = Object.entries(counts);
+  if (!entries.length) return null;
+  return entries.sort((a, b) => b[1] - a[1])[0][0];
+}
+
+function _locResolveLocation() {
+  if (CO.loc.mode === "locked") return CO.loc.lockedLocationId;
+  if (CO.loc.mode === "hover")  return CO.loc.hoverLocationId;
+  return _locGetPartyLocation();
+}
+
+function _getZoneForLocation(locationId) {
+  if (!locationId) return null;
+  const locCells  = canvas.scene?.getFlag(MODULE_ID, "explorationLocationCells") ?? {};
+  const zoneCells = canvas.scene?.getFlag(MODULE_ID, "explorationZoneCells")     ?? {};
+  const counts = {};
+  for (const [key, locId] of Object.entries(locCells)) {
+    if (locId !== locationId) continue;
+    const zoneId = zoneCells[key];
+    if (zoneId) counts[zoneId] = (counts[zoneId] ?? 0) + 1;
+  }
+  const entries = Object.entries(counts);
+  if (!entries.length) return null;
+  const zoneId = entries.sort((a, b) => b[1] - a[1])[0][0];
+  const zones  = canvas.scene?.getFlag(MODULE_ID, "zones") ?? {};
+  return zones[zoneId] ? { id: zoneId, ...zones[zoneId] } : null;
+}
+
+function _getExplorationJournalUuid(journalPageId) {
+  if (!journalPageId) return null;
+  const cfg = canvas.scene?.getFlag(MODULE_ID, "explorationConfig") ?? {};
+  if (!cfg.journalId) return null;
+  let journal = null;
+  try { journal = game.journal?.get(cfg.journalId) ?? fromUuidSync?.(cfg.journalId); } catch(e) {}
+  if (!journal) return null;
+  const page = journal.pages?.get(journalPageId);
+  return page?.uuid ?? null;
+}
+
+// ── Exploration tab HTML ───────────────────────────────────────────────────────
+
+function _locationTabHTMLExploration() {
+  const modeCls  = CO.loc.mode;
+  const modeIcon = { party: "fa-users", hover: "fa-eye", locked: "fa-lock" }[modeCls] ?? "fa-users";
+  const modeTitle = { party: "Tracking party", hover: "Ctrl held — hovering", locked: "Locked to location" }[modeCls] ?? "";
+  const jActive = CO.loc.activeSubTab === "journal";
+  const nActive = CO.loc.activeSubTab === "notes";
+  return `
+    <div class="cm-co-lv-wrap">
+      <!-- Mode bar -->
+      <div class="cm-co-lv-mode-bar">
+        <span class="cm-lv-mode-pill cm-lv-mode-${modeCls}" id="cm-co-lv-mode-pill" title="${modeTitle}">
+          <i class="fa-solid ${modeIcon}"></i>
+        </span>
+        <button class="cm-lv-release-btn" id="cm-co-lv-release" title="Release lock"
+          ${modeCls === "locked" ? "" : 'style="display:none"'}>
+          <i class="fa-solid fa-lock-open"></i> Release
+        </button>
+      </div>
+
+      <!-- Location header -->
+      <div class="cm-lv-hex-header">
+        <div class="cm-lv-hex-primary">
+          <div class="cm-lv-hex-title">
+            <span id="cm-co-lv-hexname" class="cm-lv-hexname cm-lv-hexname-unknown">Unknown</span>
+          </div>
+        </div>
+        <div class="cm-lv-hex-meta">
+          <div class="cm-lv-meta-row">
+            <span class="cm-lv-meta-swatch" id="cm-co-lv-zone-swatch" style="display:none"></span>
+            <span class="cm-lv-meta-label">Zone</span>
+            <span class="cm-lv-meta-name" id="cm-co-lv-zone-name">—</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Sub-tab bar -->
+      <div class="cm-lv-tabbar">
+        <button class="cm-lv-tab ${jActive ? "active" : ""}" data-co-lv-tab="journal">Journal</button>
+        <button class="cm-lv-tab ${nActive ? "active" : ""}" data-co-lv-tab="notes">Notes</button>
+        <div class="cm-lv-tabbar-spacer"></div>
+        <div class="cm-lv-explo-note-btns">
+          <button class="cm-lv-add-note-btn" data-note-type="map" title="Add Map Note">
+            <i class="fa-solid fa-map"></i>
+          </button>
+          <button class="cm-lv-add-note-btn" data-note-type="zone" title="Add Zone Note">
+            <i class="fa-solid fa-layer-group"></i>
+          </button>
+          <button class="cm-lv-add-note-btn" data-note-type="location" title="Add Location Note">
+            <i class="fa-solid fa-door-open"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- Content -->
+      <div class="cm-lv-content">
+        <div class="cm-lv-panel ${jActive ? "" : "cm-lv-hidden"}" data-co-lv-panel="journal" id="cm-co-lv-journal-panel">
+          <div class="cm-lv-journal-bar" id="cm-co-lv-journal-bar">
+            <span class="cm-lv-journal-linked-name" id="cm-co-lv-journal-linked-name"></span>
+            <div class="cm-lv-journal-bar-actions">
+              <button class="cm-lv-jbar-btn" id="cm-co-lv-journal-open" style="display:none" title="Open journal">
+                <i class="fa-solid fa-arrow-up-right-from-square"></i>
+              </button>
+            </div>
+          </div>
+          <div class="cm-lv-journal-body" id="cm-co-lv-journal-body"></div>
+        </div>
+
+        <div class="cm-lv-panel ${nActive ? "" : "cm-lv-hidden"}" data-co-lv-panel="notes">
+          <div class="cm-lv-notes-list" id="cm-co-lv-notes-list"></div>
+          <div class="cm-lv-add-note-area cm-lv-hidden" id="cm-co-lv-add-note-area">
+            <div class="cm-lv-note-type-label" id="cm-co-lv-note-type-label"></div>
+            <textarea class="cm-lv-note-textarea" id="cm-co-lv-note-input"
+                      placeholder="Write a note…" rows="3"></textarea>
+            <div class="cm-lv-add-note-actions">
+              <button class="cm-lv-note-save-btn"   id="cm-co-lv-note-save">Save</button>
+              <button class="cm-lv-note-cancel-btn" id="cm-co-lv-note-cancel">Cancel</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>`;
+}
+
+// ── Exploration tab events ─────────────────────────────────────────────────────
+
+function _bindLocEventsExploration(panel) {
+  // Release lock
+  panel.querySelector("#cm-co-lv-release").addEventListener("click", () => {
+    CO.loc.mode            = "party";
+    CO.loc.lockedLocationId = null;
+    _locUpdateModeUI();
+    _locRefreshDisplay();
+  });
+
+  // Sub-tabs
+  panel.querySelectorAll("[data-co-lv-tab]").forEach(tab => {
+    tab.addEventListener("click", () => {
+      CO.loc.activeSubTab = tab.dataset.coLvTab;
+      panel.querySelectorAll("[data-co-lv-tab]").forEach(t =>
+        t.classList.toggle("active", t === tab));
+      panel.querySelectorAll("[data-co-lv-panel]").forEach(p =>
+        p.classList.toggle("cm-lv-hidden", p.dataset.coLvPanel !== CO.loc.activeSubTab));
+    });
+  });
+
+  // Add note buttons (Map / Zone / Location)
+  panel.querySelectorAll(".cm-lv-add-note-btn[data-note-type]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const noteType = btn.dataset.noteType;
+      if (CO.loc.activeSubTab !== "notes") panel.querySelector('[data-co-lv-tab="notes"]').click();
+      const area = panel.querySelector("#cm-co-lv-add-note-area");
+      area.classList.remove("cm-lv-hidden");
+      area.dataset.noteType = noteType;
+      const labels = { map: "Map Note", zone: "Zone Note", location: "Location Note" };
+      panel.querySelector("#cm-co-lv-note-type-label").textContent = labels[noteType] ?? "Note";
+      panel.querySelector("#cm-co-lv-note-input").focus();
+    });
+  });
+
+  // Note save
+  panel.querySelector("#cm-co-lv-note-save").addEventListener("click", async () => {
+    const text     = panel.querySelector("#cm-co-lv-note-input").value.trim();
+    const noteType = panel.querySelector("#cm-co-lv-add-note-area").dataset.noteType ?? "location";
+    if (!text) return;
+
+    const party = getActiveParty();
+    const note  = { id: newNoteId(), worldTime: game.time.worldTime, text, partyId: party?.id ?? null, partyName: party?.name ?? null };
+    await _saveExplorationNote(noteType, note);
+
+    // Also add to active session notes
+    const sess = _getActiveSession();
+    if (sess) {
+      const locationId = CO.loc.currentLocationId;
+      const loc  = locationId ? (canvas.scene?.getFlag(MODULE_ID, "rooms") ?? {})[locationId] : null;
+      const all  = foundry.utils.deepClone(getSessions());
+      const s    = all[sess.id];
+      if (s) {
+        s.notes ??= [];
+        const delta = sess.worldTimestamp != null ? (game.time.worldTime - sess.worldTimestamp) : null;
+        s.notes.unshift({ id: newNoteId(), worldTimestampDelta: delta, tags: [], text,
+          locationRef: { locationName: loc?.name ?? "Unknown", locationId, noteType } });
+        await saveSessions(all);
+        const sessPanel = CO.panelEl?.querySelector("#cm-co-panel-sessions");
+        if (sessPanel && CO.activeTab === "sessions") _refreshNotesList(sessPanel);
+      }
+    }
+
+    panel.querySelector("#cm-co-lv-note-input").value = "";
+    panel.querySelector("#cm-co-lv-add-note-area").classList.add("cm-lv-hidden");
+    _locRefreshDisplay();
+  });
+
+  // Note cancel
+  panel.querySelector("#cm-co-lv-note-cancel").addEventListener("click", () => {
+    panel.querySelector("#cm-co-lv-note-input").value = "";
+    panel.querySelector("#cm-co-lv-add-note-area").classList.add("cm-lv-hidden");
+  });
+
+  // Notes list — delegated edit/delete
+  panel.querySelector("#cm-co-lv-notes-list").addEventListener("click", async (e) => {
+    const item = e.target.closest(".cm-lv-note-item");
+    if (!item) return;
+    const idx      = parseInt(item.dataset.idx);
+    const noteType = item.dataset.noteType;
+    if (e.target.closest(".cm-lv-note-del"))        await _locDeleteExplorationNote(idx, noteType);
+    else if (e.target.closest(".cm-lv-note-save"))   await _locSaveExplorationNoteEdit(item, idx, noteType);
+    else if (e.target.closest(".cm-lv-note-cancel")) _locRefreshDisplay();
+    else if (e.target.closest(".cm-lv-note-edit"))   _locEnterNoteEdit(item);
+  });
+
+  // Journal open
+  panel.querySelector("#cm-co-lv-journal-open").addEventListener("click", () => {
+    const locationId = CO.loc.currentLocationId;
+    if (!locationId) return;
+    const loc  = (canvas.scene?.getFlag(MODULE_ID, "rooms") ?? {})[locationId];
+    const uuid = _getExplorationJournalUuid(loc?.journalPageId);
+    if (!uuid) return;
+    fromUuidSync(uuid)?.sheet?.render(true);
+  });
+}
+
+// ── Exploration display refresh ────────────────────────────────────────────────
+
+function _locRefreshDisplayExploration() {
+  const panel = _locPanel();
+  if (!panel || CO.activeTab !== "location" || !CO.visible) return;
+
+  const locationId = _locResolveLocation();
+  CO.loc.currentLocationId = locationId;
+  const locations = canvas.scene?.getFlag(MODULE_ID, "rooms") ?? {};
+  const loc       = locationId ? locations[locationId] : null;
+
+  if (!loc) { _locShowEmptyExploration(); return; }
+
+  // Name
+  const nameEl = panel.querySelector("#cm-co-lv-hexname");
+  if (nameEl) {
+    nameEl.textContent = loc.name ?? "Unknown";
+    nameEl.className   = `cm-lv-hexname${!loc.name ? " cm-lv-hexname-unknown" : ""}`;
+  }
+
+  // Zone
+  const zone    = _getZoneForLocation(locationId);
+  const zSwatch = panel.querySelector("#cm-co-lv-zone-swatch");
+  const zName   = panel.querySelector("#cm-co-lv-zone-name");
+  if (zone && zSwatch && zName) {
+    zName.textContent        = zone.name;
+    zSwatch.style.background = zone.color;
+    zSwatch.style.display    = "inline-block";
+  } else if (zSwatch && zName) {
+    zName.textContent     = "—";
+    zSwatch.style.display = "none";
+  }
+
+  // Journal
+  const journalUuid = _getExplorationJournalUuid(loc.journalPageId);
+  _locRenderJournal(panel, journalUuid);
+
+  // Notes (map + zone + location merged)
+  const mapNotes  = canvas.scene?.getFlag(MODULE_ID, "explorationMapNotes") ?? [];
+  const zones     = canvas.scene?.getFlag(MODULE_ID, "zones") ?? {};
+  const zoneNotes = zone ? (zones[zone.id]?.notes ?? []) : [];
+  const locNotes  = loc.notes ?? [];
+  _locRenderExplorationNotes(panel, mapNotes, zoneNotes, locNotes);
+}
+
+function _locShowEmptyExploration() {
+  const panel = _locPanel();
+  if (!panel) return;
+  const nameEl = panel.querySelector("#cm-co-lv-hexname");
+  if (nameEl) { nameEl.textContent = "—"; nameEl.className = "cm-lv-hexname cm-lv-hexname-unknown"; }
+  const zSwatch = panel.querySelector("#cm-co-lv-zone-swatch");
+  const zName   = panel.querySelector("#cm-co-lv-zone-name");
+  if (zSwatch) zSwatch.style.display = "none";
+  if (zName)   zName.textContent     = "—";
+  _locRenderJournal(panel, null, true);
+  _locRenderExplorationNotes(panel, [], [], []);
+}
+
+function _locRenderExplorationNotes(panel, mapNotes, zoneNotes, locNotes) {
+  const list = panel.querySelector("#cm-co-lv-notes-list");
+  if (!list) return;
+
+  const toItems = (notes, noteType) =>
+    (notes ?? []).map((note, idx) => ({ note, idx, noteType }));
+
+  const all = [
+    ...toItems(mapNotes,  "map"),
+    ...toItems(zoneNotes, "zone"),
+    ...toItems(locNotes,  "location"),
+  ].sort((a, b) => (b.note.worldTime ?? 0) - (a.note.worldTime ?? 0));
+
+  if (!all.length) { list.innerHTML = `<p class="cm-lv-empty">No notes yet.</p>`; return; }
+
+  const typeLabel = { map: "Map", zone: "Zone", location: "Location" };
+  const typeColor = { map: "#5588aa", zone: "#6688aa", location: "#aa8866" };
+
+  list.innerHTML = all.map(({ note, idx, noteType }) => {
+    const { text: ageText, isPast } = _locNoteAge(note.worldTime);
+    const partyStr = note.partyName ? `(${_escHtml(note.partyName)}) ` : "";
+    const ageCls   = isPast ? "cm-lv-note-past" : "cm-lv-note-future";
+    return `
+      <div class="cm-lv-note-item" data-idx="${idx}" data-note-type="${noteType}">
+        <div class="cm-lv-note-header ${ageCls}">
+          <span class="cm-lv-note-who">
+            <span class="cm-lv-note-type-badge" style="color:${typeColor[noteType] ?? ""}">[${typeLabel[noteType] ?? noteType}]</span>
+            ${partyStr}${_escHtml(ageText)}:
+          </span>
+          <div class="cm-lv-note-btns">
+            <button class="cm-lv-note-edit" title="Edit note"><i class="fa-solid fa-pencil"></i></button>
+            <button class="cm-lv-note-del"  title="Delete note"><i class="fa-solid fa-trash"></i></button>
+          </div>
+        </div>
+        <div class="cm-lv-note-body" data-raw="${_escAttr(note.text)}">${_escHtml(note.text)}</div>
+      </div>`;
+  }).join("");
+}
+
+// ── Exploration note save / delete / edit ──────────────────────────────────────
+
+async function _saveExplorationNote(noteType, note) {
+  const scene = canvas.scene;
+  if (!scene) return;
+
+  if (noteType === "map") {
+    const notes = [note, ...(scene.getFlag(MODULE_ID, "explorationMapNotes") ?? [])];
+    await scene.setFlag(MODULE_ID, "explorationMapNotes", notes);
+    return;
+  }
+  if (noteType === "zone") {
+    const zone = _getZoneForLocation(CO.loc.currentLocationId);
+    if (!zone?.id) return;
+    const prev  = scene.getFlag(MODULE_ID, "zones") ?? {};
+    const notes = [note, ...(prev[zone.id]?.notes ?? [])];
+    await scene.update({ [`flags.${MODULE_ID}.zones.${zone.id}.notes`]: notes });
+    return;
+  }
+  if (noteType === "location") {
+    const locationId = CO.loc.currentLocationId;
+    if (!locationId) return;
+    const prev  = scene.getFlag(MODULE_ID, "rooms") ?? {};
+    const notes = [note, ...(prev[locationId]?.notes ?? [])];
+    await scene.update({ [`flags.${MODULE_ID}.rooms.${locationId}.notes`]: notes });
+  }
+}
+
+async function _locDeleteExplorationNote(idx, noteType) {
+  const scene = canvas.scene;
+  if (!scene) return;
+
+  if (noteType === "map") {
+    const notes = [...(scene.getFlag(MODULE_ID, "explorationMapNotes") ?? [])];
+    notes.splice(idx, 1);
+    await scene.setFlag(MODULE_ID, "explorationMapNotes", notes);
+  } else if (noteType === "zone") {
+    const zone = _getZoneForLocation(CO.loc.currentLocationId);
+    if (!zone?.id) return;
+    const prev  = scene.getFlag(MODULE_ID, "zones") ?? {};
+    const notes = [...(prev[zone.id]?.notes ?? [])];
+    notes.splice(idx, 1);
+    await scene.update({ [`flags.${MODULE_ID}.zones.${zone.id}.notes`]: notes });
+  } else if (noteType === "location") {
+    const locationId = CO.loc.currentLocationId;
+    if (!locationId) return;
+    const prev  = scene.getFlag(MODULE_ID, "rooms") ?? {};
+    const notes = [...(prev[locationId]?.notes ?? [])];
+    notes.splice(idx, 1);
+    await scene.update({ [`flags.${MODULE_ID}.rooms.${locationId}.notes`]: notes });
+  }
+  _locRefreshDisplay();
+}
+
+async function _locSaveExplorationNoteEdit(item, idx, noteType) {
+  const ta = item.querySelector(".cm-lv-note-edit-ta");
+  if (!ta) return;
+  const newText = ta.value.trim();
+  if (!newText) return;
+  const scene = canvas.scene;
+  if (!scene) return;
+
+  if (noteType === "map") {
+    const notes = [...(scene.getFlag(MODULE_ID, "explorationMapNotes") ?? [])];
+    if (!notes[idx]) return;
+    notes[idx] = { ...notes[idx], text: newText };
+    await scene.setFlag(MODULE_ID, "explorationMapNotes", notes);
+  } else if (noteType === "zone") {
+    const zone = _getZoneForLocation(CO.loc.currentLocationId);
+    if (!zone?.id) return;
+    const prev  = scene.getFlag(MODULE_ID, "zones") ?? {};
+    const notes = [...(prev[zone.id]?.notes ?? [])];
+    if (!notes[idx]) return;
+    notes[idx] = { ...notes[idx], text: newText };
+    await scene.update({ [`flags.${MODULE_ID}.zones.${zone.id}.notes`]: notes });
+  } else if (noteType === "location") {
+    const locationId = CO.loc.currentLocationId;
+    if (!locationId) return;
+    const prev  = scene.getFlag(MODULE_ID, "rooms") ?? {};
+    const notes = [...(prev[locationId]?.notes ?? [])];
+    if (!notes[idx]) return;
+    notes[idx] = { ...notes[idx], text: newText };
+    await scene.update({ [`flags.${MODULE_ID}.rooms.${locationId}.notes`]: notes });
+  }
+  _locRefreshDisplay();
+}
+
 // ── Location canvas / keyboard / hook listeners ────────────────────────────────
 
 function _setupLocListeners() {
@@ -2301,21 +2768,34 @@ function _setupLocListeners() {
 
   // Canvas
   const moveHandler = (event) => {
-    if (CO.loc.mode !== "hover" || !canvas?.grid) return;
+    if (CO.loc.mode !== "hover") return;
     const pos = event.data.getLocalPosition(canvas.stage);
-    const off = canvas.grid.getOffset({ x: pos.x, y: pos.y });
-    if (CO.loc.hoverHex?.i === off.i && CO.loc.hoverHex?.j === off.j) return;
-    CO.loc.hoverHex = { i: off.i, j: off.j };
+    if (_isExplorScene()) {
+      const locId = _getLocationIdAtPixel(pos.x, pos.y);
+      if (CO.loc.hoverLocationId === locId) return;
+      CO.loc.hoverLocationId = locId;
+    } else {
+      if (!canvas?.grid) return;
+      const off = canvas.grid.getOffset({ x: pos.x, y: pos.y });
+      if (CO.loc.hoverHex?.i === off.i && CO.loc.hoverHex?.j === off.j) return;
+      CO.loc.hoverHex = { i: off.i, j: off.j };
+    }
     _locRefreshDisplay();
   };
 
   const downHandler = (event) => {
     if (!CO.loc.ctrlHeld || event.data.button !== 0) return;
     const pos = event.data.getLocalPosition(canvas.stage);
-    const off = canvas.grid.getOffset({ x: pos.x, y: pos.y });
-    CO.loc.mode      = "locked";
-    CO.loc.lockedHex = { i: off.i, j: off.j };
-    CO.loc.hoverHex  = null;
+    if (_isExplorScene()) {
+      CO.loc.mode            = "locked";
+      CO.loc.lockedLocationId = _getLocationIdAtPixel(pos.x, pos.y);
+      CO.loc.hoverLocationId  = null;
+    } else {
+      const off = canvas.grid.getOffset({ x: pos.x, y: pos.y });
+      CO.loc.mode      = "locked";
+      CO.loc.lockedHex = { i: off.i, j: off.j };
+      CO.loc.hoverHex  = null;
+    }
     _locUpdateModeUI();
     _locRefreshDisplay();
   };
@@ -2330,8 +2810,12 @@ function _setupLocListeners() {
     if (e.key !== "Control" || CO.loc.ctrlHeld) return;
     CO.loc.ctrlHeld = true;
     if (CO.loc.mode === "party") {
-      CO.loc.mode     = "hover";
-      CO.loc.hoverHex = CO.loc.currentHex;
+      CO.loc.mode = "hover";
+      if (_isExplorScene()) {
+        CO.loc.hoverLocationId = CO.loc.currentLocationId;
+      } else {
+        CO.loc.hoverHex = CO.loc.currentHex;
+      }
       _locUpdateModeUI();
     }
   };
@@ -2340,8 +2824,12 @@ function _setupLocListeners() {
     if (e.key !== "Control" || !CO.loc.ctrlHeld) return;
     CO.loc.ctrlHeld = false;
     if (CO.loc.mode === "hover") {
-      CO.loc.mode     = "party";
-      CO.loc.hoverHex = null;
+      CO.loc.mode = "party";
+      if (_isExplorScene()) {
+        CO.loc.hoverLocationId = null;
+      } else {
+        CO.loc.hoverHex = null;
+      }
       _locUpdateModeUI();
       _locRefreshDisplay();
     }
@@ -2356,7 +2844,18 @@ function _setupLocListeners() {
   const onToken = (tokenDoc, changes) => {
     if (CO.loc.mode === "hover") return;
     const party = getActiveParty();
-    if (!party || tokenDoc.actorId !== party.partyTokenId) return;
+    if (!party) return;
+
+    if (_isExplorScene()) {
+      // Watch all party members for exploration mode
+      const isMember = party.members?.includes(tokenDoc.actorId) || tokenDoc.actorId === party.partyTokenId;
+      if (!isMember) return;
+      if (changes.x !== undefined || changes.y !== undefined) _locRefreshDisplay();
+      return;
+    }
+
+    // Overland: only watch the party token
+    if (tokenDoc.actorId !== party.partyTokenId) return;
     if (CO.loc.mode === "locked" && (changes.x !== undefined || changes.y !== undefined)) {
       CO.loc.mode      = "party";
       CO.loc.lockedHex = null;
@@ -2376,7 +2875,13 @@ function _setupLocListeners() {
   const onCreateToken = (tokenDoc) => {
     if (CO.loc.mode !== "party") return;
     const party = getActiveParty();
-    if (!party || tokenDoc.actorId !== party.partyTokenId) return;
+    if (!party) return;
+    if (_isExplorScene()) {
+      const isMember = party.members?.includes(tokenDoc.actorId) || tokenDoc.actorId === party.partyTokenId;
+      if (isMember) _locRefreshDisplay();
+      return;
+    }
+    if (tokenDoc.actorId !== party.partyTokenId) return;
     _locRefreshDisplay();
   };
 
@@ -2386,6 +2891,15 @@ function _setupLocListeners() {
   };
 
   const onJournalPage = (pageDoc) => {
+    if (_isExplorScene()) {
+      // In exploration mode, refresh if any linked location journal changed
+      const locationId = CO.loc.currentLocationId;
+      if (!locationId) return;
+      const loc  = (canvas.scene?.getFlag(MODULE_ID, "rooms") ?? {})[locationId];
+      const uuid = _getExplorationJournalUuid(loc?.journalPageId);
+      if (uuid && pageDoc.uuid === uuid) _locRenderJournal(_locPanel(), uuid);
+      return;
+    }
     if (!CO.loc.currentHex) return;
     const hexData = getHexData(CO.loc.currentHex.i, CO.loc.currentHex.j);
     if (!hexData?.journalPageUuid || pageDoc.uuid !== hexData.journalPageUuid) return;

@@ -1,0 +1,681 @@
+/* ============================================================
+   Campaign Master — Exploration Map Manager Styles
+   ============================================================ */
+
+/* ── Panel shell ── */
+#cm-exploration-manager {
+  position: fixed;
+  z-index: 10000;
+  width: 310px;
+  background: #1a1a1a;
+  border: 1px solid #444;
+  border-radius: 8px;
+  font-family: var(--font-primary, sans-serif);
+  font-size: 13px;
+  color: #ccc;
+  box-shadow: 0 6px 28px rgba(0,0,0,0.75);
+  user-select: none;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ── Collapsible Section ── */
+.cm-em-section {
+  border-top: 1px solid #222;
+}
+.cm-em-section:first-child {
+  border-top: none;
+}
+
+.cm-em-section-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px 5px 8px;
+  background: #141414;
+  cursor: pointer;
+  transition: background 0.12s;
+}
+.cm-em-section-header:hover {
+  background: #1c1c1c;
+}
+
+.cm-em-section-toggle {
+  background: none;
+  border: none;
+  color: #777;
+  cursor: pointer;
+  padding: 0;
+  width: 16px;
+  height: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9px;
+  flex-shrink: 0;
+  transition: transform 0.15s, color 0.12s;
+}
+.cm-em-section-toggle:hover {
+  color: #aaa;
+}
+.cm-em-section-toggle.cm-em-collapsed {
+  transform: rotate(-90deg);
+}
+
+.cm-em-section-title {
+  flex: 1;
+  font-size: 11px;
+  font-weight: 700;
+  color: #aaa;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+}
+
+.cm-em-section-count {
+  font-size: 10px;
+  color: #777;
+  background: #222;
+  border: 1px solid #333;
+  border-radius: 8px;
+  padding: 0 5px;
+  min-width: 18px;
+  text-align: center;
+  line-height: 16px;
+  height: 16px;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.cm-em-section-body {
+  /* visible by default */
+}
+.cm-em-section-body.cm-em-collapsed {
+  display: none;
+}
+
+/* ── Filter Row ── */
+.cm-em-filter-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  background: #111;
+  border-bottom: 1px solid #1e1e1e;
+}
+
+.cm-em-filter-icon {
+  font-size: 10px;
+  color: #555;
+  flex-shrink: 0;
+}
+
+.cm-em-filter-input {
+  flex: 1;
+  background: transparent;
+  border: none;
+  color: #bbb;
+  font-size: 11px;
+  padding: 2px 0;
+  outline: none;
+}
+.cm-em-filter-input::placeholder {
+  color: #444;
+}
+.cm-em-filter-input:focus {
+  color: #ddd;
+}
+
+/* ── Scrollable List ── */
+.cm-em-scrollable-list {
+  max-height: 160px;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+.cm-em-scrollable-list::-webkit-scrollbar {
+  width: 4px;
+}
+.cm-em-scrollable-list::-webkit-scrollbar-track {
+  background: #111;
+}
+.cm-em-scrollable-list::-webkit-scrollbar-thumb {
+  background: #333;
+  border-radius: 2px;
+}
+.cm-em-scrollable-list::-webkit-scrollbar-thumb:hover {
+  background: #555;
+}
+
+/* ── Journal page open button on rows ── */
+.cm-open-page-btn {
+  background: none;
+  border: none;
+  color: #444;
+  cursor: default;
+  padding: 0;
+  width: 20px;
+  height: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  flex-shrink: 0;
+  opacity: 0;
+  transition: opacity 0.12s, color 0.12s;
+}
+.cm-open-page-btn.cm-open-page-btn--linked {
+  color: #5577aa;
+  cursor: pointer;
+  opacity: 0.5;
+}
+.cm-type-row:hover .cm-open-page-btn.cm-open-page-btn--linked {
+  opacity: 1;
+}
+.cm-open-page-btn.cm-open-page-btn--linked:hover {
+  color: #88aadd;
+}
+
+/* ── Open page link in edit dialogs ── */
+.cm-em-open-page-link {
+  background: none;
+  border: 1px solid #335577;
+  border-radius: 4px;
+  color: #5588bb;
+  cursor: pointer;
+  font-size: 11px;
+  padding: 3px 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: background 0.12s, color 0.12s;
+}
+.cm-em-open-page-link:hover {
+  background: #1a2f45;
+  color: #88aadd;
+  border-color: #446688;
+}
+
+/* ── Journal section ── */
+.cm-em-journal-section {
+  padding: 6px 10px 4px;
+  border-bottom: 1px solid #2a2a2a;
+}
+
+.cm-em-journal-row {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.cm-em-journal-input {
+  flex: 1;
+  min-width: 0;
+  background: #0f0f0f;
+  border: 1px solid #444;
+  border-radius: 4px;
+  color: #ccc;
+  font-size: 11px;
+  padding: 4px 6px;
+  font-family: monospace;
+}
+.cm-em-journal-input:focus        { outline: none; border-color: #666; }
+.cm-em-journal-input.drag-over    { border-color: #8bbf8e; background: #1a2f1a; }
+
+.cm-em-journal-btn {
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  background: none;
+  border: 1px solid #444;
+  border-radius: 4px;
+  color: #888;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  padding: 0;
+  transition: background 0.12s, color 0.12s;
+}
+.cm-em-journal-btn:hover          { background: #2a2a2a; color: #ddd; }
+.cm-em-journal-btn--new           { border-color: #3a5a3a; color: #6a9; }
+.cm-em-journal-btn--new:hover     { background: #1a3a1a; color: #8bc78e; border-color: #4a7c4e; }
+
+.cm-em-journal-resolve {
+  font-size: 10px;
+  font-style: italic;
+  color: #666;
+  margin-top: 3px;
+  min-height: 14px;
+}
+
+/* ── Encounter badge on zone/location rows ── */
+.cm-type-enc-badge {
+  font-size: 10px;
+  color: #b07a40;
+  margin-right: 2px;
+  flex-shrink: 0;
+}
+
+/* ── Inherited encounter display (inside Zone/Location edit dialogs) ── */
+.cm-enc-inherited {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 4px 6px;
+  margin-bottom: 4px;
+  background: #141414;
+  border: 1px solid #2a2a2a;
+  border-radius: 3px;
+  font-size: 11px;
+}
+.cm-enc-inherited--none {
+  color: #555;
+  font-style: italic;
+  border-color: transparent;
+  background: transparent;
+}
+.cm-enc-inherited-label {
+  color: #777;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.cm-enc-inherited-uuid {
+  color: #8899bb;
+  font-family: monospace;
+  font-size: 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── Zone/Location empty state ── */
+.cm-type-empty {
+  padding: 8px 12px;
+  font-size: 11px;
+  color: #555;
+  font-style: italic;
+}
+
+/* ── Journal Picker Dropdown ── */
+.cm-em-journal-picker {
+  position: fixed;
+  z-index: 10100;
+  background: #1c1c1c;
+  border: 1px solid #555;
+  border-radius: 7px;
+  box-shadow: 0 6px 24px rgba(0,0,0,0.75);
+  width: 280px;
+  max-height: 300px;
+  display: flex;
+  flex-direction: column;
+  font-size: 13px;
+  color: #ccc;
+  overflow: hidden;
+  user-select: none;
+}
+
+.cm-em-picker-header {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 11px;
+  background: #111;
+  border-bottom: 1px solid #333;
+  font-size: 12px;
+  font-weight: 600;
+  color: #bbb;
+  flex-shrink: 0;
+}
+
+.cm-em-picker-filter-row {
+  padding: 5px 8px;
+  border-bottom: 1px solid #2a2a2a;
+  flex-shrink: 0;
+}
+
+.cm-em-picker-filter {
+  width: 100%;
+  box-sizing: border-box;
+  background: #222;
+  border: 1px solid #444;
+  border-radius: 4px;
+  color: #ddd;
+  font-size: 12px;
+  padding: 4px 7px;
+}
+.cm-em-picker-filter:focus { outline: none; border-color: #666; }
+
+.cm-em-picker-list {
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
+}
+
+.cm-em-picker-row {
+  display: flex;
+  align-items: center;
+  padding: 5px 8px;
+  border-bottom: 1px solid #242424;
+  gap: 6px;
+  transition: background 0.1s;
+}
+.cm-em-picker-row:hover { background: #282828; }
+
+.cm-em-picker-name {
+  flex: 1;
+  font-size: 12px;
+  color: #ccc;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cm-em-picker-link-btn {
+  background: none;
+  border: 1px solid #3a5a3a;
+  border-radius: 4px;
+  color: #6a9;
+  cursor: pointer;
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  padding: 0;
+  flex-shrink: 0;
+  transition: background 0.12s, color 0.12s;
+}
+.cm-em-picker-link-btn:hover { background: #1a3a1a; color: #8bc78e; border-color: #4a7c4e; }
+
+.cm-em-picker-empty {
+  padding: 14px;
+  text-align: center;
+  font-size: 12px;
+  color: #555;
+}
+
+/* ── Shared dark window skin (delete + orphan dialogs) ── */
+.cm-dark-dialog.dialog {
+  background: #1a1a1a;
+  border: 1px solid #444;
+  box-shadow: 0 6px 28px rgba(0,0,0,0.8);
+}
+.cm-dark-dialog .window-header {
+  background: #111;
+  border-bottom: 1px solid #333;
+}
+.cm-dark-dialog .window-title {
+  color: #ccc;
+}
+.cm-dark-dialog .window-header .close {
+  color: #888;
+}
+.cm-dark-dialog .window-header .close:hover {
+  color: #e07070;
+}
+.cm-dark-dialog .window-content {
+  background: #1a1a1a;
+  color: #ccc;
+  padding: 12px 14px 8px;
+}
+.cm-dark-dialog .dialog-buttons {
+  background: #111;
+  border-top: 1px solid #333;
+  padding: 8px 10px;
+  gap: 6px;
+}
+.cm-dark-dialog .dialog-button {
+  background: #2a2a2a;
+  border: 1px solid #444;
+  color: #ccc;
+  border-radius: 4px;
+  font-size: 12px;
+  padding: 4px 12px;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s, border-color 0.12s;
+}
+.cm-dark-dialog .dialog-button:hover {
+  background: #383838;
+  color: #eee;
+  border-color: #555;
+}
+.cm-dark-dialog .dialog-button[data-button="delete"] {
+  border-color: #6a3333;
+  color: #cc8888;
+}
+.cm-dark-dialog .dialog-button[data-button="delete"]:hover {
+  background: #3a1a1a;
+  border-color: #aa4444;
+  color: #e07070;
+}
+
+/* ── Delete dialog content ── */
+.cm-delete-dialog p {
+  margin: 0 0 10px;
+}
+
+.cm-delete-dialog strong {
+  color: #eee;
+}
+
+.cm-delete-page-label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: #bbb;
+  padding: 6px 8px;
+  background: #242424;
+  border: 1px solid #383838;
+  border-radius: 4px;
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.1s, color 0.1s;
+}
+.cm-delete-page-label:hover {
+  background: #2c2c2c;
+  color: #ddd;
+  border-color: #444;
+}
+.cm-delete-page-label input[type="checkbox"] {
+  margin: 0;
+  flex-shrink: 0;
+}
+
+/* ── Orphan entries dialog content ── */
+.cm-orphan-dialog {}
+
+.cm-orphan-intro {
+  font-size: 12px;
+  color: #bbb;
+  margin: 0 0 8px;
+  line-height: 1.5;
+}
+
+.cm-orphan-intro strong {
+  color: #ddd;
+}
+
+.cm-orphan-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-height: 260px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.cm-orphan-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  background: #242424;
+  border: 1px solid #333;
+  border-radius: 4px;
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.1s;
+}
+.cm-orphan-row:hover {
+  background: #2c2c2c;
+  border-color: #444;
+}
+.cm-orphan-row input[type="checkbox"] {
+  margin: 0;
+  flex-shrink: 0;
+}
+
+.cm-orphan-name {
+  flex: 1;
+  font-size: 12px;
+  color: #ccc;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cm-orphan-tag {
+  font-size: 10px;
+  color: #888;
+  background: #1a1a1a;
+  border: 1px solid #444;
+  border-radius: 3px;
+  padding: 1px 5px;
+  flex-shrink: 0;
+}
+
+/* ── Edit dialogs (zones / locations / create journal) ── */
+.cm-em-edit-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 4px 0;
+}
+
+.cm-em-edit-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cm-em-edit-row label {
+  width: 80px;
+  flex-shrink: 0;
+  font-size: 12px;
+  color: #aaa;
+}
+
+.cm-em-edit-row input[type="text"] {
+  flex: 1;
+  background: #222;
+  border: 1px solid #444;
+  border-radius: 4px;
+  color: #ddd;
+  font-size: 12px;
+  padding: 4px 7px;
+}
+.cm-em-edit-row input[type="text"]:focus { outline: none; border-color: #666; }
+
+.cm-em-edit-row input[type="color"] {
+  width: 36px;
+  height: 26px;
+  border: 1px solid #444;
+  border-radius: 4px;
+  cursor: pointer;
+  padding: 0;
+  background: none;
+}
+
+/* ── Paint Tools (collapsible section inside Manage tab) ── */
+.cm-paint-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-bottom: 1px solid #1e1e1e;
+}
+
+/* Tool palette */
+.cm-paint-tools {
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 5px 8px;
+}
+.cm-paint-tool {
+  width: 30px;
+  height: 28px;
+  background: #222;
+  border: 1px solid #444;
+  border-radius: 4px;
+  color: #888;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  padding: 0;
+  transition: background 0.12s, color 0.12s, border-color 0.12s;
+  flex-shrink: 0;
+}
+.cm-paint-tool:hover  { background: #2a2a2a; color: #ccc; border-color: #555; }
+.cm-paint-tool.active { background: #1e3a5a; border-color: #2a6090; color: #88bbdd; }
+.cm-paint-tool--erase.active { background: #3a1a1a; border-color: #772222; color: #cc7777; }
+
+/* Brush size row */
+.cm-paint-brush-row { gap: 7px; }
+.cm-paint-label {
+  font-size: 11px;
+  color: #888;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.cm-paint-slider {
+  flex: 1;
+  accent-color: #4488aa;
+  height: 3px;
+  cursor: pointer;
+}
+.cm-paint-size-val {
+  font-size: 11px;
+  color: #777;
+  width: 28px;
+  text-align: right;
+  flex-shrink: 0;
+}
+
+/* Options row */
+.cm-paint-options-row { gap: 10px; }
+.cm-paint-option-label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: #999;
+  cursor: pointer;
+  user-select: none;
+}
+.cm-paint-option-label input[type="checkbox"] { margin: 0; flex-shrink: 0; }
+
+/* Clear row */
+.cm-paint-clear-row { gap: 6px; }
+.cm-paint-clear-btn {
+  flex: 1;
+  background: #222;
+  border: 1px solid #444;
+  border-radius: 4px;
+  color: #999;
+  cursor: pointer;
+  font-size: 11px;
+  padding: 4px 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  transition: background 0.12s, color 0.12s, border-color 0.12s;
+}
+.cm-paint-clear-btn:hover           { background: #2a2a2a; color: #ccc; border-color: #555; }
+.cm-paint-clear-btn--danger         { border-color: #4a2222; color: #cc8888; }
+.cm-paint-clear-btn--danger:hover   { background: #2a1414; border-color: #772222; color: #e07070; }

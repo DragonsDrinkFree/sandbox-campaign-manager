@@ -1,8 +1,11 @@
 {
   "CM": {
     "Settings": {
+      "TimeManagement": "Time Management",
       "HoursPerDay": "Hours Per Day",
-      "HoursPerDayHint": "Default number of in-game hours in a day. Used by encounter tables and daily checks. Can be overridden per scene in the Overland Map Config."
+      "HoursPerDayHint": "Default number of in-game hours in a day. Used by encounter tables and daily checks.",
+      "MinutesPerTurn": "Minutes Per Turn",
+      "MinutesPerTurnHint": "Number of in-game minutes per exploration turn. Used by turn-based encounter checks in exploration scenes."
     },
     "Controls": {
       "CampaignMaster": "Campaign Manager",
@@ -10,6 +13,7 @@
       "LocationViewer": "Location Viewer",
       "TokenTracker": "Token Movement Tracker",
       "MapManager": "Overland Map Manager",
+      "ExplorationManager": "Exploration Manager",
       "PartyManager": "Party Manager",
       "CampaignOverview": "Campaign Overview"
     },

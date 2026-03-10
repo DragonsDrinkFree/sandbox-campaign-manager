@@ -1,0 +1,1571 @@
+/* ============================================================
+   Campaign Master — Exploration Map Manager
+   Panel UI for exploration/dungeon scenes.
+   Manages Zones and Locations (internal flag key: "rooms" for compat).
+   Encounter hierarchy: Map → Zone → Location.
+   Syncs with linked Journal: Zones category → Zones, Locations category → Locations.
+   ============================================================ */
+
+import { MODULE_ID } from "./map-manager.js";
+import {
+  EP,
+  activatePainting, deactivatePainting,
+  setZonesVisible, setLocationsVisible,
+  clearEntityCells, clearLayerCells,
+} from "./exploration-painter.js";
+
+// ── Scene flag helpers ─────────────────────────────────────────────────────────
+
+function _getFlag(key, def) {
+  return canvas.scene?.getFlag(MODULE_ID, key) ?? def;
+}
+
+async function _setFlag(key, val) {
+  return canvas.scene?.setFlag(MODULE_ID, key, val);
+}
+
+export function getZones()             { return _getFlag("zones",             {}); }
+export function getRooms()             { return _getFlag("rooms",             {}); }  // "rooms" flag = Locations
+export function getZoneCells()         { return _getFlag("zoneCells",         {}); }
+export function getRoomCells()         { return _getFlag("roomCells",         {}); }
+export function getExplorationConfig() { return _getFlag("explorationConfig", {}); }
+
+/**
+ * Save zones using flat dotted-key updates so Foundry's recursive mergeObject
+ * actually removes deleted entries (via the "-=" deletion prefix).
+ * Plain setFlag() only merges nested objects, leaving deleted keys behind.
+ */
+async function _saveZones(zones) {
+  if (!canvas.scene) return;
+  const current = canvas.scene.getFlag(MODULE_ID, "zones") ?? {};
+  const update  = {};
+  for (const id of Object.keys(current)) {
+    if (!(id in zones)) update[`flags.${MODULE_ID}.zones.-=${id}`] = null;
+  }
+  for (const [id, val] of Object.entries(zones)) {
+    update[`flags.${MODULE_ID}.zones.${id}`] = val;
+  }
+  if (Object.keys(update).length) return canvas.scene.update(update);
+}
+
+async function _saveRooms(rooms) {
+  if (!canvas.scene) return;
+  const current = canvas.scene.getFlag(MODULE_ID, "rooms") ?? {};
+  const update  = {};
+  for (const id of Object.keys(current)) {
+    if (!(id in rooms)) update[`flags.${MODULE_ID}.rooms.-=${id}`] = null;
+  }
+  for (const [id, val] of Object.entries(rooms)) {
+    update[`flags.${MODULE_ID}.rooms.${id}`] = val;
+  }
+  if (Object.keys(update).length) return canvas.scene.update(update);
+}
+
+async function _saveExplConfig(cfg) { return _setFlag("explorationConfig", cfg); }
+
+function _uid()  { return foundry.utils.randomID(8); }
+function _esc(s) { return String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
+
+// ── Encounter resolution helpers ───────────────────────────────────────────────
+
+/** Returns the first primary encounter entry from an encounters array, or null. */
+function _findPrimary(encounters = []) {
+  return encounters.find(e => e.type === "primary") ?? null;
+}
+
+/** Resolves the inherited primary encounter for a zone (from map level). */
+export function getZoneInheritedPrimary(zoneId) {
+  const mapPrimary = _findPrimary(getExplorationConfig().encounters ?? []);
+  return mapPrimary ?? null;
+}
+
+/** Resolves the inherited primary encounter for a location (zone → map). */
+export function getRoomInheritedPrimary(zoneId, roomId) {
+  const zone = getZones()[zoneId];
+  if (zone) {
+    const zonePrimary = _findPrimary(zone.encounters ?? []);
+    if (zonePrimary) return { primary: zonePrimary, from: zone.name };
+  }
+  const mapPrimary = _findPrimary(getExplorationConfig().encounters ?? []);
+  if (mapPrimary) return { primary: mapPrimary, from: "Map" };
+  return null;
+}
+
+/**
+ * Returns the fully resolved encounter config for a given zone+location pair.
+ * Precedence: Location primary → Zone primary → Map primary.
+ */
+export function getResolvedExplorationConfig(zoneId, roomId) {
+  const mapCfg  = getExplorationConfig();
+  const zone    = zoneId ? getZones()[zoneId] : null;
+  const room    = roomId ? getRooms()[roomId] : null;
+
+  let primary = _findPrimary(mapCfg.encounters ?? []);
+  if (zone) {
+    const zp = _findPrimary(zone.encounters ?? []);
+    if (zp) primary = zp;
+  }
+  if (room) {
+    const rp = _findPrimary(room.encounters ?? []);
+    if (rp) primary = rp;
+  }
+
+  const secondaries = [
+    ...(mapCfg.encounters ?? []).filter(e => e.type === "secondary"),
+    ...((zone?.encounters ?? []).filter(e => e.type === "secondary")),
+    ...((room?.encounters ?? []).filter(e => e.type === "secondary")),
+  ];
+  const subtables = [
+    ...(mapCfg.encounters ?? []).filter(e => e.type === "subTable"),
+    ...((zone?.encounters ?? []).filter(e => e.type === "subTable")),
+    ...((room?.encounters ?? []).filter(e => e.type === "subTable")),
+  ];
+
+  return { primary, secondaries, subtables };
+}
+
+// ── Journal integration helpers ────────────────────────────────────────────────
+
+function _getLinkedJournal() {
+  const cfg = getExplorationConfig();
+  if (!cfg.journalId) return null;
+  try {
+    return game.journal?.get(cfg.journalId)
+      ?? fromUuidSync?.(cfg.journalId)
+      ?? null;
+  } catch(e) { return null; }
+}
+
+/** Ensures a journal category with the given name exists; returns its _id. */
+async function _ensureJournalCategory(journal, categoryName) {
+  const cats = journal.categories ?? [];
+  const existing = cats.find(c => c.name === categoryName);
+  if (existing) return existing._id;
+
+  const raw = journal.toObject();
+  const existingCats = raw.categories ?? [];
+  const newId = foundry.utils.randomID();
+  const newCat = {
+    _id: newId,
+    name: categoryName,
+    sort: (existingCats.length + 1) * 100000,
+    flags: {},
+  };
+  await journal.update({ categories: [...existingCats, newCat] });
+  const liveJournal = game.journal.get(journal.id);
+  return liveJournal?.categories?.find(c => c.name === categoryName)?._id ?? newId;
+}
+
+/** Creates a new text page in the given journal under the given category. */
+async function _createJournalPage(journal, categoryId, name) {
+  if (!journal || !categoryId) return null;
+  try {
+    return await JournalEntryPage.create({
+      name,
+      type: "text",
+      category: categoryId,
+      text: { format: 1, content: "" },
+      title: { show: true, level: 1 },
+      ownership: { default: -1 },
+    }, { parent: journal });
+  } catch(e) {
+    console.warn("CM | Failed to create journal page:", e);
+    return null;
+  }
+}
+
+/** Opens the linked journal page in Foundry's journal sheet. */
+async function _openJournalPage(journalPageId) {
+  if (!journalPageId) return;
+  const journal = _getLinkedJournal();
+  if (!journal) { ui.notifications.warn("No journal linked to this scene."); return; }
+  const page = journal.pages.get(journalPageId);
+  if (!page) { ui.notifications.warn("Journal page not found."); return; }
+  journal.sheet.render(true, { pageId: page.id });
+}
+
+/**
+ * Reads the linked journal's Zones and Locations categories and creates
+ * any missing zone/location entries in the scene flags.
+ * After syncing in, detects orphaned manager entries (no linked journal page)
+ * and prompts the user to link or delete them.
+ */
+async function _syncFromJournal(panel) {
+  const journal = _getLinkedJournal();
+  if (!journal) return;
+
+  const cats         = journal.categories ?? [];
+  const zonesCat     = cats.find(c => c.name === "Zones");
+  const locationsCat = cats.find(c => c.name === "Locations");
+
+  let zonesChanged = false;
+  let roomsChanged = false;
+
+  // Step 1 — Pull new journal pages into the manager
+  if (zonesCat) {
+    const pages = journal.pages.contents.filter(p => p.category === zonesCat._id);
+    const zones = foundry.utils.deepClone(getZones());
+    for (const page of pages) {
+      if (!Object.values(zones).find(z => z.journalPageId === page.id)) {
+        zones[_uid()] = { name: page.name, color: "#6688aa", encounters: [], journalPageId: page.id };
+        zonesChanged = true;
+      }
+    }
+    if (zonesChanged) await _saveZones(zones);
+  }
+
+  if (locationsCat) {
+    const pages = journal.pages.contents.filter(p => p.category === locationsCat._id);
+    const rooms = foundry.utils.deepClone(getRooms());
+    for (const page of pages) {
+      if (!Object.values(rooms).find(r => r.journalPageId === page.id)) {
+        rooms[_uid()] = { name: page.name, color: "#aa8866", encounters: [], journalPageId: page.id };
+        roomsChanged = true;
+      }
+    }
+    if (roomsChanged) await _saveRooms(rooms);
+  }
+
+  if (panel) _refreshAll(panel);
+
+  // Step 2 — Find manager entries not linked to any journal page
+  const validPageIds = new Set(journal.pages.contents.map(p => p.id));
+
+  const orphanZones = Object.entries(getZones()).filter(([, z]) =>
+    !z.journalPageId || !validPageIds.has(z.journalPageId)
+  );
+  const orphanRooms = Object.entries(getRooms()).filter(([, r]) =>
+    !r.journalPageId || !validPageIds.has(r.journalPageId)
+  );
+
+  if (orphanZones.length || orphanRooms.length) {
+    _promptOrphanedEntries(panel, orphanZones, orphanRooms, journal, zonesCat, locationsCat);
+  }
+}
+
+/**
+ * Shows a dialog listing manager entries that have no linked journal page,
+ * letting the user choose to link each (create a journal page) or delete it.
+ */
+function _promptOrphanedEntries(panel, orphanZones, orphanRooms, journal, zonesCat, locationsCat) {
+  const makeRows = (entries, type) => entries.map(([id, entry]) => `
+    <label class="cm-orphan-row">
+      <input type="checkbox" class="cm-orphan-check" data-id="${id}" data-type="${type}" checked>
+      <span class="cm-orphan-name">${_esc(entry.name)}</span>
+      <span class="cm-orphan-tag">${type === "zone" ? "Zone" : "Location"}</span>
+    </label>`).join("");
+
+  const hasZones = orphanZones.length > 0;
+  const hasRooms = orphanRooms.length > 0;
+  const label    = hasZones && hasRooms ? "Zones and Locations" : hasZones ? "Zones" : "Locations";
+
+  new Dialog({
+    title: "Unlinked Entries Found",
+    content: `
+      <div class="cm-orphan-dialog">
+        <p class="cm-orphan-intro">The following <strong>${label}</strong> were found in the
+          Exploration Manager that are not linked to the journal. Check the ones you'd like to
+          link now. Unchecked entries will be deleted.</p>
+        <div class="cm-orphan-list">
+          ${makeRows(orphanZones, "zone")}
+          ${makeRows(orphanRooms, "location")}
+        </div>
+      </div>`,
+    buttons: {
+      apply: {
+        icon: '<i class="fa-solid fa-check"></i>', label: "Apply",
+        callback: async (jqHtml) => {
+          const el      = jqHtml[0] ?? jqHtml;
+          const checked = [...el.querySelectorAll(".cm-orphan-check:checked")];
+          const unchecked = [...el.querySelectorAll(".cm-orphan-check:not(:checked)")];
+
+          const zones = foundry.utils.deepClone(getZones());
+          const rooms = foundry.utils.deepClone(getRooms());
+
+          // Link checked entries → create journal pages
+          for (const cb of checked) {
+            const { id, type } = cb.dataset;
+            if (type === "zone" && zones[id]) {
+              const catId = zonesCat?._id ?? await _ensureJournalCategory(journal, "Zones");
+              const page  = await _createJournalPage(journal, catId, zones[id].name);
+              if (page) zones[id].journalPageId = page.id;
+            } else if (type === "location" && rooms[id]) {
+              const catId = locationsCat?._id ?? await _ensureJournalCategory(journal, "Locations");
+              const page  = await _createJournalPage(journal, catId, rooms[id].name);
+              if (page) rooms[id].journalPageId = page.id;
+            }
+          }
+
+          // Delete unchecked entries
+          for (const cb of unchecked) {
+            const { id, type } = cb.dataset;
+            if (type === "zone") delete zones[id];
+            else if (type === "location") delete rooms[id];
+          }
+
+          await _saveZones(zones);
+          await _saveRooms(rooms);
+          if (panel) _refreshAll(panel);
+        },
+      },
+      keep: { icon: '<i class="fa-solid fa-xmark"></i>', label: "Keep All" },
+    },
+    default: "apply",
+  }, { width: 420, classes: ["dialog", "cm-dark-dialog"] }).render(true);
+}
+
+// ── Open / Close ──────────────────────────────────────────────────────────────
+
+export function toggleExplorationManagerUI() {
+  const existing = document.getElementById("cm-exploration-manager");
+  if (existing) { existing.remove(); return; }
+  _buildPanel();
+}
+
+export function closeExplorationManagerUI() {
+  document.getElementById("cm-exploration-manager")?.remove();
+  deactivatePainting();
+}
+
+// ── Build panel ───────────────────────────────────────────────────────────────
+
+function _buildPanel() {
+  const panel = document.createElement("div");
+  panel.id = "cm-exploration-manager";
+  panel.innerHTML = _panelHTML();
+  document.body.appendChild(panel);
+
+  const saved = game.settings.get(MODULE_ID, "explorationManagerPos") ?? {};
+  panel.style.left = `${saved.left ?? 140}px`;
+  panel.style.top  = `${saved.top  ?? 80}px`;
+
+  _makeDraggable(panel, panel.querySelector(".cm-panel-header"));
+  _bindEvents(panel);
+  _refreshAll(panel);
+  _syncFromJournal(panel);  // async — updates after any new journal pages are found
+  activatePainting();
+}
+
+// ── HTML ──────────────────────────────────────────────────────────────────────
+
+function _panelHTML() {
+  return `
+    <div class="cm-panel-header">
+      <span><i class="fa-solid fa-dungeon"></i> Exploration Manager</span>
+      <div class="cm-header-actions">
+        <button id="cm-em-zones-vis" class="active" title="Toggle zone layer visibility">
+          <i class="fa-solid fa-layer-group"></i>
+        </button>
+        <button id="cm-em-locs-vis" class="active" title="Toggle location layer visibility">
+          <i class="fa-solid fa-location-dot"></i>
+        </button>
+        <button id="cm-em-close" title="Close"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+    </div>
+
+    <div class="cm-panel-tabs">
+      <button class="cm-panel-tab active" data-tab="configure">Manage</button>
+      <button class="cm-panel-tab" data-tab="import-export">Import / Export</button>
+    </div>
+
+    <div class="cm-panel-tab-body" id="cm-em-tab-configure">
+      ${_configureTabHTML()}
+    </div>
+
+    <div class="cm-panel-tab-body" id="cm-em-tab-import-export" style="display:none">
+      ${_importExportTabHTML()}
+    </div>`;
+}
+
+function _configureTabHTML() {
+  return `
+    <!-- ── Map Config ── -->
+    <div class="cm-map-config-row">
+      <button id="cm-em-map-config-btn" class="cm-map-config-btn">
+        <i class="fa-solid fa-gear"></i> Map Config
+      </button>
+    </div>
+
+    <!-- ── Zones Section ── -->
+    <div class="cm-em-section" id="cm-em-zones-section">
+      <div class="cm-em-section-header" role="button" tabindex="0">
+        <button class="cm-em-section-toggle" data-target="cm-em-zones-body" title="Toggle zones">
+          <i class="fa-solid fa-chevron-down"></i>
+        </button>
+        <span class="cm-em-section-title">Zones</span>
+        <span class="cm-em-section-count" id="cm-em-zone-count">0</span>
+      </div>
+      <div class="cm-em-section-body" id="cm-em-zones-body">
+        <div class="cm-em-filter-row">
+          <i class="fa-solid fa-magnifying-glass cm-em-filter-icon"></i>
+          <input type="text" class="cm-em-filter-input" id="cm-em-zone-filter" placeholder="Filter zones…">
+        </div>
+        <div class="cm-type-list cm-em-scrollable-list" id="cm-em-zone-list"></div>
+        <div class="cm-add-row">
+          <input type="text"  id="cm-em-zone-name"  placeholder="New zone…">
+          <input type="color" id="cm-em-zone-color" value="#6688aa">
+          <button id="cm-em-zone-add" title="Add zone"><i class="fa-solid fa-plus"></i></button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── Locations Section ── -->
+    <div class="cm-em-section" id="cm-em-locations-section">
+      <div class="cm-em-section-header" role="button" tabindex="0">
+        <button class="cm-em-section-toggle" data-target="cm-em-locations-body" title="Toggle locations">
+          <i class="fa-solid fa-chevron-down"></i>
+        </button>
+        <span class="cm-em-section-title">Locations</span>
+        <span class="cm-em-section-count" id="cm-em-location-count">0</span>
+      </div>
+      <div class="cm-em-section-body" id="cm-em-locations-body">
+        <div class="cm-em-filter-row">
+          <i class="fa-solid fa-magnifying-glass cm-em-filter-icon"></i>
+          <input type="text" class="cm-em-filter-input" id="cm-em-location-filter" placeholder="Filter locations…">
+        </div>
+        <div class="cm-type-list cm-em-scrollable-list" id="cm-em-room-list"></div>
+        <div class="cm-add-row">
+          <input type="text"  id="cm-em-room-name"  placeholder="New location…">
+          <input type="color" id="cm-em-room-color" value="#aa8866">
+          <button id="cm-em-room-add" title="Add location"><i class="fa-solid fa-plus"></i></button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── Paint Tools Section ── -->
+    <div class="cm-em-section" id="cm-em-paint-section">
+      <div class="cm-em-section-header" role="button" tabindex="0">
+        <button class="cm-em-section-toggle" data-target="cm-em-paint-body" title="Toggle paint controls">
+          <i class="fa-solid fa-chevron-down"></i>
+        </button>
+        <span class="cm-em-section-title">Paint Tools</span>
+      </div>
+      <div class="cm-em-section-body" id="cm-em-paint-body">
+
+        <div class="cm-paint-row cm-paint-tools">
+          <button class="cm-paint-tool active" data-tool="brush" data-shape="round" title="Round Brush">
+            <i class="fa-solid fa-circle"></i>
+          </button>
+          <button class="cm-paint-tool" data-tool="brush" data-shape="square" title="Square Brush">
+            <i class="fa-solid fa-square-full"></i>
+          </button>
+          <button class="cm-paint-tool" data-tool="rect" title="Drag Rectangle">
+            <i class="fa-solid fa-vector-square"></i>
+          </button>
+          <button class="cm-paint-tool" data-tool="circ-center" title="Circle (drag from center)">
+            <i class="fa-solid fa-circle-dot"></i>
+          </button>
+          <button class="cm-paint-tool" data-tool="circ-corner" title="Circle (corner to corner)">
+            <i class="fa-regular fa-circle"></i>
+          </button>
+          <button class="cm-paint-tool cm-paint-tool--erase" data-tool="erase" title="Erase">
+            <i class="fa-solid fa-eraser"></i>
+          </button>
+        </div>
+
+        <div class="cm-paint-row cm-paint-brush-row" id="cm-paint-brush-row">
+          <span class="cm-paint-label">Size</span>
+          <input type="range" id="cm-paint-brush-size" class="cm-paint-slider" min="8" max="200" step="8" value="40">
+          <span id="cm-paint-brush-size-val" class="cm-paint-size-val">40</span>
+        </div>
+
+        <div class="cm-paint-row cm-paint-options-row">
+          <label class="cm-paint-option-label">
+            <input type="checkbox" id="cm-paint-snap"> Snap to Grid
+          </label>
+          <label class="cm-paint-option-label">
+            <input type="checkbox" id="cm-paint-overwrite"> Overwrite
+          </label>
+        </div>
+
+        <div class="cm-paint-row cm-paint-clear-row">
+          <button id="cm-paint-clear-entity" class="cm-paint-clear-btn">
+            <i class="fa-solid fa-eraser"></i> Clear Entity
+          </button>
+          <button id="cm-paint-clear-layer" class="cm-paint-clear-btn cm-paint-clear-btn--danger">
+            <i class="fa-solid fa-trash"></i> Clear Layer
+          </button>
+        </div>
+
+      </div>
+    </div>`;
+}
+
+function _importExportTabHTML() {
+  return `
+    <div class="cm-ie-blurb">Import and export exploration data for this scene.</div>
+
+    <div class="cm-ie-group">
+      <label class="cm-ie-group-title">
+        <input type="checkbox" class="cm-ie-section-all" data-section="explorationConfig" checked>
+        Exploration Config
+      </label>
+      <label class="cm-ie-option">
+        <input type="checkbox" class="cm-ie-check" data-section="explorationConfig" data-field="journalId" checked>
+        Linked Journal
+      </label>
+      <label class="cm-ie-option">
+        <input type="checkbox" class="cm-ie-check" data-section="explorationConfig" data-field="encounters" checked>
+        Map Encounter Tables
+      </label>
+    </div>
+
+    <div class="cm-ie-group">
+      <label class="cm-ie-group-title">
+        <input type="checkbox" class="cm-ie-section-all" data-section="zones" checked>
+        Zones
+      </label>
+      <label class="cm-ie-option">
+        <input type="checkbox" class="cm-ie-check" data-section="zones" data-field="definitions" checked>
+        Zone Definitions &amp; Encounters
+      </label>
+      <label class="cm-ie-option">
+        <input type="checkbox" class="cm-ie-check" data-section="zones" data-field="cells" checked>
+        Zone Cell Paint
+      </label>
+    </div>
+
+    <div class="cm-ie-group">
+      <label class="cm-ie-group-title">
+        <input type="checkbox" class="cm-ie-section-all" data-section="rooms" checked>
+        Locations
+      </label>
+      <label class="cm-ie-option">
+        <input type="checkbox" class="cm-ie-check" data-section="rooms" data-field="definitions" checked>
+        Location Definitions &amp; Encounters
+      </label>
+      <label class="cm-ie-option">
+        <input type="checkbox" class="cm-ie-check" data-section="rooms" data-field="cells" checked>
+        Location Cell Paint
+      </label>
+    </div>
+
+    <div class="cm-ie-actions">
+      <button id="cm-em-import-scene" class="cm-ie-btn">
+        <i class="fa-solid fa-file-import"></i> Import from Scene
+      </button>
+      <button id="cm-em-import-file" class="cm-ie-btn">
+        <i class="fa-solid fa-folder-open"></i> Import from File
+      </button>
+      <button id="cm-em-export-file" class="cm-ie-btn cm-ie-btn-export">
+        <i class="fa-solid fa-file-export"></i> Export to File
+      </button>
+    </div>`;
+}
+
+// ── Bind events ───────────────────────────────────────────────────────────────
+
+function _bindEvents(panel) {
+  panel.querySelector("#cm-em-close").addEventListener("click", () => closeExplorationManagerUI());
+
+  // Tab switching
+  panel.querySelectorAll(".cm-panel-tab").forEach(tab => {
+    tab.addEventListener("click", () => {
+      panel.querySelectorAll(".cm-panel-tab").forEach(t => t.classList.remove("active"));
+      panel.querySelectorAll(".cm-panel-tab-body").forEach(b => { b.style.display = "none"; });
+      tab.classList.add("active");
+      panel.querySelector(`#cm-em-tab-${tab.dataset.tab}`).style.display = "";
+    });
+  });
+
+  // Header layer visibility toggles
+  panel.querySelector("#cm-em-zones-vis")?.addEventListener("click", function() {
+    EP.zonesVisible = !EP.zonesVisible;
+    setZonesVisible(EP.zonesVisible);
+    this.classList.toggle("active", EP.zonesVisible);
+  });
+  panel.querySelector("#cm-em-locs-vis")?.addEventListener("click", function() {
+    EP.locationsVisible = !EP.locationsVisible;
+    setLocationsVisible(EP.locationsVisible);
+    this.classList.toggle("active", EP.locationsVisible);
+  });
+
+  // Map Config
+  panel.querySelector("#cm-em-map-config-btn").addEventListener("click", () => _openMapConfig(panel));
+
+  // Section collapse toggles
+  panel.querySelectorAll(".cm-em-section-toggle").forEach(btn => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      _toggleSection(panel, btn.dataset.target, btn);
+    });
+  });
+
+  // Clicking anywhere on the section header also toggles
+  panel.querySelectorAll(".cm-em-section-header").forEach(header => {
+    header.addEventListener("click", (e) => {
+      if (e.target.closest(".cm-em-section-toggle")) return;
+      const btn = header.querySelector(".cm-em-section-toggle");
+      if (btn) _toggleSection(panel, btn.dataset.target, btn);
+    });
+  });
+
+  // Zone filter
+  panel.querySelector("#cm-em-zone-filter")?.addEventListener("input", (e) => {
+    _applyFilter(panel.querySelector("#cm-em-zone-list"), e.target.value);
+  });
+
+  // Location filter
+  panel.querySelector("#cm-em-location-filter")?.addEventListener("input", (e) => {
+    _applyFilter(panel.querySelector("#cm-em-room-list"), e.target.value);
+  });
+
+  // Zone add
+  panel.querySelector("#cm-em-zone-add").addEventListener("click", async () => {
+    const name  = panel.querySelector("#cm-em-zone-name").value.trim();
+    const color = panel.querySelector("#cm-em-zone-color").value;
+    if (!name) return;
+
+    const zones = foundry.utils.deepClone(getZones());
+    const entry = { name, color, encounters: [] };
+
+    const journal = _getLinkedJournal();
+    if (journal) {
+      const catId = await _ensureJournalCategory(journal, "Zones");
+      const page  = await _createJournalPage(journal, catId, name);
+      if (page) entry.journalPageId = page.id;
+    }
+
+    zones[_uid()] = entry;
+    await _saveZones(zones);
+    panel.querySelector("#cm-em-zone-name").value = "";
+    _refreshZones(panel);
+  });
+  panel.querySelector("#cm-em-zone-name").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") panel.querySelector("#cm-em-zone-add").click();
+  });
+
+  // Location add
+  panel.querySelector("#cm-em-room-add").addEventListener("click", async () => {
+    const name  = panel.querySelector("#cm-em-room-name").value.trim();
+    const color = panel.querySelector("#cm-em-room-color").value;
+    if (!name) return;
+
+    const rooms = foundry.utils.deepClone(getRooms());
+    const entry = { name, color, encounters: [] };
+
+    const journal = _getLinkedJournal();
+    if (journal) {
+      const catId = await _ensureJournalCategory(journal, "Locations");
+      const page  = await _createJournalPage(journal, catId, name);
+      if (page) entry.journalPageId = page.id;
+    }
+
+    rooms[_uid()] = entry;
+    await _saveRooms(rooms);
+    panel.querySelector("#cm-em-room-name").value = "";
+    _refreshRooms(panel);
+  });
+  panel.querySelector("#cm-em-room-name").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") panel.querySelector("#cm-em-room-add").click();
+  });
+
+  // Zone list delegation
+  panel.querySelector("#cm-em-zone-list").addEventListener("click", (e) => {
+    const row = e.target.closest(".cm-type-row");
+    if (!row) return;
+    if (e.target.closest(".cm-open-page-btn"))    _openJournalPage(row.dataset.pageId);
+    else if (e.target.closest(".cm-edit-type"))   _editZone(panel, row.dataset.id);
+    else if (e.target.closest(".cm-delete-type")) _deleteZone(panel, row.dataset.id);
+    else _selectPaintEntity(panel, "zone", row.dataset.id);
+  });
+
+  // Location list delegation
+  panel.querySelector("#cm-em-room-list").addEventListener("click", (e) => {
+    const row = e.target.closest(".cm-type-row");
+    if (!row) return;
+    if (e.target.closest(".cm-open-page-btn"))    _openJournalPage(row.dataset.pageId);
+    else if (e.target.closest(".cm-edit-type"))   _editRoom(panel, row.dataset.id);
+    else if (e.target.closest(".cm-delete-type")) _deleteRoom(panel, row.dataset.id);
+    else _selectPaintEntity(panel, "location", row.dataset.id);
+  });
+
+  // Import/Export section-all checkboxes
+  panel.querySelectorAll(".cm-ie-section-all").forEach(master => {
+    master.addEventListener("change", () => {
+      panel.querySelectorAll(`.cm-ie-check[data-section="${master.dataset.section}"]`)
+        .forEach(cb => { cb.checked = master.checked; });
+    });
+  });
+  panel.querySelectorAll(".cm-ie-check").forEach(cb => {
+    cb.addEventListener("change", () => {
+      const children = [...panel.querySelectorAll(`.cm-ie-check[data-section="${cb.dataset.section}"]`)];
+      const master   = panel.querySelector(`.cm-ie-section-all[data-section="${cb.dataset.section}"]`);
+      if (!master) return;
+      const n = children.filter(c => c.checked).length;
+      master.indeterminate = n > 0 && n < children.length;
+      master.checked       = n === children.length;
+    });
+  });
+
+  panel.querySelector("#cm-em-import-scene").addEventListener("click", () => _importFromScene(panel));
+  panel.querySelector("#cm-em-import-file").addEventListener("click", () => {
+    new Dialog({
+      title: "Import from File",
+      content: `<p>Importing a file will overwrite all data contained in the export.</p>`,
+      buttons: {
+        confirm: {
+          icon: '<i class="fa-solid fa-folder-open"></i>', label: "Choose File",
+          callback: () => _importFromFile(panel),
+        },
+        cancel: { icon: '<i class="fa-solid fa-xmark"></i>', label: "Cancel" },
+      },
+      default: "cancel",
+    }, { width: 340 }).render(true);
+  });
+  panel.querySelector("#cm-em-export-file").addEventListener("click", () => _exportToFile(panel));
+
+  // Paint tool palette
+  panel.querySelectorAll(".cm-paint-tool").forEach(btn => {
+    btn.addEventListener("click", () => {
+      panel.querySelectorAll(".cm-paint-tool").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      const tool = btn.dataset.tool;
+      if (tool === "erase") {
+        EP.erasing = true;
+        EP.tool    = "brush";
+      } else {
+        EP.erasing = false;
+        EP.tool    = tool;
+        if (tool === "brush") EP.brushShape = btn.dataset.shape ?? "round";
+      }
+      panel.querySelector("#cm-paint-brush-row").style.display =
+        (!EP.erasing && EP.tool === "brush") ? "" : "none";
+    });
+  });
+
+  // Brush size
+  const sizeSlider = panel.querySelector("#cm-paint-brush-size");
+  const sizeVal    = panel.querySelector("#cm-paint-brush-size-val");
+  sizeSlider?.addEventListener("input", () => {
+    EP.brushSize = parseInt(sizeSlider.value);
+    if (sizeVal) sizeVal.textContent = sizeSlider.value;
+  });
+
+  // Options
+  panel.querySelector("#cm-paint-snap")?.addEventListener("change", (e) => {
+    EP.snapToGrid = e.target.checked;
+  });
+  panel.querySelector("#cm-paint-overwrite")?.addEventListener("change", (e) => {
+    EP.overwrite = e.target.checked;
+  });
+
+  // Clear entity
+  panel.querySelector("#cm-paint-clear-entity")?.addEventListener("click", async () => {
+    if (!EP.activeId) { ui.notifications.warn("Select a zone or location first."); return; }
+    await clearEntityCells(EP.layerType, EP.activeId);
+  });
+
+  // Clear layer
+  panel.querySelector("#cm-paint-clear-layer")?.addEventListener("click", () => {
+    const layerLabel = EP.layerType === "zone" ? "Zones" : "Locations";
+    new Dialog({
+      title: `Clear ${layerLabel} Layer`,
+      content: `<div class="cm-delete-dialog"><p>Clear <strong>all</strong> paint from the <strong>${layerLabel}</strong> layer? This cannot be undone.</p></div>`,
+      buttons: {
+        clear: {
+          icon: '<i class="fa-solid fa-trash"></i>', label: "Clear All",
+          callback: async () => { await clearLayerCells(EP.layerType); },
+        },
+        cancel: { icon: '<i class="fa-solid fa-xmark"></i>', label: "Cancel" },
+      },
+      default: "cancel",
+    }, { width: 340, classes: ["dialog", "cm-dark-dialog"] }).render(true);
+  });
+}
+
+// ── Paint entity selection ────────────────────────────────────────────────────
+
+function _selectPaintEntity(panel, layerType, id) {
+  // Toggle off if already selected; otherwise switch to this entity
+  if (EP.activeId === id && EP.layerType === layerType) {
+    EP.activeId = null;
+  } else {
+    EP.layerType = layerType;
+    EP.activeId  = id;
+  }
+  _refreshZones(panel);
+  _refreshRooms(panel);
+}
+
+
+// ── Section collapse ───────────────────────────────────────────────────────────
+
+function _toggleSection(panel, targetId, btn) {
+  const body = panel.querySelector(`#${targetId}`);
+  if (!body) return;
+  const isCollapsed = body.classList.toggle("cm-em-collapsed");
+  btn.classList.toggle("cm-em-collapsed", isCollapsed);
+}
+
+// ── Filter helper ──────────────────────────────────────────────────────────────
+
+function _applyFilter(listEl, query) {
+  if (!listEl) return;
+  const q = (query ?? "").toLowerCase().trim();
+  listEl.querySelectorAll(".cm-type-row").forEach(row => {
+    const name = (row.dataset.name ?? "").toLowerCase();
+    row.style.display = (!q || name.includes(q)) ? "" : "none";
+  });
+}
+
+// ── Refresh ───────────────────────────────────────────────────────────────────
+
+function _refreshAll(panel) {
+  _refreshZones(panel);
+  _refreshRooms(panel);
+}
+
+function _refreshZones(panel) {
+  const zones   = getZones();
+  const entries = Object.entries(zones);
+  const list    = panel.querySelector("#cm-em-zone-list");
+  const countEl = panel.querySelector("#cm-em-zone-count");
+  if (countEl) countEl.textContent = entries.length;
+
+  list.innerHTML = entries.length
+    ? entries.map(([id, z]) => `
+        <div class="cm-type-row${EP.activeId === id && EP.layerType === "zone" ? " selected" : ""}" data-id="${id}" data-name="${_esc(z.name)}" data-page-id="${_esc(z.journalPageId ?? "")}">
+          <span class="cm-type-swatch" style="background:${_esc(z.color ?? "#888")};"></span>
+          <span class="cm-type-name">${_esc(z.name)}</span>
+          ${(z.encounters?.length ?? 0) > 0
+            ? `<span class="cm-type-enc-badge" title="${z.encounters.length} encounter entr${z.encounters.length === 1 ? "y" : "ies"}">⚔</span>`
+            : ""}
+          <button class="cm-open-page-btn${z.journalPageId ? " cm-open-page-btn--linked" : ""}"
+            title="${z.journalPageId ? "Open journal page" : "No journal page linked"}"
+            ${z.journalPageId ? "" : "disabled"}><i class="fa-solid fa-book-open"></i></button>
+          <button class="cm-edit-type"   title="Edit zone"><i class="fa-solid fa-pen"></i></button>
+          <button class="cm-delete-type" title="Delete zone"><i class="fa-solid fa-trash"></i></button>
+        </div>`).join("")
+    : `<div class="cm-type-empty">No zones yet.</div>`;
+
+  // Re-apply active filter
+  const filter = panel.querySelector("#cm-em-zone-filter")?.value ?? "";
+  if (filter) _applyFilter(list, filter);
+}
+
+function _refreshRooms(panel) {
+  const rooms   = getRooms();
+  const entries = Object.entries(rooms);
+  const list    = panel.querySelector("#cm-em-room-list");
+  const countEl = panel.querySelector("#cm-em-location-count");
+  if (countEl) countEl.textContent = entries.length;
+
+  list.innerHTML = entries.length
+    ? entries.map(([id, r]) => `
+        <div class="cm-type-row${EP.activeId === id && EP.layerType === "location" ? " selected" : ""}" data-id="${id}" data-name="${_esc(r.name)}" data-page-id="${_esc(r.journalPageId ?? "")}">
+          <span class="cm-type-swatch" style="background:${_esc(r.color ?? "#888")};"></span>
+          <span class="cm-type-name">${_esc(r.name)}</span>
+          ${(r.encounters?.length ?? 0) > 0
+            ? `<span class="cm-type-enc-badge" title="${r.encounters.length} encounter entr${r.encounters.length === 1 ? "y" : "ies"}">⚔</span>`
+            : ""}
+          <button class="cm-open-page-btn${r.journalPageId ? " cm-open-page-btn--linked" : ""}"
+            title="${r.journalPageId ? "Open journal page" : "No journal page linked"}"
+            ${r.journalPageId ? "" : "disabled"}><i class="fa-solid fa-book-open"></i></button>
+          <button class="cm-edit-type"   title="Edit location"><i class="fa-solid fa-pen"></i></button>
+          <button class="cm-delete-type" title="Delete location"><i class="fa-solid fa-trash"></i></button>
+        </div>`).join("")
+    : `<div class="cm-type-empty">No locations yet.</div>`;
+
+  // Re-apply active filter
+  const filter = panel.querySelector("#cm-em-location-filter")?.value ?? "";
+  if (filter) _applyFilter(list, filter);
+}
+
+// ── Map Config Dialog ─────────────────────────────────────────────────────────
+
+function _openMapConfig(panel) {
+  const cfg = getExplorationConfig();
+
+  const dlg = new Dialog({
+    title: "Exploration Map Config",
+    content: `
+      <div class="cm-config-dialog">
+        <!-- ── Journal ── -->
+        <div class="cm-config-section-title">Exploration Journal</div>
+        <div class="cm-config-row cm-journal-row">
+          <label>Journal UUID</label>
+          <div class="cm-journal-input-group">
+            <div class="cm-journal-picker-row">
+              <input id="em-cfg-journal-uuid" type="text" placeholder="JournalEntry.XXXXXXXX or drag here…"
+                value="${_esc(cfg.journalId ?? "")}">
+              <button id="em-cfg-journal-browse" class="cm-journal-pick-btn"
+                title="Browse journals"><i class="fa-solid fa-magnifying-glass"></i></button>
+              <button id="em-cfg-journal-new" class="cm-journal-pick-btn cm-journal-pick-btn--new"
+                title="Create new journal"><i class="fa-solid fa-plus"></i></button>
+            </div>
+            <span id="em-cfg-journal-name" class="cm-journal-resolve"></span>
+          </div>
+        </div>
+
+        <!-- ── Encounter Tables ── -->
+        <div class="cm-config-section-title">${game.i18n.localize("CM.Config.EncounterTables")}</div>
+        <div class="cm-encounter-section">
+          <div id="em-cfg-enc-list" class="cm-enc-list">
+            ${(cfg.encounters ?? []).map((enc, i) => _encounterRowHTML(enc, "map", i)).join("")}
+          </div>
+          <button id="em-cfg-enc-add" type="button" class="cm-enc-add-btn">
+            <i class="fa-solid fa-plus"></i> ${game.i18n.localize("CM.Config.AddEncounterEntry")}
+          </button>
+        </div>
+      </div>`,
+    buttons: {
+      save: {
+        icon: '<i class="fa-solid fa-floppy-disk"></i>', label: "Save",
+        callback: async (jqHtml) => {
+          const el   = jqHtml[0] ?? jqHtml;
+          const uuid = el.querySelector("#em-cfg-journal-uuid")?.value.trim();
+          const updated = foundry.utils.deepClone(cfg);
+          if (uuid) updated.journalId = uuid; else delete updated.journalId;
+          updated.encounters = _readEncounterRows(el, "#em-cfg-enc-list", "map");
+          await _saveExplConfig(updated);
+          // Re-sync now that journal may have changed
+          const panelEl = document.getElementById("cm-exploration-manager");
+          if (panelEl) _syncFromJournal(panelEl);
+        },
+      },
+      cancel: { icon: '<i class="fa-solid fa-xmark"></i>', label: "Cancel" },
+    },
+    default: "save",
+  }, { width: 560, classes: ["cm-config-dialog-app"] });
+
+  dlg.render(true);
+
+  const hookId = Hooks.on("renderDialog", (app) => {
+    if (app === dlg) {
+      const el = document.querySelector(".cm-config-dialog-app .cm-config-dialog");
+      if (!el) return;
+
+      const jUuid = el.querySelector("#em-cfg-journal-uuid");
+      const jName = el.querySelector("#em-cfg-journal-name");
+      const _resolveJ = () => _resolveJournal(jUuid?.value.trim(), jName);
+      jUuid?.addEventListener("input", _resolveJ);
+      _resolveJ();
+
+      jUuid?.addEventListener("dragover",  e => { e.preventDefault(); jUuid.classList.add("drag-over"); });
+      jUuid?.addEventListener("dragleave", () => jUuid.classList.remove("drag-over"));
+      jUuid?.addEventListener("drop", (e) => {
+        e.preventDefault(); jUuid.classList.remove("drag-over");
+        const data = TextEditor.getDragEventData(e);
+        if (data?.type === "JournalEntry" && data.uuid) { jUuid.value = data.uuid; _resolveJ(); }
+      });
+
+      el.querySelector("#em-cfg-journal-browse")?.addEventListener("click", (e) => {
+        e.stopPropagation();
+        _openJournalPicker(e.currentTarget, (journal) => {
+          jUuid.value = journal.uuid; _resolveJ();
+        });
+      });
+
+      el.querySelector("#em-cfg-journal-new")?.addEventListener("click", () => {
+        _promptCreateJournal((journal) => { jUuid.value = journal.uuid; _resolveJ(); });
+      });
+
+      _bindEncounterSection(el, "#em-cfg-enc-list", "map", "#em-cfg-enc-add");
+      Hooks.off("renderDialog", hookId);
+    }
+  });
+}
+
+// ── Encounter table helpers ───────────────────────────────────────────────────
+
+const _ENC_TRIGGERS = [
+  { value: "enter", label: "Enter" },
+  { value: "leave", label: "Leave" },
+  { value: "turn",  label: "Per Turn" },
+  { value: "daily", label: "Daily" },
+];
+
+function _encounterRowHTML(enc = {}, level = "map", idx = 0) {
+  const type    = enc.type ?? "secondary";
+  const trigger = enc.trigger ?? "enter";
+
+  const typeOpts = [
+    { v: "primary",   l: game.i18n.localize("CM.Config.TypePrimary") },
+    { v: "subTable",  l: game.i18n.localize("CM.Config.TypeSubTable") },
+    { v: "secondary", l: game.i18n.localize("CM.Config.TypeSecondary") },
+  ].map(o => `<option value="${o.v}" ${type === o.v ? "selected" : ""}>${o.l}</option>`).join("");
+
+  const triggerOpts = _ENC_TRIGGERS
+    .map(t => `<option value="${t.value}" ${trigger === t.value ? "selected" : ""}>${t.label}</option>`)
+    .join("");
+
+  const isSubTable    = type === "subTable";
+  const showDailyHour = trigger === "daily";
+
+  if (isSubTable) {
+    return `<div class="cm-enc-row" data-idx="${idx}">
+      <select class="cm-enc-type">${typeOpts}</select>
+      <input class="cm-enc-uuid" type="text" value="${_esc(enc.uuid ?? "")}"
+        placeholder="${game.i18n.localize("CM.Config.UuidPlaceholder")}">
+      <input class="cm-enc-keyword" type="text" value="${_esc(enc.keyword ?? "")}"
+        placeholder="${game.i18n.localize("CM.Config.Keyword")}"
+        title="${game.i18n.localize("CM.Config.KeywordTitle")}">
+      <button class="cm-enc-delete" type="button">×</button>
+    </div>`;
+  }
+
+  return `<div class="cm-enc-row" data-idx="${idx}">
+    <select class="cm-enc-type">${typeOpts}</select>
+    <input class="cm-enc-uuid" type="text" value="${_esc(enc.uuid ?? "")}"
+      placeholder="${game.i18n.localize("CM.Config.UuidPlaceholder")}">
+    <select class="cm-enc-trigger">${triggerOpts}</select>
+    <input class="cm-enc-die" type="text" value="${_esc(enc.die ?? "")}"
+      placeholder="${game.i18n.localize("CM.Config.EncounterDiePlaceholder")}"
+      title="${game.i18n.localize("CM.Config.EncounterDieTitle")}">
+    <input class="cm-enc-threshold" type="text" value="${_esc(enc.threshold ?? "")}"
+      placeholder="${game.i18n.localize("CM.Config.EncounterOnPlaceholder")}"
+      title="${game.i18n.localize("CM.Config.EncounterOnTitle")}">
+    <input class="cm-enc-checkhour" type="number" value="${enc.checkHour ?? 0}" min="0" max="47"
+      title="${game.i18n.localize("CM.Config.DailyHourTitle")}"
+      style="${showDailyHour ? "" : "display:none"}">
+    <button class="cm-enc-delete" type="button">×</button>
+  </div>`;
+}
+
+function _bindEncounterSection(el, listSel, level, addBtnSel) {
+  const list   = el.querySelector(listSel);
+  const addBtn = el.querySelector(addBtnSel);
+  if (!list) return;
+
+  const _rebindRows = () => {
+    list.querySelectorAll(".cm-enc-row").forEach(row => {
+      row.querySelector(".cm-enc-delete")?.addEventListener("click", () => { row.remove(); });
+
+      row.querySelector(".cm-enc-type")?.addEventListener("change", (e) => {
+        const enc  = _readEncounterRow(row);
+        enc.type   = e.target.value;
+        const tmp  = document.createElement("div");
+        tmp.innerHTML = _encounterRowHTML(enc, level);
+        const newRow  = tmp.firstElementChild;
+        row.replaceWith(newRow);
+        _rebindRows();
+      });
+
+      row.querySelector(".cm-enc-trigger")?.addEventListener("change", (e) => {
+        const hourInput = row.querySelector(".cm-enc-checkhour");
+        if (hourInput) hourInput.style.display = e.target.value === "daily" ? "" : "none";
+      });
+
+      const uuidInput = row.querySelector(".cm-enc-uuid");
+      if (uuidInput) {
+        uuidInput.addEventListener("dragover",  e => { e.preventDefault(); uuidInput.classList.add("drag-over"); });
+        uuidInput.addEventListener("dragleave", () => uuidInput.classList.remove("drag-over"));
+        uuidInput.addEventListener("drop", (e) => {
+          e.preventDefault(); uuidInput.classList.remove("drag-over");
+          const data = TextEditor.getDragEventData(e);
+          if (data?.uuid) uuidInput.value = data.uuid;
+        });
+      }
+    });
+  };
+
+  _rebindRows();
+
+  addBtn?.addEventListener("click", () => {
+    const idx = list.querySelectorAll(".cm-enc-row").length;
+    const tmp = document.createElement("div");
+    tmp.innerHTML = _encounterRowHTML({ type: "secondary", trigger: "enter" }, level, idx);
+    list.appendChild(tmp.firstElementChild);
+    _rebindRows();
+  });
+}
+
+function _readEncounterRow(row) {
+  const type = row.querySelector(".cm-enc-type")?.value ?? "secondary";
+  const uuid = row.querySelector(".cm-enc-uuid")?.value.trim() ?? "";
+  if (type === "subTable") {
+    return { type, uuid, keyword: row.querySelector(".cm-enc-keyword")?.value.trim() ?? "" };
+  }
+  const trigger = row.querySelector(".cm-enc-trigger")?.value ?? "enter";
+  return {
+    type,
+    uuid,
+    trigger,
+    die:       row.querySelector(".cm-enc-die")?.value.trim()                   ?? "",
+    threshold: row.querySelector(".cm-enc-threshold")?.value.trim()             ?? "",
+    checkHour: parseInt(row.querySelector(".cm-enc-checkhour")?.value ?? "0") || 0,
+  };
+}
+
+function _readEncounterRows(el, listSel, level) {
+  const list = el.querySelector(listSel);
+  if (!list) return [];
+  return [...list.querySelectorAll(".cm-enc-row")]
+    .map(row => _readEncounterRow(row))
+    .filter(enc => {
+      if (enc.type === "subTable") return !!(enc.uuid && enc.keyword);
+      return !!(enc.uuid || enc.die);
+    });
+}
+
+// ── Zone CRUD ─────────────────────────────────────────────────────────────────
+
+function _editZone(panel, id) {
+  const zones = foundry.utils.deepClone(getZones());
+  const z = zones[id]; if (!z) return;
+
+  const mapPrimary = _findPrimary(getExplorationConfig().encounters ?? []);
+  const inheritHtml = mapPrimary
+    ? `<div class="cm-enc-inherited">
+        <span class="cm-enc-inherited-label">${game.i18n.localize("CM.Config.InheritedFrom").replace("{from}", "Map")}:</span>
+        <span class="cm-enc-inherited-uuid">${_esc(mapPrimary.uuid || game.i18n.localize("CM.Config.NoInheritedPrimary"))}</span>
+       </div>`
+    : `<div class="cm-enc-inherited cm-enc-inherited--none">${game.i18n.localize("CM.Config.NoInheritedPrimary")}</div>`;
+
+  const journalLinkHtml = z.journalPageId
+    ? `<div class="cm-config-row">
+        <label>Journal Page</label>
+        <button type="button" class="cm-em-open-page-link" id="em-zone-open-page">
+          <i class="fa-solid fa-book-open"></i> Open Page
+        </button>
+       </div>`
+    : "";
+
+  const dlg = new Dialog({
+    title: `Edit Zone: ${z.name}`,
+    content: `
+      <div class="cm-config-dialog">
+        <div class="cm-config-row">
+          <label>Name</label>
+          <input id="em-zone-name" type="text" value="${_esc(z.name)}">
+        </div>
+        <div class="cm-config-row">
+          <label>Color</label>
+          <input id="em-zone-color" type="color" value="${z.color ?? "#6688aa"}">
+        </div>
+        ${journalLinkHtml}
+
+        <div class="cm-config-section-title">${game.i18n.localize("CM.Config.EncounterTables")}</div>
+        <div class="cm-encounter-section">
+          ${inheritHtml}
+          <div id="em-zone-enc-list" class="cm-enc-list">
+            ${(z.encounters ?? []).map((enc, i) => _encounterRowHTML(enc, "zone", i)).join("")}
+          </div>
+          <button id="em-zone-enc-add" type="button" class="cm-enc-add-btn">
+            <i class="fa-solid fa-plus"></i> ${game.i18n.localize("CM.Config.AddEncounterEntry")}
+          </button>
+        </div>
+      </div>`,
+    buttons: {
+      save: {
+        icon: '<i class="fa-solid fa-floppy-disk"></i>', label: "Save",
+        callback: async (jqHtml) => {
+          const el      = jqHtml[0] ?? jqHtml;
+          const newName = el.querySelector("#em-zone-name")?.value.trim() || z.name;
+          zones[id].name       = newName;
+          zones[id].color      = el.querySelector("#em-zone-color")?.value;
+          zones[id].encounters = _readEncounterRows(el, "#em-zone-enc-list", "zone");
+          await _saveZones(zones);
+
+          // Rename the journal page if name changed
+          if (newName !== z.name && z.journalPageId) {
+            const journal = _getLinkedJournal();
+            const page = journal?.pages.get(z.journalPageId);
+            if (page) page.update({ name: newName }).catch(() => {});
+          }
+
+          _refreshZones(panel);
+        },
+      },
+      cancel: { icon: '<i class="fa-solid fa-xmark"></i>', label: "Cancel" },
+    },
+    default: "save",
+  }, { width: 520, classes: ["cm-config-dialog-app"] });
+
+  dlg.render(true);
+  const hookId = Hooks.on("renderDialog", (app) => {
+    if (app === dlg) {
+      const el = document.querySelector(".cm-config-dialog-app .cm-config-dialog");
+      if (el) {
+        _bindEncounterSection(el, "#em-zone-enc-list", "zone", "#em-zone-enc-add");
+        el.querySelector("#em-zone-open-page")?.addEventListener("click", () => _openJournalPage(z.journalPageId));
+      }
+      Hooks.off("renderDialog", hookId);
+    }
+  });
+}
+
+async function _deleteZone(panel, id) {
+  const zones = foundry.utils.deepClone(getZones());
+  const z = zones[id]; if (!z) return;
+  const hasPage = !!z.journalPageId;
+
+  new Dialog({
+    title: "Delete Zone",
+    content: `
+      <div class="cm-delete-dialog">
+        <p>Delete zone <strong>${_esc(z.name)}</strong>?</p>
+        ${hasPage ? `<label class="cm-delete-page-label">
+          <input type="checkbox" id="cm-del-zone-page" checked>
+          Also delete the linked journal page
+        </label>` : ""}
+      </div>`,
+    buttons: {
+      delete: {
+        icon: '<i class="fa-solid fa-trash"></i>', label: "Delete",
+        callback: async (jqHtml) => {
+          const el = jqHtml[0] ?? jqHtml;
+          const deletePage = hasPage && (el.querySelector("#cm-del-zone-page")?.checked ?? true);
+          delete zones[id];
+          await _saveZones(zones);
+          if (deletePage) {
+            const page = _getLinkedJournal()?.pages.get(z.journalPageId);
+            if (page) await page.delete().catch(() => {});
+          }
+          _refreshZones(panel);
+        },
+      },
+      cancel: { icon: '<i class="fa-solid fa-xmark"></i>', label: "Cancel" },
+    },
+    default: "cancel",
+  }, { width: 380, classes: ["dialog", "cm-dark-dialog"] }).render(true);
+}
+
+// ── Location CRUD ──────────────────────────────────────────────────────────────
+
+function _editRoom(panel, id) {
+  const rooms = foundry.utils.deepClone(getRooms());
+  const r = rooms[id]; if (!r) return;
+
+  const mapPrimary = _findPrimary(getExplorationConfig().encounters ?? []);
+  const inheritHtml = mapPrimary
+    ? `<div class="cm-enc-inherited">
+        <span class="cm-enc-inherited-label">${game.i18n.localize("CM.Config.InheritedFrom").replace("{from}", "Map")}:</span>
+        <span class="cm-enc-inherited-uuid">${_esc(mapPrimary.uuid || game.i18n.localize("CM.Config.NoInheritedPrimary"))}</span>
+       </div>`
+    : `<div class="cm-enc-inherited cm-enc-inherited--none">${game.i18n.localize("CM.Config.NoInheritedPrimary")}</div>`;
+
+  const journalLinkHtml = r.journalPageId
+    ? `<div class="cm-config-row">
+        <label>Journal Page</label>
+        <button type="button" class="cm-em-open-page-link" id="em-room-open-page">
+          <i class="fa-solid fa-book-open"></i> Open Page
+        </button>
+       </div>`
+    : "";
+
+  const dlg = new Dialog({
+    title: `Edit Location: ${r.name}`,
+    content: `
+      <div class="cm-config-dialog">
+        <div class="cm-config-row">
+          <label>Name</label>
+          <input id="em-room-name" type="text" value="${_esc(r.name)}">
+        </div>
+        <div class="cm-config-row">
+          <label>Color</label>
+          <input id="em-room-color" type="color" value="${r.color ?? "#aa8866"}">
+        </div>
+        ${journalLinkHtml}
+
+        <div class="cm-config-section-title">${game.i18n.localize("CM.Config.EncounterTables")}</div>
+        <div class="cm-encounter-section">
+          ${inheritHtml}
+          <div id="em-room-enc-list" class="cm-enc-list">
+            ${(r.encounters ?? []).map((enc, i) => _encounterRowHTML(enc, "room", i)).join("")}
+          </div>
+          <button id="em-room-enc-add" type="button" class="cm-enc-add-btn">
+            <i class="fa-solid fa-plus"></i> ${game.i18n.localize("CM.Config.AddEncounterEntry")}
+          </button>
+        </div>
+      </div>`,
+    buttons: {
+      save: {
+        icon: '<i class="fa-solid fa-floppy-disk"></i>', label: "Save",
+        callback: async (jqHtml) => {
+          const el      = jqHtml[0] ?? jqHtml;
+          const newName = el.querySelector("#em-room-name")?.value.trim() || r.name;
+          rooms[id].name       = newName;
+          rooms[id].color      = el.querySelector("#em-room-color")?.value;
+          rooms[id].encounters = _readEncounterRows(el, "#em-room-enc-list", "room");
+          await _saveRooms(rooms);
+
+          // Rename the journal page if name changed
+          if (newName !== r.name && r.journalPageId) {
+            const journal = _getLinkedJournal();
+            const page = journal?.pages.get(r.journalPageId);
+            if (page) page.update({ name: newName }).catch(() => {});
+          }
+
+          _refreshRooms(panel);
+        },
+      },
+      cancel: { icon: '<i class="fa-solid fa-xmark"></i>', label: "Cancel" },
+    },
+    default: "save",
+  }, { width: 520, classes: ["cm-config-dialog-app"] });
+
+  dlg.render(true);
+  const hookId = Hooks.on("renderDialog", (app) => {
+    if (app === dlg) {
+      const el = document.querySelector(".cm-config-dialog-app .cm-config-dialog");
+      if (el) {
+        _bindEncounterSection(el, "#em-room-enc-list", "room", "#em-room-enc-add");
+        el.querySelector("#em-room-open-page")?.addEventListener("click", () => _openJournalPage(r.journalPageId));
+      }
+      Hooks.off("renderDialog", hookId);
+    }
+  });
+}
+
+async function _deleteRoom(panel, id) {
+  const rooms = foundry.utils.deepClone(getRooms());
+  const r = rooms[id]; if (!r) return;
+  const hasPage = !!r.journalPageId;
+
+  new Dialog({
+    title: "Delete Location",
+    content: `
+      <div class="cm-delete-dialog">
+        <p>Delete location <strong>${_esc(r.name)}</strong>?</p>
+        ${hasPage ? `<label class="cm-delete-page-label">
+          <input type="checkbox" id="cm-del-room-page" checked>
+          Also delete the linked journal page
+        </label>` : ""}
+      </div>`,
+    buttons: {
+      delete: {
+        icon: '<i class="fa-solid fa-trash"></i>', label: "Delete",
+        callback: async (jqHtml) => {
+          const el = jqHtml[0] ?? jqHtml;
+          const deletePage = hasPage && (el.querySelector("#cm-del-room-page")?.checked ?? true);
+          delete rooms[id];
+          await _saveRooms(rooms);
+          if (deletePage) {
+            const page = _getLinkedJournal()?.pages.get(r.journalPageId);
+            if (page) await page.delete().catch(() => {});
+          }
+          _refreshRooms(panel);
+        },
+      },
+      cancel: { icon: '<i class="fa-solid fa-xmark"></i>', label: "Cancel" },
+    },
+    default: "cancel",
+  }, { width: 380, classes: ["dialog", "cm-dark-dialog"] }).render(true);
+}
+
+// ── Journal helpers ───────────────────────────────────────────────────────────
+
+function _resolveJournal(uuid, resolveEl) {
+  if (!resolveEl) return;
+  if (!uuid) { resolveEl.textContent = ""; resolveEl.className = "cm-journal-resolve"; return; }
+  let doc = null;
+  try { doc = game.journal?.get(uuid) ?? fromUuidSync?.(uuid) ?? null; } catch(e) {}
+  resolveEl.textContent = doc?.name ? `✓ ${doc.name}` : "Journal not found";
+  resolveEl.className   = `cm-journal-resolve ${doc ? "cm-journal-found" : "cm-journal-error"}`;
+}
+
+// ── Journal Picker ────────────────────────────────────────────────────────────
+
+function _openJournalPicker(anchorEl, onSelect) {
+  const PICKER_ID = "cm-em-journal-picker";
+  const existing  = document.getElementById(PICKER_ID);
+  if (existing) { existing.remove(); return; }
+
+  const rect   = anchorEl.getBoundingClientRect();
+  const picker = document.createElement("div");
+  picker.id        = PICKER_ID;
+  picker.className = "cm-em-journal-picker";
+  picker.style.left   = `${rect.left}px`;
+  picker.style.top    = `${rect.bottom + 4}px`;
+  picker.style.zIndex = "10200";
+
+  const journals = [...game.journal.contents].sort((a, b) => a.name.localeCompare(b.name));
+
+  picker.innerHTML = `
+    <div class="cm-em-picker-header"><i class="fa-solid fa-book"></i> Select Journal</div>
+    <div class="cm-em-picker-filter-row">
+      <input id="cm-em-jp-filter" class="cm-em-picker-filter" type="text" placeholder="Filter…">
+    </div>
+    <div class="cm-em-picker-list" id="cm-em-jp-list">
+      ${journals.map(j => `
+        <div class="cm-em-picker-row" data-id="${j.id}" data-name="${_esc(j.name)}">
+          <span class="cm-em-picker-name">
+            <i class="fa-solid fa-book-open" style="margin-right:5px;opacity:0.5;"></i>${_esc(j.name)}
+          </span>
+          <button class="cm-em-picker-link-btn" title="Select">
+            <i class="fa-solid fa-link"></i>
+          </button>
+        </div>`).join("")}
+      ${!journals.length ? `<div class="cm-em-picker-empty">No journal entries found.</div>` : ""}
+    </div>`;
+
+  document.body.appendChild(picker);
+
+  picker.querySelector("#cm-em-jp-filter").focus();
+  picker.querySelector("#cm-em-jp-filter").addEventListener("input", (e) => {
+    const q = e.target.value.toLowerCase();
+    picker.querySelectorAll(".cm-em-picker-row").forEach(row => {
+      row.style.display = row.dataset.name.toLowerCase().includes(q) ? "" : "none";
+    });
+  });
+
+  picker.querySelector("#cm-em-jp-list").addEventListener("click", (e) => {
+    const btn = e.target.closest(".cm-em-picker-link-btn");
+    if (!btn) return;
+    const row = btn.closest(".cm-em-picker-row");
+    if (!row) return;
+    const journal = game.journal.get(row.dataset.id);
+    if (journal) onSelect(journal);
+    picker.remove();
+  });
+
+  setTimeout(() => {
+    document.addEventListener("mousedown", function _outside(e) {
+      if (!picker.contains(e.target)) {
+        picker.remove();
+        document.removeEventListener("mousedown", _outside, true);
+      }
+    }, true);
+  }, 0);
+}
+
+// ── Create Journal ────────────────────────────────────────────────────────────
+
+function _promptCreateJournal(onCreated) {
+  new Dialog({
+    title: "Create New Journal",
+    content: `
+      <div class="cm-em-edit-form">
+        <div class="cm-em-edit-row">
+          <label>Journal Name</label>
+          <input id="cm-em-new-jname" type="text" placeholder="My Dungeon Journal…">
+        </div>
+      </div>`,
+    buttons: {
+      create: {
+        icon: '<i class="fa-solid fa-plus"></i>', label: "Create",
+        callback: async (jqHtml) => {
+          const el   = jqHtml[0] ?? jqHtml;
+          const name = el.querySelector("#cm-em-new-jname").value.trim();
+          if (!name) return;
+          const journal = await JournalEntry.create({ name, ownership: { default: 0 } });
+          if (journal) onCreated(journal);
+        },
+      },
+      cancel: { icon: '<i class="fa-solid fa-xmark"></i>', label: "Cancel" },
+    },
+    default: "create",
+  }, { width: 320, classes: ["cm-config-dialog-app"] }).render(true);
+}
+
+// ── Import / Export ───────────────────────────────────────────────────────────
+
+function _getSelections(panel) {
+  const sel = {};
+  panel.querySelectorAll(".cm-ie-check").forEach(cb => {
+    if (!sel[cb.dataset.section]) sel[cb.dataset.section] = {};
+    sel[cb.dataset.section][cb.dataset.field] = cb.checked;
+  });
+  return sel;
+}
+
+function _buildExportData(sel) {
+  const cfg  = getExplorationConfig();
+  const data = { _type: "cm-exploration-export", sceneId: canvas.scene?.id };
+  if (sel.explorationConfig?.journalId)  data.explorationConfig = cfg;
+  if (sel.zones?.definitions) data.zones     = getZones();
+  if (sel.zones?.cells)       data.zoneCells = canvas.scene?.getFlag(MODULE_ID, "zoneCells") ?? {};
+  if (sel.rooms?.definitions) data.rooms     = getRooms();
+  if (sel.rooms?.cells)       data.roomCells = canvas.scene?.getFlag(MODULE_ID, "roomCells") ?? {};
+  return data;
+}
+
+async function _applyImport(data, panel) {
+  const sel = _getSelections(panel);
+  if (sel.explorationConfig?.journalId && data.explorationConfig) await _saveExplConfig(data.explorationConfig);
+  if (sel.zones?.definitions && data.zones)     await _saveZones(data.zones);
+  if (sel.zones?.cells && data.zoneCells)       await _setFlag("zoneCells", data.zoneCells);
+  if (sel.rooms?.definitions && data.rooms)     await _saveRooms(data.rooms);
+  if (sel.rooms?.cells && data.roomCells)       await _setFlag("roomCells", data.roomCells);
+  _refreshAll(panel);
+}
+
+async function _importFromScene(panel) {
+  const scenes = game.scenes.contents.filter(s => s.id !== canvas.scene?.id);
+  if (!scenes.length) { ui.notifications.warn("No other scenes available."); return; }
+  const opts = scenes.map(s => `<option value="${s.id}">${_esc(s.name)}</option>`).join("");
+  new Dialog({
+    title: "Import from Scene",
+    content: `<div class="form-group"><label>Scene</label><div class="form-fields">
+      <select id="cm-em-scene-pick">${opts}</select></div></div>`,
+    buttons: {
+      import: {
+        icon: '<i class="fa-solid fa-file-import"></i>', label: "Import",
+        callback: async (jqHtml) => {
+          const el    = jqHtml[0] ?? jqHtml;
+          const scene = game.scenes.get(el.querySelector("#cm-em-scene-pick").value);
+          if (!scene) return;
+          await _applyImport({
+            explorationConfig: scene.getFlag(MODULE_ID, "explorationConfig") ?? {},
+            zones:     scene.getFlag(MODULE_ID, "zones")     ?? {},
+            zoneCells: scene.getFlag(MODULE_ID, "zoneCells") ?? {},
+            rooms:     scene.getFlag(MODULE_ID, "rooms")     ?? {},
+            roomCells: scene.getFlag(MODULE_ID, "roomCells") ?? {},
+          }, panel);
+        },
+      },
+      cancel: { icon: '<i class="fa-solid fa-xmark"></i>', label: "Cancel" },
+    },
+    default: "cancel",
+  }, { width: 340 }).render(true);
+}
+
+async function _exportToFile(panel) {
+  const data = _buildExportData(_getSelections(panel));
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+  const url  = URL.createObjectURL(blob);
+  const a    = Object.assign(document.createElement("a"), {
+    href: url,
+    download: `cm-exploration-${(canvas.scene?.name ?? "scene").replace(/\s+/g, "-")}.json`,
+  });
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+async function _importFromFile(panel) {
+  const input = Object.assign(document.createElement("input"), { type: "file", accept: ".json" });
+  input.addEventListener("change", async () => {
+    const file = input.files[0]; if (!file) return;
+    try {
+      const data = JSON.parse(await file.text());
+      if (data._type !== "cm-exploration-export") {
+        ui.notifications.error("This file is not a valid Exploration Manager export.");
+        return;
+      }
+      await _applyImport(data, panel);
+      ui.notifications.info("Exploration data imported.");
+    } catch(e) {
+      ui.notifications.error("Failed to read import file.");
+    }
+  });
+  input.click();
+}
+
+// ── Drag / Position ───────────────────────────────────────────────────────────
+
+function _makeDraggable(panel, handle) {
+  let startX, startY, startL, startT;
+  handle.addEventListener("mousedown", (e) => {
+    if (e.target.closest("button")) return;
+    e.preventDefault();
+    startX = e.clientX; startY = e.clientY;
+    startL = parseInt(panel.style.left) || 140;
+    startT = parseInt(panel.style.top)  || 80;
+    const onMove = (e) => {
+      panel.style.left = `${startL + e.clientX - startX}px`;
+      panel.style.top  = `${startT + e.clientY - startY}px`;
+    };
+    const onUp = () => {
+      document.removeEventListener("mousemove", onMove);
+      document.removeEventListener("mouseup",   onUp);
+      game.settings.set(MODULE_ID, "explorationManagerPos", {
+        left: parseInt(panel.style.left),
+        top:  parseInt(panel.style.top),
+      }).catch(() => {});
+    };
+    document.addEventListener("mousemove", onMove);
+    document.addEventListener("mouseup",   onUp);
+  });
+}

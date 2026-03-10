@@ -4,6 +4,7 @@
 - Began configuration of Campaign Manager Guide
 - Session list limits, and session archive search + Multi Delete
 - Integrated time controls into Campaign Overview
+- exploration Map manager first steps.
 ## Minor
 - Initial setup for world level settings.
 # v0.3.0
