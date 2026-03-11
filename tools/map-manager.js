@@ -902,11 +902,7 @@ export function renderFogOverlay(hexConfigsOverride = null) {
   const hexConfigs = hexConfigsOverride ?? getHexConfigs();
   const shape      = canvas.grid.getShape();
 
-  // AlphaFilter forces PIXI to render this container to an offscreen texture first,
-  // isolating BLEND_MODES.ERASE so it only erases within this container and never
-  // bleeds through to layers below fogGfx.
-  const container   = new PIXI.Container();
-  container.filters = [new PIXI.AlphaFilter(1)];
+  const container = new PIXI.Container();
   MM.fogGfx.addChild(container);
   MM.fogGfx.alpha = opacity;
 
@@ -915,34 +911,55 @@ export function renderFogOverlay(hexConfigsOverride = null) {
   const overlayImage = cfg.fogOverlayImage ?? "";
 
   if (defaultHasFog) {
-    // ── Full-scene overlay with holes erased for revealed hexes ───────────────
+    // ── Enumerate all scene hexes; draw fog only on fogged ones ──────────────
+    // Avoids BLEND_MODES.ERASE which leaves partial-transparency artefacts in PIXI v8.
+    const tl  = canvas.grid.getOffset({ x, y });
+    const br  = canvas.grid.getOffset({ x: x + width, y: y + height });
+    const pad = 2;
+
+    const foggedKeys = [];
+    for (let i = tl.i - pad; i <= br.i + pad; i++) {
+      for (let j = tl.j - pad; j <= br.j + pad; j++) {
+        const center = canvas.grid.getCenterPoint({ i, j });
+        if (center.x < x || center.x > x + width || center.y < y || center.y > y + height) continue;
+        const key  = cellKey(i, j);
+        const data = hexConfigs[key];
+        let hasFog;
+        if (data !== undefined) {
+          const statusId = getHexStatusForParty(data, partyId);
+          hasFog = statusId !== undefined ? (fogByStatus[statusId] ?? true) : true;
+        } else {
+          hasFog = true; // unpainted hex — default fogged
+        }
+        if (hasFog) foggedKeys.push(key);
+      }
+    }
+
+    if (foggedKeys.length === 0) return;
+
     if (overlayType === "image" && overlayImage) {
+      const maskGfx = new PIXI.Graphics();
+      maskGfx.lineStyle(0);
+      maskGfx.beginFill(0xffffff, 1);
+      for (const key of foggedKeys) _fogHexPath(maskGfx, ...key.split(",").map(Number), shape);
+      maskGfx.endFill();
+
       const tex    = PIXI.Texture.from(overlayImage);
       const sprite = new PIXI.Sprite(tex);
       sprite.x = x; sprite.y = y;
       sprite.width = width; sprite.height = height;
+      sprite.mask = maskGfx;
+
+      container.addChild(maskGfx);
       container.addChild(sprite);
     } else {
       const gfx = new PIXI.Graphics();
       gfx.lineStyle(0);
       gfx.beginFill(overlayColor, 1);
-      gfx.drawRect(x, y, width, height);
+      for (const key of foggedKeys) _fogHexPath(gfx, ...key.split(",").map(Number), shape);
       gfx.endFill();
       container.addChild(gfx);
     }
-
-    // Erase hexes whose status has fog: false
-    const eraser = new PIXI.Graphics();
-    eraser.blendMode = PIXI.BLEND_MODES.ERASE;
-    eraser.lineStyle(0);
-    eraser.beginFill(0xffffff, 1);
-    for (const [key, data] of Object.entries(hexConfigs)) {
-      const statusId = getHexStatusForParty(data, partyId);
-      const hasFog   = statusId !== undefined ? (fogByStatus[statusId] ?? defaultHasFog) : defaultHasFog;
-      if (!hasFog) _fogHexPath(eraser, ...key.split(",").map(Number), shape);
-    }
-    eraser.endFill();
-    container.addChild(eraser);
 
   } else {
     // ── Draw overlay only on hexes whose status has fog: true ────────────────
