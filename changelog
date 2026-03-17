@@ -7,6 +7,9 @@
 - exploration Map manager first steps.
 ## Minor
 - Initial setup for world level settings.
+- Fixed fog of war clarity for revealed hexes.
+
+
 # v0.3.0
 
 ## Major

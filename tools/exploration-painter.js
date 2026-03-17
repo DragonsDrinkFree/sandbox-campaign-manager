@@ -18,10 +18,11 @@ import { MODULE_ID } from "./map-manager.js";
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
-const CELL       = 16;         // paint cell size in canvas pixels
-const FILL_ALPHA = 0.45;       // zone/location fill opacity
-const SAVE_DELAY = 400;        // ms debounce before flushing to server
-const MIN_STROKE = CELL * 0.4; // min canvas pixels before adding brush point
+const CELL           = 16;         // paint cell size in canvas pixels
+const FILL_ALPHA     = 0.45;       // zone/location fill opacity
+const SAVE_DELAY     = 400;        // ms debounce before flushing to server
+const MIN_STROKE     = CELL * 0.4; // min canvas pixels before adding brush point
+const MAX_FLOOD_CELLS = 25000;     // safety cap for paint-bucket flood fill
 
 // ── Painter State ──────────────────────────────────────────────────────────────
 
@@ -191,6 +192,11 @@ function _onPointerDown(e) {
 
   if (EP.tool === "brush") {
     _applyBrush(snapped);
+  } else if (EP.tool === "bucket") {
+    _applyFloodFill(snapped);
+    EP.isPainting = false;
+    if (EP.cursorGfx) EP.cursorGfx.clear();
+    _scheduleSave();
   }
 }
 
@@ -270,6 +276,87 @@ function _applyShape(start, end) {
     default: return;
   }
   _writeCells(cells);
+  renderExplorationPaint();
+}
+
+// ── Paint Bucket (flood fill, bounded by Foundry walls) ───────────────────────
+
+/** Collect all wall segments from the canvas as plain {x1,y1,x2,y2} objects. */
+function _wallSegments() {
+  if (!canvas.walls?.placeables) return [];
+  return canvas.walls.placeables.flatMap(w => {
+    const c = w.document?.c ?? [];
+    if (c.length < 4) return [];
+    return [{ x1: c[0], y1: c[1], x2: c[2], y2: c[3] }];
+  });
+}
+
+/**
+ * Return true if segment A properly crosses segment B.
+ * t is the parameter along A; we require it in (0.05, 0.95) so a wall that
+ * merely grazes a cell centre endpoint doesn't falsely block.
+ * u is the parameter along B and must be fully within [0, 1].
+ */
+function _segmentsIntersect(ax1, ay1, ax2, ay2, bx1, by1, bx2, by2) {
+  const d1x = ax2 - ax1, d1y = ay2 - ay1;
+  const d2x = bx2 - bx1, d2y = by2 - by1;
+  const cross = d1x * d2y - d1y * d2x;
+  if (Math.abs(cross) < 1e-8) return false; // parallel / collinear
+  const dx = bx1 - ax1, dy = by1 - ay1;
+  const t = (dx * d2y - dy * d2x) / cross;
+  const u = (dx * d1y - dy * d1x) / cross;
+  return t > 0.05 && t < 0.95 && u >= 0 && u <= 1;
+}
+
+/**
+ * Return true if any wall segment crosses the straight line between the centres
+ * of two adjacent 16-px cells at (cx1,cy1) and (cx2,cy2).
+ *
+ * We test centre→centre (not the shared edge) so that a vertical wall blocks
+ * horizontal neighbours (both segments are perpendicular to each other) and
+ * a horizontal wall blocks vertical neighbours.  Testing against the shared
+ * edge fails because the wall and the edge are parallel in those cases.
+ */
+function _wallBlocksEdge(cx1, cy1, cx2, cy2, walls) {
+  for (const w of walls) {
+    if (_segmentsIntersect(cx1, cy1, cx2, cy2, w.x1, w.y1, w.x2, w.y2)) return true;
+  }
+  return false;
+}
+
+/**
+ * BFS flood-fill from the canvas point `pt`, expanding to all 4-connected
+ * neighbour cells that are not separated from the current cell by a Foundry
+ * wall.  Stops at MAX_FLOOD_CELLS as a safety cap for open areas.
+ */
+function _applyFloodFill(pt) {
+  if (!EP.erasing && !EP.activeId) return;
+
+  const startCx  = _cellSnap(pt.x);
+  const startCy  = _cellSnap(pt.y);
+  const walls    = _wallSegments();
+  const visited  = new Set();
+  const toFill   = [];
+  const queue    = [[startCx, startCy]];
+  visited.add(_cellKey(startCx, startCy));
+
+  while (queue.length > 0 && toFill.length < MAX_FLOOD_CELLS) {
+    const [cx, cy] = queue.shift();
+    toFill.push(_cellKey(cx, cy));
+
+    for (const [nx, ny] of [
+      [cx + CELL, cy], [cx - CELL, cy],
+      [cx, cy + CELL], [cx, cy - CELL],
+    ]) {
+      const nKey = _cellKey(nx, ny);
+      if (visited.has(nKey)) continue;
+      if (_wallBlocksEdge(cx, cy, nx, ny, walls)) continue;
+      visited.add(nKey);
+      queue.push([nx, ny]);
+    }
+  }
+
+  _writeCells(toFill);
   renderExplorationPaint();
 }
 
@@ -425,22 +512,15 @@ async function _flushSave() {
 }
 
 async function _saveCellMap(flagKey, localMap) {
-  const current = canvas.scene.getFlag(MODULE_ID, flagKey) ?? {};
-  const update  = {};
-  for (const [key, val] of Object.entries(localMap)) {
-    if (current[key] !== val) update[`flags.${MODULE_ID}.${flagKey}.${key.replace(",", "COMMA")}`] = val;
-  }
-  // Hmm, the key has commas which are fine in object keys but may need care in dotted paths.
-  // Foundry's update system uses dot-separated paths; a comma in a key is fine as it's not a dot.
-  // Reset - just use the key as-is (commas are valid in JS object keys and dotted flag paths).
-  const update2 = {};
-  for (const [key, val] of Object.entries(localMap)) {
-    if (current[key] !== val) update2[`flags.${MODULE_ID}.${flagKey}.${key}`] = val;
-  }
-  for (const key of Object.keys(current)) {
-    if (!(key in localMap)) update2[`flags.${MODULE_ID}.${flagKey}.-=${key}`] = null;
-  }
-  if (Object.keys(update2).length) await canvas.scene.update(update2);
+  if (!canvas.scene) return;
+  // Delete the existing flag entry and re-insert the full current map in one
+  // update so Foundry's mergeObject never has a chance to leave stale cells
+  // behind.  Per-key "-=" deletion diffs are unreliable when the updateScene
+  // hook reads getFlag() before the merge has fully applied.
+  await canvas.scene.update({
+    [`flags.${MODULE_ID}.-=${flagKey}`]: null,
+    [`flags.${MODULE_ID}.${flagKey}`]:   foundry.utils.deepClone(localMap),
+  });
 }
 
 // ── Reload from flags (called after external scene update) ────────────────────
@@ -481,7 +561,10 @@ export async function clearLayerCells(layerType) {
   const flagKey = isZone ? "explorationZoneCells" : "explorationLocationCells";
   if (isZone) EP.localZoneCells = {};
   else        EP.localLocationCells = {};
-  await canvas.scene?.update({ [`flags.${MODULE_ID}.${flagKey}`]: {} });
+  await canvas.scene?.update({
+    [`flags.${MODULE_ID}.-=${flagKey}`]: null,
+    [`flags.${MODULE_ID}.${flagKey}`]:   {},
+  });
   renderExplorationPaint();
 }
 

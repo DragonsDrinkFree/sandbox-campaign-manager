@@ -458,6 +458,9 @@ function _configureTabHTML() {
           <button class="cm-paint-tool" data-tool="circ-corner" title="Circle (corner to corner)">
             <i class="fa-regular fa-circle"></i>
           </button>
+          <button class="cm-paint-tool" data-tool="bucket" title="Fill (bounded by walls)">
+            <i class="fa-solid fa-fill-drip"></i>
+          </button>
           <button class="cm-paint-tool cm-paint-tool--erase" data-tool="erase" title="Erase">
             <i class="fa-solid fa-eraser"></i>
           </button>

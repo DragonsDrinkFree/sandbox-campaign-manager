@@ -2334,9 +2334,10 @@ function _locGetPartyLocation() {
   if (party.partyTokenId) {
     const tokenDoc = canvas.scene?.tokens?.find(t => t.actorId === party.partyTokenId);
     if (tokenDoc) {
+      const ovr = CO.loc.partyPixelOverride;
       const gs = canvas.grid.size;
-      const px = tokenDoc.x + tokenDoc.width  * gs / 2;
-      const py = tokenDoc.y + tokenDoc.height * gs / 2;
+      const px = (ovr?.actorId === party.partyTokenId ? ovr.px : null) ?? tokenDoc.x + tokenDoc.width  * gs / 2;
+      const py = (ovr?.actorId === party.partyTokenId ? ovr.py : null) ?? tokenDoc.y + tokenDoc.height * gs / 2;
       return _getLocationIdAtPixel(px, py);
     }
   }
@@ -2349,9 +2350,10 @@ function _locGetPartyLocation() {
   for (const actorId of members) {
     const tokenDoc = canvas.scene?.tokens?.find(t => t.actorId === actorId);
     if (!tokenDoc) continue;
+    const ovr = CO.loc.partyPixelOverride;
     const gs = canvas.grid.size;
-    const px = tokenDoc.x + tokenDoc.width  * gs / 2;
-    const py = tokenDoc.y + tokenDoc.height * gs / 2;
+    const px = (ovr?.actorId === actorId ? ovr.px : null) ?? tokenDoc.x + tokenDoc.width  * gs / 2;
+    const py = (ovr?.actorId === actorId ? ovr.py : null) ?? tokenDoc.y + tokenDoc.height * gs / 2;
     const locId = cells[_explorationCellKey(px, py)];
     if (locId) counts[locId] = (counts[locId] ?? 0) + 1;
   }
@@ -2850,7 +2852,19 @@ function _setupLocListeners() {
       // Watch all party members for exploration mode
       const isMember = party.members?.includes(tokenDoc.actorId) || tokenDoc.actorId === party.partyTokenId;
       if (!isMember) return;
-      if (changes.x !== undefined || changes.y !== undefined) _locRefreshDisplay();
+      if (changes.x !== undefined || changes.y !== undefined) {
+        // updateToken fires before tokenDoc reflects the new position, so pass
+        // the new pixel centre as an override so _locGetPartyLocation() uses
+        // the destination rather than the stale origin.
+        const gs = canvas.grid.size;
+        CO.loc.partyPixelOverride = {
+          actorId: tokenDoc.actorId,
+          px: (changes.x ?? tokenDoc.x) + tokenDoc.width  * gs / 2,
+          py: (changes.y ?? tokenDoc.y) + tokenDoc.height * gs / 2,
+        };
+        _locRefreshDisplay();
+        CO.loc.partyPixelOverride = null;
+      }
       return;
     }
 
