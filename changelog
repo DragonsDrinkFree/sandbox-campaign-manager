@@ -5,6 +5,8 @@
 - Session list limits, and session archive search + Multi Delete
 - Integrated time controls into Campaign Overview
 - exploration Map manager first steps.
+- Drag Tokens from Party Manager
+- Merge/Unmerge Party Tokens added to party manager
 ## Minor
 - Initial setup for world level settings.
 - Fixed fog of war clarity for revealed hexes.

@@ -742,6 +742,8 @@
   transition: border-color 0.15s, opacity 0.15s;
 }
 .cm-pm-avatar:hover { border-color: #7090cc; opacity: 0.85; }
+.cm-pm-avatar[draggable="true"] { cursor: grab; }
+.cm-pm-avatar[draggable="true"]:active { cursor: grabbing; }
 
 .cm-pm-member-info {
   flex: 1;

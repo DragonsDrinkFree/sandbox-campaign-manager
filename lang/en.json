@@ -201,7 +201,9 @@
       "LoadTimeTitle": "Load Party Time",
       "LoadTimeContent": "<p>Set world time to party's saved time?</p><p><b>{timeDelta}</b></p>",
       "NoActivePartyWarning": "No active party.",
-      "NoSavedTime": "No saved time for this party."
+      "NoSavedTime": "No saved time for this party.",
+      "Merge": "Merge",
+      "Unmerge": "Unmerge"
     },
     "Keybinding": {
       "ToggleCampaignOverview": "Toggle Campaign Overview",
