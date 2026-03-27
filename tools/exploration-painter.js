@@ -56,8 +56,9 @@ export const EP = {
   localZoneCells:     {},   // { "cx,cy": zoneId }
   localLocationCells: {},   // { "cx,cy": locId  }
 
-  // Debounce handle
+  // Save state
   _saveTimer: null,
+  _saving:    false,
 
   // Stored handlers for cleanup
   _onPointerDown:    null,
@@ -101,6 +102,8 @@ export function initExplorationPainter() {
 
 export function destroyExplorationPainter() {
   deactivatePainting();
+  clearTimeout(EP._saveTimer);   // cancel any pending save to prevent stale overwrites
+  EP._saveTimer = null;
   for (const key of ["zonesGfx", "locationsGfx", "cursorGfx"]) {
     if (EP[key]) { try { EP[key].destroy(); } catch(e) {} EP[key] = null; }
   }
@@ -505,10 +508,15 @@ function _scheduleSave() {
 
 async function _flushSave() {
   if (!canvas.scene) return;
-  await Promise.all([
-    _saveCellMap("explorationZoneCells",     EP.localZoneCells),
-    _saveCellMap("explorationLocationCells", EP.localLocationCells),
-  ]);
+  EP._saving = true;
+  try {
+    await Promise.all([
+      _saveCellMap("explorationZoneCells",     EP.localZoneCells),
+      _saveCellMap("explorationLocationCells", EP.localLocationCells),
+    ]);
+  } finally {
+    EP._saving = false;
+  }
 }
 
 async function _saveCellMap(flagKey, localMap) {
@@ -526,7 +534,9 @@ async function _saveCellMap(flagKey, localMap) {
 // ── Reload from flags (called after external scene update) ────────────────────
 
 export function reloadExplorationPaintFromFlags() {
-  if (EP.isPainting) return; // don't stomp live paint session
+  if (EP.isPainting || EP._saving) return; // don't stomp live paint or our own save echo
+  clearTimeout(EP._saveTimer);   // cancel any pending save — we're replacing local state
+  EP._saveTimer = null;
   EP.localZoneCells     = foundry.utils.deepClone(canvas.scene?.getFlag(MODULE_ID, "explorationZoneCells")     ?? {});
   EP.localLocationCells = foundry.utils.deepClone(canvas.scene?.getFlag(MODULE_ID, "explorationLocationCells") ?? {});
   renderExplorationPaint();
