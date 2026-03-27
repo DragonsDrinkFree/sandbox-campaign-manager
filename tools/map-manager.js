@@ -112,7 +112,7 @@ export async function migrateIfNeeded() {
     await canvas.scene.setFlag(MODULE_ID, "terrainCells", old);
   }
   await canvas.scene.update({ [`flags.${MODULE_ID}.-=paintedCells`]: null });
-  console.log("Campaign Master | Migrated paintedCells → terrainCells (per-scene fallback)");
+  console.log("SCM | Migrated paintedCells → terrainCells (per-scene fallback)");
 }
 
 // ── BFS brush footprint ───────────────────────────────────────────────────────
@@ -1207,14 +1207,15 @@ export async function setHexData(i, j, data) {
  * @param {string} text        - Note body
  * @param {string|null} partyId   - Active party id at time of note
  * @param {string|null} partyName - Active party name at time of note
+ * @param {string[]}    [tags]    - Optional tags
  * @returns {Array} The updated notes array
  */
-export async function addHexNote(i, j, text, partyId = null, partyName = null) {
+export async function addHexNote(i, j, text, partyId = null, partyName = null, tags = []) {
   const key     = cellKey(i, j);
   const configs = foundry.utils.deepClone(getHexConfigs());
   if (!configs[key]) configs[key] = {};
   if (!Array.isArray(configs[key].notes)) configs[key].notes = [];
-  configs[key].notes.push({ worldTime: game.time.worldTime, partyId, partyName, text });
+  configs[key].notes.push({ id: foundry.utils.randomID(8), worldTime: game.time.worldTime, partyId, partyName, text, tags });
   await setSceneFlag("hexConfigs", configs);
   return configs[key].notes;
 }

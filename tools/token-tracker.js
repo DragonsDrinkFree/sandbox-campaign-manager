@@ -37,7 +37,7 @@ export function startTracker({ getTerrainAtPoint, getRegionAtPoint, getResolvedC
     try {
       const result = canvas.grid.measurePath(waypoints);
       totalSpaces = result.spaces ?? Math.round(result.distance / canvas.grid.distance);
-    } catch(e) {}
+    } catch { /* measurePath may fail on non-standard grids; fall back to segment count */ }
 
     const toOffset = canvas.grid.getOffset({ x: toLast.x, y: toLast.y });
     const mapCfg   = getMapConfig?.() ?? {};

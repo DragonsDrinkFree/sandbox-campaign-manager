@@ -133,7 +133,7 @@ export async function rollEncounterCheck(enc, { tokenName, locationLabel }, subt
       if (combined) textParts.push(combined);
     }
     resultText = textParts.join(" ").trim();
-    console.log(`Campaign Master | Roll resultText="${resultText}" | ${subtables.length} subtable(s)`);
+    console.debug(`SCM | Roll resultText="${resultText}" | ${subtables.length} subtable(s)`);
 
     // Post the table result to chat as a GM-only roll
     try {
@@ -273,11 +273,13 @@ export function startEncounterWatcher({ getResolvedConfig }) {
     };
 
     if (resolved.primary?.frequency === "leaving") {
-      rollEncounterCheck(resolved.primary, ctx, resolved.subtables ?? []);
+      rollEncounterCheck(resolved.primary, ctx, resolved.subtables ?? [])
+        .catch(e => console.error("SCM | Encounter check failed", e));
     }
     for (const enc of resolved.secondaries ?? []) {
       if (enc.frequency === "leaving") {
-        rollEncounterCheck(enc, ctx, resolved.subtables ?? []);
+        rollEncounterCheck(enc, ctx, resolved.subtables ?? [])
+          .catch(e => console.error("SCM | Encounter check failed", e));
       }
     }
   });

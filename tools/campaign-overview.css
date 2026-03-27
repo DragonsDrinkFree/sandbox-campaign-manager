@@ -1306,3 +1306,63 @@
   border-radius: 3px;
   color: #7a9abc;
 }
+
+/* ── Unified notes: filter, tags input, timestamps ── */
+
+/* Note filter input (hex/exploration note lists) */
+.cm-lv-note-filter {
+  width: 100%;
+  box-sizing: border-box;
+  background: #1a1a24;
+  border: 1px solid #3a3a55;
+  border-radius: 4px;
+  color: #ccc;
+  font-size: 12px;
+  padding: 5px 8px;
+  margin-bottom: 6px;
+}
+.cm-lv-note-filter::placeholder { color: #555; }
+.cm-lv-note-filter:focus {
+  outline: none;
+  border-color: #5a6a9a;
+}
+
+/* Tags input in add-note / edit-note areas */
+.cm-lv-note-tags-input {
+  width: 100%;
+  box-sizing: border-box;
+  background: #1a1a24;
+  border: 1px solid #3a3a55;
+  border-radius: 4px;
+  color: #ccc;
+  font-size: 11px;
+  padding: 4px 8px;
+  margin-bottom: 4px;
+}
+.cm-lv-note-tags-input::placeholder { color: #555; }
+.cm-lv-note-tags-input:focus {
+  outline: none;
+  border-color: #5a6a9a;
+}
+
+/* Tag badges in hex/exploration note items */
+.cm-lv-note-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin: 2px 0 4px;
+}
+
+/* World-time timestamp (parenthetical) in note headers */
+.cm-lv-note-timestamp {
+  font-size: 10px;
+  color: #6a7a9a;
+  font-family: monospace;
+}
+
+/* World-time in session note header */
+.cm-sess-note-worldtime {
+  font-size: 10px;
+  color: #6a7a9a;
+  font-family: monospace;
+}

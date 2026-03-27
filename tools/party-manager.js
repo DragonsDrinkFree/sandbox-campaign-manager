@@ -45,15 +45,17 @@ export function getActorStat(actor, path) {
 
 /**
  * Formats world-time seconds into a human-readable string.
- * Uses a standard 24-hour day (86 400 s). Display only — no calendar
- * system assumed, so it's always useful for relative comparison.
+ * Respects the configured hoursPerDay setting for day/hour calculation.
+ * Display only — no calendar system assumed.
  */
 export function formatWorldTime(secs) {
   if (secs == null || !Number.isFinite(Number(secs))) return "—";
+  const hpd = game.settings.get(MODULE_ID, "hoursPerDay") ?? 24;
+  const spd = hpd * 3600;
   const s   = Math.floor(Math.abs(Number(secs)));
   const min = Math.floor(s / 60) % 60;
-  const hr  = Math.floor(s / 3600) % 24;
-  const day = Math.floor(s / 86400) + 1;
+  const hr  = Math.floor(s / 3600) % hpd;
+  const day = Math.floor(s / spd) + 1;
   return `Day ${day},  ${String(hr).padStart(2, "0")}:${String(min).padStart(2, "0")}`;
 }
 

@@ -7,6 +7,7 @@
    ============================================================ */
 
 import { MODULE_ID } from "./map-manager.js";
+import { escHtml, makeDraggable, safeFromUuid, uid } from "./utils.js";
 import {
   EP,
   activatePainting, deactivatePainting,
@@ -63,8 +64,7 @@ async function _saveRooms(rooms) {
 
 async function _saveExplConfig(cfg) { return _setFlag("explorationConfig", cfg); }
 
-function _uid()  { return foundry.utils.randomID(8); }
-function _esc(s) { return String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
+// _uid / _esc → imported from utils.js as uid / escHtml
 
 // ── Encounter resolution helpers ───────────────────────────────────────────────
 
@@ -129,11 +129,7 @@ export function getResolvedExplorationConfig(zoneId, roomId) {
 function _getLinkedJournal() {
   const cfg = getExplorationConfig();
   if (!cfg.journalId) return null;
-  try {
-    return game.journal?.get(cfg.journalId)
-      ?? fromUuidSync?.(cfg.journalId)
-      ?? null;
-  } catch(e) { return null; }
+  return safeFromUuid(cfg.journalId);
 }
 
 /** Ensures a journal category with the given name exists; returns its _id. */
@@ -207,7 +203,7 @@ async function _syncFromJournal(panel) {
     const zones = foundry.utils.deepClone(getZones());
     for (const page of pages) {
       if (!Object.values(zones).find(z => z.journalPageId === page.id)) {
-        zones[_uid()] = { name: page.name, color: "#6688aa", encounters: [], journalPageId: page.id };
+        zones[uid()] = { name: page.name, color: "#6688aa", encounters: [], journalPageId: page.id };
         zonesChanged = true;
       }
     }
@@ -219,7 +215,7 @@ async function _syncFromJournal(panel) {
     const rooms = foundry.utils.deepClone(getRooms());
     for (const page of pages) {
       if (!Object.values(rooms).find(r => r.journalPageId === page.id)) {
-        rooms[_uid()] = { name: page.name, color: "#aa8866", encounters: [], journalPageId: page.id };
+        rooms[uid()] = { name: page.name, color: "#aa8866", encounters: [], journalPageId: page.id };
         roomsChanged = true;
       }
     }
@@ -251,7 +247,7 @@ function _promptOrphanedEntries(panel, orphanZones, orphanRooms, journal, zonesC
   const makeRows = (entries, type) => entries.map(([id, entry]) => `
     <label class="cm-orphan-row">
       <input type="checkbox" class="cm-orphan-check" data-id="${id}" data-type="${type}" checked>
-      <span class="cm-orphan-name">${_esc(entry.name)}</span>
+      <span class="cm-orphan-name">${escHtml(entry.name)}</span>
       <span class="cm-orphan-tag">${type === "zone" ? "Zone" : "Location"}</span>
     </label>`).join("");
 
@@ -339,7 +335,10 @@ function _buildPanel() {
   panel.style.left = `${saved.left ?? 140}px`;
   panel.style.top  = `${saved.top  ?? 80}px`;
 
-  _makeDraggable(panel, panel.querySelector(".cm-panel-header"));
+  makeDraggable(panel, panel.querySelector(".cm-panel-header"), {
+    defaultX: 140, defaultY: 80,
+    onEnd: (pos) => game.settings.set(MODULE_ID, "explorationManagerPos", pos).catch(() => {}),
+  });
   _bindEvents(panel);
   _refreshAll(panel);
   _syncFromJournal(panel);  // async — updates after any new journal pages are found
@@ -629,7 +628,7 @@ function _bindEvents(panel) {
       if (page) entry.journalPageId = page.id;
     }
 
-    zones[_uid()] = entry;
+    zones[uid()] = entry;
     await _saveZones(zones);
     panel.querySelector("#cm-em-zone-name").value = "";
     _refreshZones(panel);
@@ -654,7 +653,7 @@ function _bindEvents(panel) {
       if (page) entry.journalPageId = page.id;
     }
 
-    rooms[_uid()] = entry;
+    rooms[uid()] = entry;
     await _saveRooms(rooms);
     panel.querySelector("#cm-em-room-name").value = "";
     _refreshRooms(panel);
@@ -828,9 +827,9 @@ function _refreshZones(panel) {
 
   list.innerHTML = entries.length
     ? entries.map(([id, z]) => `
-        <div class="cm-type-row${EP.activeId === id && EP.layerType === "zone" ? " selected" : ""}" data-id="${id}" data-name="${_esc(z.name)}" data-page-id="${_esc(z.journalPageId ?? "")}">
-          <span class="cm-type-swatch" style="background:${_esc(z.color ?? "#888")};"></span>
-          <span class="cm-type-name">${_esc(z.name)}</span>
+        <div class="cm-type-row${EP.activeId === id && EP.layerType === "zone" ? " selected" : ""}" data-id="${id}" data-name="${escHtml(z.name)}" data-page-id="${escHtml(z.journalPageId ?? "")}">
+          <span class="cm-type-swatch" style="background:${escHtml(z.color ?? "#888")};"></span>
+          <span class="cm-type-name">${escHtml(z.name)}</span>
           ${(z.encounters?.length ?? 0) > 0
             ? `<span class="cm-type-enc-badge" title="${z.encounters.length} encounter entr${z.encounters.length === 1 ? "y" : "ies"}">⚔</span>`
             : ""}
@@ -856,9 +855,9 @@ function _refreshRooms(panel) {
 
   list.innerHTML = entries.length
     ? entries.map(([id, r]) => `
-        <div class="cm-type-row${EP.activeId === id && EP.layerType === "location" ? " selected" : ""}" data-id="${id}" data-name="${_esc(r.name)}" data-page-id="${_esc(r.journalPageId ?? "")}">
-          <span class="cm-type-swatch" style="background:${_esc(r.color ?? "#888")};"></span>
-          <span class="cm-type-name">${_esc(r.name)}</span>
+        <div class="cm-type-row${EP.activeId === id && EP.layerType === "location" ? " selected" : ""}" data-id="${id}" data-name="${escHtml(r.name)}" data-page-id="${escHtml(r.journalPageId ?? "")}">
+          <span class="cm-type-swatch" style="background:${escHtml(r.color ?? "#888")};"></span>
+          <span class="cm-type-name">${escHtml(r.name)}</span>
           ${(r.encounters?.length ?? 0) > 0
             ? `<span class="cm-type-enc-badge" title="${r.encounters.length} encounter entr${r.encounters.length === 1 ? "y" : "ies"}">⚔</span>`
             : ""}
@@ -891,7 +890,7 @@ function _openMapConfig(panel) {
           <div class="cm-journal-input-group">
             <div class="cm-journal-picker-row">
               <input id="em-cfg-journal-uuid" type="text" placeholder="JournalEntry.XXXXXXXX or drag here…"
-                value="${_esc(cfg.journalId ?? "")}">
+                value="${escHtml(cfg.journalId ?? "")}">
               <button id="em-cfg-journal-browse" class="cm-journal-pick-btn"
                 title="Browse journals"><i class="fa-solid fa-magnifying-glass"></i></button>
               <button id="em-cfg-journal-new" class="cm-journal-pick-btn cm-journal-pick-btn--new"
@@ -999,9 +998,9 @@ function _encounterRowHTML(enc = {}, level = "map", idx = 0) {
   if (isSubTable) {
     return `<div class="cm-enc-row" data-idx="${idx}">
       <select class="cm-enc-type">${typeOpts}</select>
-      <input class="cm-enc-uuid" type="text" value="${_esc(enc.uuid ?? "")}"
+      <input class="cm-enc-uuid" type="text" value="${escHtml(enc.uuid ?? "")}"
         placeholder="${game.i18n.localize("CM.Config.UuidPlaceholder")}">
-      <input class="cm-enc-keyword" type="text" value="${_esc(enc.keyword ?? "")}"
+      <input class="cm-enc-keyword" type="text" value="${escHtml(enc.keyword ?? "")}"
         placeholder="${game.i18n.localize("CM.Config.Keyword")}"
         title="${game.i18n.localize("CM.Config.KeywordTitle")}">
       <button class="cm-enc-delete" type="button">×</button>
@@ -1010,13 +1009,13 @@ function _encounterRowHTML(enc = {}, level = "map", idx = 0) {
 
   return `<div class="cm-enc-row" data-idx="${idx}">
     <select class="cm-enc-type">${typeOpts}</select>
-    <input class="cm-enc-uuid" type="text" value="${_esc(enc.uuid ?? "")}"
+    <input class="cm-enc-uuid" type="text" value="${escHtml(enc.uuid ?? "")}"
       placeholder="${game.i18n.localize("CM.Config.UuidPlaceholder")}">
     <select class="cm-enc-trigger">${triggerOpts}</select>
-    <input class="cm-enc-die" type="text" value="${_esc(enc.die ?? "")}"
+    <input class="cm-enc-die" type="text" value="${escHtml(enc.die ?? "")}"
       placeholder="${game.i18n.localize("CM.Config.EncounterDiePlaceholder")}"
       title="${game.i18n.localize("CM.Config.EncounterDieTitle")}">
-    <input class="cm-enc-threshold" type="text" value="${_esc(enc.threshold ?? "")}"
+    <input class="cm-enc-threshold" type="text" value="${escHtml(enc.threshold ?? "")}"
       placeholder="${game.i18n.localize("CM.Config.EncounterOnPlaceholder")}"
       title="${game.i18n.localize("CM.Config.EncounterOnTitle")}">
     <input class="cm-enc-checkhour" type="number" value="${enc.checkHour ?? 0}" min="0" max="47"
@@ -1112,7 +1111,7 @@ function _editZone(panel, id) {
   const inheritHtml = mapPrimary
     ? `<div class="cm-enc-inherited">
         <span class="cm-enc-inherited-label">${game.i18n.localize("CM.Config.InheritedFrom").replace("{from}", "Map")}:</span>
-        <span class="cm-enc-inherited-uuid">${_esc(mapPrimary.uuid || game.i18n.localize("CM.Config.NoInheritedPrimary"))}</span>
+        <span class="cm-enc-inherited-uuid">${escHtml(mapPrimary.uuid || game.i18n.localize("CM.Config.NoInheritedPrimary"))}</span>
        </div>`
     : `<div class="cm-enc-inherited cm-enc-inherited--none">${game.i18n.localize("CM.Config.NoInheritedPrimary")}</div>`;
 
@@ -1131,7 +1130,7 @@ function _editZone(panel, id) {
       <div class="cm-config-dialog">
         <div class="cm-config-row">
           <label>Name</label>
-          <input id="em-zone-name" type="text" value="${_esc(z.name)}">
+          <input id="em-zone-name" type="text" value="${escHtml(z.name)}">
         </div>
         <div class="cm-config-row">
           <label>Color</label>
@@ -1165,7 +1164,7 @@ function _editZone(panel, id) {
           if (newName !== z.name && z.journalPageId) {
             const journal = _getLinkedJournal();
             const page = journal?.pages.get(z.journalPageId);
-            if (page) page.update({ name: newName }).catch(() => {});
+            if (page) page.update({ name: newName }).catch(e => console.error("SCM | Page rename failed", e));
           }
 
           _refreshZones(panel);
@@ -1198,7 +1197,7 @@ async function _deleteZone(panel, id) {
     title: "Delete Zone",
     content: `
       <div class="cm-delete-dialog">
-        <p>Delete zone <strong>${_esc(z.name)}</strong>?</p>
+        <p>Delete zone <strong>${escHtml(z.name)}</strong>?</p>
         ${hasPage ? `<label class="cm-delete-page-label">
           <input type="checkbox" id="cm-del-zone-page" checked>
           Also delete the linked journal page
@@ -1214,7 +1213,7 @@ async function _deleteZone(panel, id) {
           await _saveZones(zones);
           if (deletePage) {
             const page = _getLinkedJournal()?.pages.get(z.journalPageId);
-            if (page) await page.delete().catch(() => {});
+            if (page) await page.delete().catch(e => console.error("SCM | Page delete failed", e));
           }
           _refreshZones(panel);
         },
@@ -1235,7 +1234,7 @@ function _editRoom(panel, id) {
   const inheritHtml = mapPrimary
     ? `<div class="cm-enc-inherited">
         <span class="cm-enc-inherited-label">${game.i18n.localize("CM.Config.InheritedFrom").replace("{from}", "Map")}:</span>
-        <span class="cm-enc-inherited-uuid">${_esc(mapPrimary.uuid || game.i18n.localize("CM.Config.NoInheritedPrimary"))}</span>
+        <span class="cm-enc-inherited-uuid">${escHtml(mapPrimary.uuid || game.i18n.localize("CM.Config.NoInheritedPrimary"))}</span>
        </div>`
     : `<div class="cm-enc-inherited cm-enc-inherited--none">${game.i18n.localize("CM.Config.NoInheritedPrimary")}</div>`;
 
@@ -1254,7 +1253,7 @@ function _editRoom(panel, id) {
       <div class="cm-config-dialog">
         <div class="cm-config-row">
           <label>Name</label>
-          <input id="em-room-name" type="text" value="${_esc(r.name)}">
+          <input id="em-room-name" type="text" value="${escHtml(r.name)}">
         </div>
         <div class="cm-config-row">
           <label>Color</label>
@@ -1288,7 +1287,7 @@ function _editRoom(panel, id) {
           if (newName !== r.name && r.journalPageId) {
             const journal = _getLinkedJournal();
             const page = journal?.pages.get(r.journalPageId);
-            if (page) page.update({ name: newName }).catch(() => {});
+            if (page) page.update({ name: newName }).catch(e => console.error("SCM | Page rename failed", e));
           }
 
           _refreshRooms(panel);
@@ -1321,7 +1320,7 @@ async function _deleteRoom(panel, id) {
     title: "Delete Location",
     content: `
       <div class="cm-delete-dialog">
-        <p>Delete location <strong>${_esc(r.name)}</strong>?</p>
+        <p>Delete location <strong>${escHtml(r.name)}</strong>?</p>
         ${hasPage ? `<label class="cm-delete-page-label">
           <input type="checkbox" id="cm-del-room-page" checked>
           Also delete the linked journal page
@@ -1337,7 +1336,7 @@ async function _deleteRoom(panel, id) {
           await _saveRooms(rooms);
           if (deletePage) {
             const page = _getLinkedJournal()?.pages.get(r.journalPageId);
-            if (page) await page.delete().catch(() => {});
+            if (page) await page.delete().catch(e => console.error("SCM | Page delete failed", e));
           }
           _refreshRooms(panel);
         },
@@ -1353,8 +1352,7 @@ async function _deleteRoom(panel, id) {
 function _resolveJournal(uuid, resolveEl) {
   if (!resolveEl) return;
   if (!uuid) { resolveEl.textContent = ""; resolveEl.className = "cm-journal-resolve"; return; }
-  let doc = null;
-  try { doc = game.journal?.get(uuid) ?? fromUuidSync?.(uuid) ?? null; } catch(e) {}
+  const doc = safeFromUuid(uuid);
   resolveEl.textContent = doc?.name ? `✓ ${doc.name}` : "Journal not found";
   resolveEl.className   = `cm-journal-resolve ${doc ? "cm-journal-found" : "cm-journal-error"}`;
 }
@@ -1383,9 +1381,9 @@ function _openJournalPicker(anchorEl, onSelect) {
     </div>
     <div class="cm-em-picker-list" id="cm-em-jp-list">
       ${journals.map(j => `
-        <div class="cm-em-picker-row" data-id="${j.id}" data-name="${_esc(j.name)}">
+        <div class="cm-em-picker-row" data-id="${j.id}" data-name="${escHtml(j.name)}">
           <span class="cm-em-picker-name">
-            <i class="fa-solid fa-book-open" style="margin-right:5px;opacity:0.5;"></i>${_esc(j.name)}
+            <i class="fa-solid fa-book-open" style="margin-right:5px;opacity:0.5;"></i>${escHtml(j.name)}
           </span>
           <button class="cm-em-picker-link-btn" title="Select">
             <i class="fa-solid fa-link"></i>
@@ -1414,14 +1412,15 @@ function _openJournalPicker(anchorEl, onSelect) {
     picker.remove();
   });
 
-  setTimeout(() => {
+  requestAnimationFrame(() => {
+    if (!picker.isConnected) return;
     document.addEventListener("mousedown", function _outside(e) {
       if (!picker.contains(e.target)) {
         picker.remove();
         document.removeEventListener("mousedown", _outside, true);
       }
     }, true);
-  }, 0);
+  });
 }
 
 // ── Create Journal ────────────────────────────────────────────────────────────
@@ -1488,7 +1487,7 @@ async function _applyImport(data, panel) {
 async function _importFromScene(panel) {
   const scenes = game.scenes.contents.filter(s => s.id !== canvas.scene?.id);
   if (!scenes.length) { ui.notifications.warn("No other scenes available."); return; }
-  const opts = scenes.map(s => `<option value="${s.id}">${_esc(s.name)}</option>`).join("");
+  const opts = scenes.map(s => `<option value="${s.id}">${escHtml(s.name)}</option>`).join("");
   new Dialog({
     title: "Import from Scene",
     content: `<div class="form-group"><label>Scene</label><div class="form-fields">
@@ -1546,29 +1545,4 @@ async function _importFromFile(panel) {
   input.click();
 }
 
-// ── Drag / Position ───────────────────────────────────────────────────────────
-
-function _makeDraggable(panel, handle) {
-  let startX, startY, startL, startT;
-  handle.addEventListener("mousedown", (e) => {
-    if (e.target.closest("button")) return;
-    e.preventDefault();
-    startX = e.clientX; startY = e.clientY;
-    startL = parseInt(panel.style.left) || 140;
-    startT = parseInt(panel.style.top)  || 80;
-    const onMove = (e) => {
-      panel.style.left = `${startL + e.clientX - startX}px`;
-      panel.style.top  = `${startT + e.clientY - startY}px`;
-    };
-    const onUp = () => {
-      document.removeEventListener("mousemove", onMove);
-      document.removeEventListener("mouseup",   onUp);
-      game.settings.set(MODULE_ID, "explorationManagerPos", {
-        left: parseInt(panel.style.left),
-        top:  parseInt(panel.style.top),
-      }).catch(() => {});
-    };
-    document.addEventListener("mousemove", onMove);
-    document.addEventListener("mouseup",   onUp);
-  });
-}
+// _makeDraggable → imported from utils.js as makeDraggable

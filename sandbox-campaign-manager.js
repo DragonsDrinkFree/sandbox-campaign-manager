@@ -227,7 +227,7 @@ function _setTrackerActive(active) {
 }
 
 Hooks.once("ready", async () => {
-  console.log("Campaign Master | Ready.");
+  console.debug("SCM | Ready.");
   await runMigrationsIfNeeded();
   _prevActivePartyId = getActivePartyId();
   if (_isOverlandScene()) { game.settings.set(MODULE_ID, "trackerActive", true); _startTracker(); }

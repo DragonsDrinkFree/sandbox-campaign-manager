@@ -20,7 +20,7 @@ async function _migrate_v1() {
     const hasTerrain = scene.getFlag(MODULE_ID, "terrainCells");
     if (!hasTerrain) await scene.setFlag(MODULE_ID, "terrainCells", old);
     await scene.update({ [`flags.${MODULE_ID}.-=paintedCells`]: null });
-    console.log(`Campaign Master | v1 migration: paintedCells → terrainCells on scene "${scene.name}"`);
+    console.log(`SCM | v1 migration: paintedCells → terrainCells on scene "${scene.name}"`);
   }
 }
 
@@ -31,10 +31,10 @@ export async function runMigrationsIfNeeded() {
   const stored = game.settings.get(MODULE_ID, "schemaVersion") ?? 0;
   if (stored >= CURRENT_SCHEMA_VERSION) return;
 
-  console.log(`Campaign Master | Migrating schema v${stored} → v${CURRENT_SCHEMA_VERSION}…`);
+  console.log(`SCM | Migrating schema v${stored} → v${CURRENT_SCHEMA_VERSION}…`);
 
   if (stored < 1) await _migrate_v1();
 
   await game.settings.set(MODULE_ID, "schemaVersion", CURRENT_SCHEMA_VERSION);
-  console.log(`Campaign Master | Migration complete. Schema version: ${CURRENT_SCHEMA_VERSION}`);
+  console.log(`SCM | Migration complete. Schema version: ${CURRENT_SCHEMA_VERSION}`);
 }

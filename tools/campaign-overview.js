@@ -20,6 +20,7 @@ import {
   getDefaultStatusId,
   getHexStatusForParty,
 } from "./map-manager.js";
+import { escHtml, escAttr, makeDraggable, makeResizable, safeFromUuid, uid, enterToSave } from "./utils.js";
 import {
   getParties, getActiveParty, getActivePartyId, saveActivePartyId,
   getPartyConfig, savePartyConfig, saveParties, newPartyId,
@@ -59,6 +60,7 @@ const CO = {
     keyDown:          null,
     keyUp:            null,
     hooks:            null,
+    noteFilter:        "",     // note filter string for hex/exploration notes
     // Exploration-mode state
     lockedLocationId:  null,
     hoverLocationId:   null,
@@ -251,8 +253,13 @@ function _ensurePanel() {
   document.body.appendChild(el);
   CO.panelEl = el;
 
-  _makeDraggable(el, el.querySelector("#cm-co-header"));
-  _makeResizable(el, el.querySelector("#cm-co-resize"));
+  makeDraggable(el, el.querySelector("#cm-co-header"), {
+    defaultX: 120, defaultY: 80,
+    onEnd: () => _savePos(el),
+  });
+  makeResizable(el, el.querySelector("#cm-co-resize"), {
+    onEnd: () => _savePos(el),
+  });
   _bindEvents(el);
   _applyTabOrder(el);
 
@@ -757,7 +764,7 @@ function _showSessionSearchDialog(panel) {
 
         const toDelete  = sessions.filter(s => ids.includes(s.id));
         const hasJournal = toDelete.some(s => s.status === "completed" && s.journalPageUuid);
-        const names = toDelete.map(s => `<li>${_escHtml(s.title)}</li>`).join("");
+        const names = toDelete.map(s => `<li>${escHtml(s.title)}</li>`).join("");
 
         new Dialog({
           title: "Delete Sessions",
@@ -1043,19 +1050,20 @@ function _refreshNotesList(panel) {
 
 function _noteCardHTML(note, sess) {
   const delta   = note.worldTimestampDelta != null ? `+${formatSessionDelta(note.worldTimestampDelta)}` : "—";
+  const worldTs = note.worldTime != null ? _formatWorldTime(note.worldTime) : "";
   const tagsHtml = (note.tags ?? []).map(t =>
-    `<span class="cm-sess-note-tag">${_escHtml(t)}</span>`).join("");
+    `<span class="cm-sess-note-tag">${escHtml(t)}</span>`).join("");
   const ref = note.locationRef;
   const locationBadge = ref
-    ? `<span class="cm-sess-note-location" title="Hex ${_escAttr(String(ref.hexNum))}">
+    ? `<span class="cm-sess-note-location" title="Hex ${escAttr(String(ref.hexNum))}">
          <i class="fa-solid fa-map-location-dot"></i>
-         Hex #${_escHtml(String(ref.hexNum))}${ref.hexName && ref.hexName !== "Unknown" ? ` — ${_escHtml(ref.hexName)}` : ""}
+         Hex #${escHtml(String(ref.hexNum))}${ref.hexName && ref.hexName !== "Unknown" ? ` — ${escHtml(ref.hexName)}` : ""}
        </span>`
     : "";
   return `
     <div class="cm-sess-note-card" data-note-id="${note.id}">
       <div class="cm-sess-note-header">
-        <span class="cm-sess-note-delta" title="${game.i18n.localize("CM.Sessions.DeltaTitle")}">${delta}</span>
+        <span class="cm-sess-note-delta" title="${game.i18n.localize("CM.Sessions.DeltaTitle")}">${delta}${worldTs ? ` <span class="cm-sess-note-worldtime" title="World time">(${escHtml(worldTs)})</span>` : ""}</span>
         <span class="cm-sess-note-tags">${tagsHtml}</span>
         <div class="cm-sess-note-actions">
           <button data-note-edit="${note.id}" class="cm-sess-note-btn" title="${game.i18n.localize("CM.Sessions.EditNote")}">
@@ -1067,7 +1075,7 @@ function _noteCardHTML(note, sess) {
         </div>
       </div>
       ${locationBadge}
-      <div class="cm-sess-note-text">${_escHtml(note.text ?? "")}</div>
+      <div class="cm-sess-note-text">${escHtml(note.text ?? "")}</div>
     </div>`;
 }
 
@@ -1088,11 +1096,11 @@ function _noteEditorHTML(noteId, sess) {
         </span>
         <input class="cm-sess-editor-tags" type="text"
           placeholder="${game.i18n.localize("CM.Sessions.TagsPlaceholder")}"
-          value="${_escAttr((note?.tags ?? []).join(", "))}">
+          value="${escAttr((note?.tags ?? []).join(", "))}">
       </div>
       <textarea class="cm-sess-editor-text"
         placeholder="${game.i18n.localize("CM.Sessions.NotePlaceholder")}"
-        rows="4">${_escHtml(note?.text ?? "")}</textarea>
+        rows="4">${escHtml(note?.text ?? "")}</textarea>
       <div class="cm-sess-editor-footer">
         <button data-note-save="${noteId ?? ""}" class="cm-co-cfg-btn-primary">
           ${game.i18n.localize("CM.Config.Save")}
@@ -1127,8 +1135,15 @@ function _openNoteEditor(panel, noteId) {
     log.insertAdjacentHTML("afterbegin", _noteEditorHTML(null, sess));
   }
 
-  // Focus the textarea
-  log.querySelector(".cm-sess-editor-text")?.focus();
+  // Focus the textarea and attach Enter-to-save
+  const ta = log.querySelector(".cm-sess-editor-text");
+  if (ta) {
+    ta.focus();
+    enterToSave(ta, () => {
+      const saveBtn = log.querySelector(`[data-note-save]`);
+      if (saveBtn) saveBtn.click();
+    });
+  }
 }
 
 function _cancelNoteEditor(panel) {
@@ -1167,7 +1182,7 @@ async function _saveNoteEditor(panel, noteId) {
     const delta = sess.worldTimestamp != null
       ? (game.time.worldTime - sess.worldTimestamp)
       : null;
-    s.notes.unshift({ id: newNoteId(), worldTimestampDelta: delta, tags, text });
+    s.notes.unshift({ id: newNoteId(), worldTimestampDelta: delta, worldTime: game.time.worldTime, tags, text });
   } else {
     const idx = s.notes.findIndex(n => n.id === noteId);
     if (idx !== -1) {
@@ -1200,7 +1215,7 @@ function _finishSession(panel) {
   const confirmed = new Promise((resolve) => {
     new Dialog({
       title: "Finish Session",
-      content: `<p>Complete <strong>${_escHtml(sess.title)}</strong>?</p>
+      content: `<p>Complete <strong>${escHtml(sess.title)}</strong>?</p>
         <p style="font-size:12px;color:#999;">This will create a journal page from the session notes and lock the session.</p>`,
       buttons: {
         confirm: {
@@ -1241,7 +1256,7 @@ function _deleteSession(panel) {
   const result = new Promise((resolve) => {
     new Dialog({
       title: "Delete Session",
-      content: `<p>Delete <strong>${_escHtml(sess.title)}</strong>?</p>
+      content: `<p>Delete <strong>${escHtml(sess.title)}</strong>?</p>
         <p style="font-size:12px;color:#999;">This cannot be undone.</p>
         ${extraContent}`,
       buttons: {
@@ -1368,14 +1383,14 @@ function _buildSessionJournalHTML(sess, partyName, completedAt, endWorldTs, real
 
   // Header
   let html = `<h2>Session Info</h2>
-<p><strong>Party:</strong> ${_escHtml(partyName)}</p>
-<p><strong>Session Start:</strong> ${_escHtml(rwStart)}</p>
-<p><strong>Session End:</strong> ${_escHtml(rwEnd)}</p>${rwDuration ? `\n<p><strong>Duration:</strong> ${_escHtml(rwDuration)}</p>` : ""}
-<p><strong>World Start:</strong> ${_escHtml(startWorld)}</p>
-<p><strong>World End:</strong> ${_escHtml(endWorld)}</p>`;
+<p><strong>Party:</strong> ${escHtml(partyName)}</p>
+<p><strong>Session Start:</strong> ${escHtml(rwStart)}</p>
+<p><strong>Session End:</strong> ${escHtml(rwEnd)}</p>${rwDuration ? `\n<p><strong>Duration:</strong> ${escHtml(rwDuration)}</p>` : ""}
+<p><strong>World Start:</strong> ${escHtml(startWorld)}</p>
+<p><strong>World End:</strong> ${escHtml(endWorld)}</p>`;
 
   if (sess.worldDate) {
-    html += `\n<p><strong>In-World Date:</strong> ${_escHtml(sess.worldDate)}</p>`;
+    html += `\n<p><strong>In-World Date:</strong> ${escHtml(sess.worldDate)}</p>`;
   }
 
   // Notes
@@ -1398,13 +1413,13 @@ function _buildSessionJournalHTML(sess, partyName, completedAt, endWorldTs, real
 
       for (const { ref, notes: locNotes } of Object.values(locGroups)) {
         const locLabel = ref.hexName && ref.hexName !== "Unknown"
-          ? `Hex #${_escHtml(String(ref.hexNum))} — ${_escHtml(ref.hexName)}`
-          : `Hex #${_escHtml(String(ref.hexNum))}`;
+          ? `Hex #${escHtml(String(ref.hexNum))} — ${escHtml(ref.hexName)}`
+          : `Hex #${escHtml(String(ref.hexNum))}`;
         html += `\n<h3><i class="fa-solid fa-map-location-dot"></i> ${locLabel}</h3>`;
         locNotes.forEach(n => {
           const delta = n.worldTimestampDelta != null ? `[+${formatSessionDelta(n.worldTimestampDelta)}] ` : "";
-          const tags  = (n.tags ?? []).length ? ` <em>(${n.tags.map(t => _escHtml(t)).join(", ")})</em>` : "";
-          html += `\n<p><strong>${_escHtml(delta)}</strong>${tags}<br>${_escHtml(n.text)}</p>`;
+          const tags  = (n.tags ?? []).length ? ` <em>(${n.tags.map(t => escHtml(t)).join(", ")})</em>` : "";
+          html += `\n<p><strong>${escHtml(delta)}</strong>${tags}<br>${escHtml(n.text)}</p>`;
         });
       }
     }
@@ -1413,8 +1428,8 @@ function _buildSessionJournalHTML(sess, partyName, completedAt, endWorldTs, real
       if (withLoc.length > 0) html += `\n<h3>General Notes</h3>`;
       withoutLoc.forEach(n => {
         const delta = n.worldTimestampDelta != null ? `[+${formatSessionDelta(n.worldTimestampDelta)}] ` : "";
-        const tags  = (n.tags ?? []).length ? ` <em>(${n.tags.map(t => _escHtml(t)).join(", ")})</em>` : "";
-        html += `\n<p><strong>${_escHtml(delta)}</strong>${tags}<br>${_escHtml(n.text)}</p>`;
+        const tags  = (n.tags ?? []).length ? ` <em>(${n.tags.map(t => escHtml(t)).join(", ")})</em>` : "";
+        html += `\n<p><strong>${escHtml(delta)}</strong>${tags}<br>${escHtml(n.text)}</p>`;
       });
     }
   }
@@ -1495,24 +1510,16 @@ function _getActiveSession() {
 
 function _formatWorldTime(secs) {
   if (secs == null) return "—";
+  const hpd = game.settings.get(MODULE_ID, "hoursPerDay") ?? 24;
+  const spd = hpd * 3600;
   const s   = Math.floor(Math.abs(Number(secs)));
   const min = Math.floor(s / 60) % 60;
-  const hr  = Math.floor(s / 3600) % 24;
-  const day = Math.floor(s / 86400) + 1;
+  const hr  = Math.floor(s / 3600) % hpd;
+  const day = Math.floor(s / spd) + 1;
   return `Day ${day}, ${String(hr).padStart(2,"0")}:${String(min).padStart(2,"0")}`;
 }
 
-function _escHtml(str) {
-  return String(str ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
-function _escAttr(str) {
-  return String(str ?? "").replace(/"/g, "&quot;");
-}
+// _escHtml / _escAttr → imported from utils.js as escHtml / escAttr
 
 // ── Config dialog ─────────────────────────────────────────────────────────────
 
@@ -1583,7 +1590,7 @@ function _openConfig() {
     </div>`;
 
   document.body.appendChild(dialog);
-  _makeDraggable(dialog, dialog.querySelector(".cm-co-config-header"));
+  makeDraggable(dialog, dialog.querySelector(".cm-co-config-header"));
 
   const uuidInput = dialog.querySelector("#cm-co-cfg-journal-uuid");
   const nameHint  = dialog.querySelector("#cm-co-cfg-journal-name");
@@ -1728,53 +1735,7 @@ function _openJournalPicker(anchorEl, uuidInput, previewFn) {
   });
 }
 
-// ── Drag / Resize helpers ─────────────────────────────────────────────────────
-
-function _makeDraggable(panel, handle) {
-  let startX, startY, startLeft, startTop;
-  handle.addEventListener("mousedown", (e) => {
-    if (e.target.closest("button")) return;
-    e.preventDefault();
-    startX    = e.clientX; startY    = e.clientY;
-    startLeft = parseInt(panel.style.left) || 120;
-    startTop  = parseInt(panel.style.top)  || 80;
-    const onMove = (e) => {
-      panel.style.left = `${startLeft + e.clientX - startX}px`;
-      panel.style.top  = `${startTop  + e.clientY - startY}px`;
-    };
-    const onUp = () => {
-      document.removeEventListener("mousemove", onMove);
-      document.removeEventListener("mouseup",   onUp);
-      _savePos(panel);
-    };
-    document.addEventListener("mousemove", onMove);
-    document.addEventListener("mouseup",   onUp);
-  });
-}
-
-function _makeResizable(panel, handle) {
-  let startX, startY, startW, startH;
-  handle.addEventListener("mousedown", (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    startX = e.clientX; startY = e.clientY;
-    startW = panel.offsetWidth;
-    startH = panel.offsetHeight;
-    const onMove = (e) => {
-      const newW = Math.max(420, startW + e.clientX - startX);
-      const newH = Math.max(300, startH + e.clientY - startY);
-      panel.style.width  = `${newW}px`;
-      panel.style.height = `${newH}px`;
-    };
-    const onUp = () => {
-      document.removeEventListener("mousemove", onMove);
-      document.removeEventListener("mouseup",   onUp);
-      _savePos(panel);
-    };
-    document.addEventListener("mousemove", onMove);
-    document.addEventListener("mouseup",   onUp);
-  });
-}
+// _makeDraggable / _makeResizable → imported from utils.js as makeDraggable / makeResizable
 
 function _savePos(panel) {
   game.settings.set(MODULE_ID, "campaignOverviewPos", {
@@ -1880,8 +1841,12 @@ function _locationTabHTML() {
         </div>
 
         <div class="cm-lv-panel ${nActive ? "" : "cm-lv-hidden"}" data-co-lv-panel="notes">
+          <input class="cm-lv-note-filter" id="cm-co-lv-note-filter"
+                 type="text" placeholder="Filter notes…">
           <div class="cm-lv-notes-list" id="cm-co-lv-notes-list"></div>
           <div class="cm-lv-add-note-area cm-lv-hidden" id="cm-co-lv-add-note-area">
+            <input class="cm-lv-note-tags-input" id="cm-co-lv-note-tags"
+                   type="text" placeholder="Tags (comma separated)…">
             <textarea class="cm-lv-note-textarea" id="cm-co-lv-note-input"
                       placeholder="Write a note…" rows="3"></textarea>
             <div class="cm-lv-add-note-actions">
@@ -1915,6 +1880,12 @@ function _bindLocEvents(panel) {
     });
   });
 
+  // Note filter
+  panel.querySelector("#cm-co-lv-note-filter")?.addEventListener("input", (e) => {
+    CO.loc.noteFilter = e.target.value.toLowerCase();
+    _locRefreshDisplay();
+  });
+
   // Add Note button
   panel.querySelector("#cm-co-lv-add-note-btn").addEventListener("click", () => {
     if (CO.loc.activeSubTab !== "notes") panel.querySelector('[data-co-lv-tab="notes"]').click();
@@ -1922,15 +1893,20 @@ function _bindLocEvents(panel) {
     panel.querySelector("#cm-co-lv-note-input").focus();
   });
 
+  // Enter-to-save on add-note textarea
+  const addNoteInput = panel.querySelector("#cm-co-lv-note-input");
+  if (addNoteInput) enterToSave(addNoteInput, () => panel.querySelector("#cm-co-lv-note-save")?.click());
+
   // Note save
   panel.querySelector("#cm-co-lv-note-save").addEventListener("click", async () => {
     const text = panel.querySelector("#cm-co-lv-note-input").value.trim();
     if (!text || !CO.loc.currentHex) return;
     const { i, j } = CO.loc.currentHex;
     const party = getActiveParty();
+    const tags  = (panel.querySelector("#cm-co-lv-note-tags")?.value ?? "").split(",").map(t => t.trim()).filter(Boolean);
 
     // Save to hex notes
-    await addHexNote(i, j, text, party?.id ?? null, party?.name ?? null);
+    await addHexNote(i, j, text, party?.id ?? null, party?.name ?? null, tags);
 
     // Also save to active session notes with a location reference
     const sess = _getActiveSession();
@@ -1946,7 +1922,7 @@ function _bindLocEvents(panel) {
       if (s) {
         s.notes ??= [];
         const delta = sess.worldTimestamp != null ? (game.time.worldTime - sess.worldTimestamp) : null;
-        s.notes.unshift({ id: newNoteId(), worldTimestampDelta: delta, tags: [], text, locationRef });
+        s.notes.unshift({ id: newNoteId(), worldTimestampDelta: delta, worldTime: game.time.worldTime, tags, text, locationRef });
         await saveSessions(all);
         // Refresh session tab if it's currently visible
         const sessPanel = CO.panelEl?.querySelector("#cm-co-panel-sessions");
@@ -1954,15 +1930,13 @@ function _bindLocEvents(panel) {
       }
     }
 
-    panel.querySelector("#cm-co-lv-note-input").value = "";
-    panel.querySelector("#cm-co-lv-add-note-area").classList.add("cm-lv-hidden");
+    _locClearAddNoteArea(panel);
     _locRefreshDisplay();
   });
 
   // Note cancel
   panel.querySelector("#cm-co-lv-note-cancel").addEventListener("click", () => {
-    panel.querySelector("#cm-co-lv-note-input").value = "";
-    panel.querySelector("#cm-co-lv-add-note-area").classList.add("cm-lv-hidden");
+    _locClearAddNoteArea(panel);
   });
 
   // Notes list — delegated edit/delete
@@ -2190,7 +2164,7 @@ function _locRenderJournal(panel, uuid, isEmpty = false) {
     nameEl.style.color    = "#e07070";
     openBtn.style.display = "none";
     if (unlinkBtn) unlinkBtn.style.display = "";
-    body.innerHTML = `<p class="cm-lv-empty cm-lv-error">Journal not found.<br><small>${_escHtml(uuid)}</small></p>`;
+    body.innerHTML = `<p class="cm-lv-empty cm-lv-error">Journal not found.<br><small>${escHtml(uuid)}</small></p>`;
     return;
   }
 
@@ -2211,7 +2185,7 @@ function _locRenderJournal(panel, uuid, isEmpty = false) {
     } else {
       body.innerHTML = pages.map((p, idx) => `
         <div class="cm-lv-journal-page">
-          ${pages.length > 1 ? `<div class="cm-lv-jp-title">${_escHtml(p.name)}</div>` : ""}
+          ${pages.length > 1 ? `<div class="cm-lv-jp-title">${escHtml(p.name)}</div>` : ""}
           <div class="cm-lv-journal-content">${p.text?.content ?? ""}</div>
         </div>
         ${idx < pages.length - 1 ? '<hr class="cm-lv-page-sep">' : ""}
@@ -2230,36 +2204,31 @@ function _locRenderNotes(panel, allNotes) {
     const partyId = getActivePartyId();
     items = items.filter(({ note }) => !note.partyId || note.partyId === partyId);
   }
+  if (CO.loc.noteFilter) {
+    const q = CO.loc.noteFilter;
+    items = items.filter(({ note }) =>
+      note.text?.toLowerCase().includes(q)
+      || (note.tags ?? []).some(t => t.toLowerCase().includes(q)));
+  }
   if (!items.length) {
-    list.innerHTML = `<p class="cm-lv-empty">No notes yet.</p>`;
+    list.innerHTML = `<p class="cm-lv-empty">${CO.loc.noteFilter ? "No matching notes." : "No notes yet."}</p>`;
     return;
   }
-  list.innerHTML = items.reverse().map(({ note, idx }) => {
-    const { text: ageText, isPast } = _locNoteAge(note.worldTime);
-    const partyStr = note.partyName ? `(${_escHtml(note.partyName)}) ` : "";
-    const ageCls   = isPast ? "cm-lv-note-past" : "cm-lv-note-future";
-    return `
-      <div class="cm-lv-note-item" data-idx="${idx}">
-        <div class="cm-lv-note-header ${ageCls}">
-          <span class="cm-lv-note-who">${partyStr}${_escHtml(ageText)}:</span>
-          <div class="cm-lv-note-btns">
-            <button class="cm-lv-note-edit" title="Edit note"><i class="fa-solid fa-pencil"></i></button>
-            <button class="cm-lv-note-del"  title="Delete note"><i class="fa-solid fa-trash"></i></button>
-          </div>
-        </div>
-        <div class="cm-lv-note-body" data-raw="${_escAttr(note.text)}">${_escHtml(note.text)}</div>
-      </div>`;
-  }).join("");
+  list.innerHTML = items.reverse().map(({ note, idx }) =>
+    _locNoteItemHTML(note, idx)
+  ).join("");
 }
 
 function _locNoteAge(noteWorldTime) {
+  const hpd       = game.settings.get(MODULE_ID, "hoursPerDay") ?? 24;
+  const spd       = hpd * 3600;
   const delta     = game.time.worldTime - noteWorldTime;
   const isPast    = delta >= 0;
   const abs       = Math.abs(delta);
-  const totalDays = Math.floor(abs / 86400);
+  const totalDays = Math.floor(abs / spd);
   const months    = Math.floor(totalDays / 30);
   const days      = totalDays % 30;
-  const hours     = Math.floor((abs % 86400) / 3600);
+  const hours     = Math.floor((abs % spd) / 3600);
   const parts     = [];
   if (months > 0) parts.push(`${months} Month${months !== 1 ? "s" : ""}`);
   if (days   > 0) parts.push(`${days} Day${days !== 1 ? "s" : ""}`);
@@ -2267,19 +2236,67 @@ function _locNoteAge(noteWorldTime) {
   return { text: parts.join(", "), isPast };
 }
 
-// ── Location note edit helpers ─────────────────────────────────────────────────
+/**
+ * Shared HTML for a single note item, used by both hex-location and exploration notes.
+ * @param {object} note          - Note object with text, worldTime, partyName
+ * @param {number} idx           - Index within its source array
+ * @param {object} [opts]
+ * @param {string} [opts.noteType]  - "map"|"zone"|"location" (exploration only)
+ * @param {string} [opts.typeLabel] - Display label for the type badge
+ * @param {string} [opts.typeColor] - CSS color for the type badge
+ */
+function _locNoteItemHTML(note, idx, opts = {}) {
+  const { text: ageText, isPast } = _locNoteAge(note.worldTime);
+  const partyStr = note.partyName ? `(${escHtml(note.partyName)}) ` : "";
+  const ageCls   = isPast ? "cm-lv-note-past" : "cm-lv-note-future";
+  const typeBadge = opts.noteType
+    ? `<span class="cm-lv-note-type-badge" style="color:${opts.typeColor ?? ""}">[${opts.typeLabel ?? opts.noteType}]</span> `
+    : "";
+  const typeAttr = opts.noteType ? ` data-note-type="${opts.noteType}"` : "";
+  const tagsHtml = (note.tags ?? []).length
+    ? `<span class="cm-lv-note-tags">${(note.tags ?? []).map(t => `<span class="cm-sess-note-tag">${escHtml(t)}</span>`).join("")}</span>`
+    : "";
+  const worldTimeStr = note.worldTime != null ? _formatWorldTime(note.worldTime) : "";
+  const tagsAttr = (note.tags ?? []).length ? ` data-tags="${escAttr((note.tags ?? []).join(","))}"` : "";
+  return `
+    <div class="cm-lv-note-item" data-idx="${idx}"${typeAttr}${tagsAttr}>
+      <div class="cm-lv-note-header ${ageCls}">
+        <span class="cm-lv-note-who">${typeBadge}${partyStr}${escHtml(ageText)}${worldTimeStr ? ` <span class="cm-lv-note-timestamp" title="World time">(${escHtml(worldTimeStr)})</span>` : ""}:</span>
+        <div class="cm-lv-note-btns">
+          <button class="cm-lv-note-edit" title="Edit note"><i class="fa-solid fa-pencil"></i></button>
+          <button class="cm-lv-note-del"  title="Delete note"><i class="fa-solid fa-trash"></i></button>
+        </div>
+      </div>
+      ${tagsHtml}
+      <div class="cm-lv-note-body" data-raw="${escAttr(note.text)}">${escHtml(note.text)}</div>
+    </div>`;
+}
+
+// ── Location note add/edit helpers ────────────────────────────────────────────
+
+function _locClearAddNoteArea(panel) {
+  panel.querySelector("#cm-co-lv-note-input").value = "";
+  const tagsInput = panel.querySelector("#cm-co-lv-note-tags");
+  if (tagsInput) tagsInput.value = "";
+  panel.querySelector("#cm-co-lv-add-note-area").classList.add("cm-lv-hidden");
+}
 
 function _locEnterNoteEdit(item) {
-  const bodyEl = item.querySelector(".cm-lv-note-body");
-  const text   = bodyEl.dataset.raw ?? bodyEl.textContent;
+  const bodyEl   = item.querySelector(".cm-lv-note-body");
+  const text     = bodyEl.dataset.raw ?? bodyEl.textContent;
+  const existingTags = item.dataset.tags ?? "";
   bodyEl.innerHTML = `
-    <textarea class="cm-lv-note-textarea cm-lv-note-edit-ta" rows="3">${_escHtml(text)}</textarea>
+    <input class="cm-lv-note-tags-input cm-lv-note-edit-tags" type="text"
+           placeholder="Tags (comma separated)…" value="${escAttr(existingTags)}">
+    <textarea class="cm-lv-note-textarea cm-lv-note-edit-ta" rows="3">${escHtml(text)}</textarea>
     <div class="cm-lv-add-note-actions">
       <button class="cm-lv-note-save-btn cm-lv-note-save">Save</button>
       <button class="cm-lv-note-cancel-btn cm-lv-note-cancel">Cancel</button>
     </div>`;
   item.querySelector(".cm-lv-note-btns").style.display = "none";
-  bodyEl.querySelector("textarea").focus();
+  const ta = bodyEl.querySelector("textarea");
+  ta.focus();
+  enterToSave(ta, () => item.querySelector(".cm-lv-note-save")?.click());
 }
 
 async function _locSaveNoteEdit(item, idx) {
@@ -2288,11 +2305,13 @@ async function _locSaveNoteEdit(item, idx) {
   if (!ta) return;
   const newText = ta.value.trim();
   if (!newText) return;
+  const rawTags = item.querySelector(".cm-lv-note-edit-tags")?.value ?? "";
+  const tags    = rawTags.split(",").map(t => t.trim()).filter(Boolean);
   const { i, j } = CO.loc.currentHex;
   const hexData  = getHexData(i, j);
   const notes    = Array.isArray(hexData.notes) ? [...hexData.notes] : [];
   if (!notes[idx]) return;
-  notes[idx] = { ...notes[idx], text: newText };
+  notes[idx] = { ...notes[idx], text: newText, tags };
   await setHexData(i, j, { notes });
   _locRefreshDisplay();
 }
@@ -2389,8 +2408,7 @@ function _getExplorationJournalUuid(journalPageId) {
   if (!journalPageId) return null;
   const cfg = canvas.scene?.getFlag(MODULE_ID, "explorationConfig") ?? {};
   if (!cfg.journalId) return null;
-  let journal = null;
-  try { journal = game.journal?.get(cfg.journalId) ?? fromUuidSync?.(cfg.journalId); } catch(e) {}
+  const journal = safeFromUuid(cfg.journalId);
   if (!journal) return null;
   const page = journal.pages?.get(journalPageId);
   return page?.uuid ?? null;
@@ -2466,9 +2484,13 @@ function _locationTabHTMLExploration() {
         </div>
 
         <div class="cm-lv-panel ${nActive ? "" : "cm-lv-hidden"}" data-co-lv-panel="notes">
+          <input class="cm-lv-note-filter" id="cm-co-lv-note-filter"
+                 type="text" placeholder="Filter notes…">
           <div class="cm-lv-notes-list" id="cm-co-lv-notes-list"></div>
           <div class="cm-lv-add-note-area cm-lv-hidden" id="cm-co-lv-add-note-area">
             <div class="cm-lv-note-type-label" id="cm-co-lv-note-type-label"></div>
+            <input class="cm-lv-note-tags-input" id="cm-co-lv-note-tags"
+                   type="text" placeholder="Tags (comma separated)…">
             <textarea class="cm-lv-note-textarea" id="cm-co-lv-note-input"
                       placeholder="Write a note…" rows="3"></textarea>
             <div class="cm-lv-add-note-actions">
@@ -2503,6 +2525,12 @@ function _bindLocEventsExploration(panel) {
     });
   });
 
+  // Note filter
+  panel.querySelector("#cm-co-lv-note-filter")?.addEventListener("input", (e) => {
+    CO.loc.noteFilter = e.target.value.toLowerCase();
+    _locRefreshDisplay();
+  });
+
   // Add note buttons (Map / Zone / Location)
   panel.querySelectorAll(".cm-lv-add-note-btn[data-note-type]").forEach(btn => {
     btn.addEventListener("click", () => {
@@ -2517,6 +2545,10 @@ function _bindLocEventsExploration(panel) {
     });
   });
 
+  // Enter-to-save on add-note textarea
+  const addNoteInput = panel.querySelector("#cm-co-lv-note-input");
+  if (addNoteInput) enterToSave(addNoteInput, () => panel.querySelector("#cm-co-lv-note-save")?.click());
+
   // Note save
   panel.querySelector("#cm-co-lv-note-save").addEventListener("click", async () => {
     const text     = panel.querySelector("#cm-co-lv-note-input").value.trim();
@@ -2524,7 +2556,8 @@ function _bindLocEventsExploration(panel) {
     if (!text) return;
 
     const party = getActiveParty();
-    const note  = { id: newNoteId(), worldTime: game.time.worldTime, text, partyId: party?.id ?? null, partyName: party?.name ?? null };
+    const tags    = (panel.querySelector("#cm-co-lv-note-tags")?.value ?? "").split(",").map(t => t.trim()).filter(Boolean);
+    const note  = { id: newNoteId(), worldTime: game.time.worldTime, text, partyId: party?.id ?? null, partyName: party?.name ?? null, tags };
     await _saveExplorationNote(noteType, note);
 
     // Also add to active session notes
@@ -2537,7 +2570,7 @@ function _bindLocEventsExploration(panel) {
       if (s) {
         s.notes ??= [];
         const delta = sess.worldTimestamp != null ? (game.time.worldTime - sess.worldTimestamp) : null;
-        s.notes.unshift({ id: newNoteId(), worldTimestampDelta: delta, tags: [], text,
+        s.notes.unshift({ id: newNoteId(), worldTimestampDelta: delta, worldTime: game.time.worldTime, tags, text,
           locationRef: { locationName: loc?.name ?? "Unknown", locationId, noteType } });
         await saveSessions(all);
         const sessPanel = CO.panelEl?.querySelector("#cm-co-panel-sessions");
@@ -2545,15 +2578,13 @@ function _bindLocEventsExploration(panel) {
       }
     }
 
-    panel.querySelector("#cm-co-lv-note-input").value = "";
-    panel.querySelector("#cm-co-lv-add-note-area").classList.add("cm-lv-hidden");
+    _locClearAddNoteArea(panel);
     _locRefreshDisplay();
   });
 
   // Note cancel
   panel.querySelector("#cm-co-lv-note-cancel").addEventListener("click", () => {
-    panel.querySelector("#cm-co-lv-note-input").value = "";
-    panel.querySelector("#cm-co-lv-add-note-area").classList.add("cm-lv-hidden");
+    _locClearAddNoteArea(panel);
   });
 
   // Notes list — delegated edit/delete
@@ -2644,36 +2675,31 @@ function _locRenderExplorationNotes(panel, mapNotes, zoneNotes, locNotes) {
   const toItems = (notes, noteType) =>
     (notes ?? []).map((note, idx) => ({ note, idx, noteType }));
 
-  const all = [
+  let all = [
     ...toItems(mapNotes,  "map"),
     ...toItems(zoneNotes, "zone"),
     ...toItems(locNotes,  "location"),
   ].sort((a, b) => (b.note.worldTime ?? 0) - (a.note.worldTime ?? 0));
 
-  if (!all.length) { list.innerHTML = `<p class="cm-lv-empty">No notes yet.</p>`; return; }
+  if (CO.loc.noteFilter) {
+    const q = CO.loc.noteFilter;
+    all = all.filter(({ note }) =>
+      note.text?.toLowerCase().includes(q)
+      || (note.tags ?? []).some(t => t.toLowerCase().includes(q)));
+  }
+
+  if (!all.length) { list.innerHTML = `<p class="cm-lv-empty">${CO.loc.noteFilter ? "No matching notes." : "No notes yet."}</p>`; return; }
 
   const typeLabel = { map: "Map", zone: "Zone", location: "Location" };
   const typeColor = { map: "#5588aa", zone: "#6688aa", location: "#aa8866" };
 
-  list.innerHTML = all.map(({ note, idx, noteType }) => {
-    const { text: ageText, isPast } = _locNoteAge(note.worldTime);
-    const partyStr = note.partyName ? `(${_escHtml(note.partyName)}) ` : "";
-    const ageCls   = isPast ? "cm-lv-note-past" : "cm-lv-note-future";
-    return `
-      <div class="cm-lv-note-item" data-idx="${idx}" data-note-type="${noteType}">
-        <div class="cm-lv-note-header ${ageCls}">
-          <span class="cm-lv-note-who">
-            <span class="cm-lv-note-type-badge" style="color:${typeColor[noteType] ?? ""}">[${typeLabel[noteType] ?? noteType}]</span>
-            ${partyStr}${_escHtml(ageText)}:
-          </span>
-          <div class="cm-lv-note-btns">
-            <button class="cm-lv-note-edit" title="Edit note"><i class="fa-solid fa-pencil"></i></button>
-            <button class="cm-lv-note-del"  title="Delete note"><i class="fa-solid fa-trash"></i></button>
-          </div>
-        </div>
-        <div class="cm-lv-note-body" data-raw="${_escAttr(note.text)}">${_escHtml(note.text)}</div>
-      </div>`;
-  }).join("");
+  list.innerHTML = all.map(({ note, idx, noteType }) =>
+    _locNoteItemHTML(note, idx, {
+      noteType,
+      typeLabel: typeLabel[noteType],
+      typeColor: typeColor[noteType],
+    })
+  ).join("");
 }
 
 // ── Exploration note save / delete / edit ──────────────────────────────────────
@@ -2735,13 +2761,15 @@ async function _locSaveExplorationNoteEdit(item, idx, noteType) {
   if (!ta) return;
   const newText = ta.value.trim();
   if (!newText) return;
+  const rawTags = item.querySelector(".cm-lv-note-edit-tags")?.value ?? "";
+  const tags    = rawTags.split(",").map(t => t.trim()).filter(Boolean);
   const scene = canvas.scene;
   if (!scene) return;
 
   if (noteType === "map") {
     const notes = [...(scene.getFlag(MODULE_ID, "explorationMapNotes") ?? [])];
     if (!notes[idx]) return;
-    notes[idx] = { ...notes[idx], text: newText };
+    notes[idx] = { ...notes[idx], text: newText, tags };
     await scene.setFlag(MODULE_ID, "explorationMapNotes", notes);
   } else if (noteType === "zone") {
     const zone = _getZoneForLocation(CO.loc.currentLocationId);
@@ -2749,7 +2777,7 @@ async function _locSaveExplorationNoteEdit(item, idx, noteType) {
     const prev  = scene.getFlag(MODULE_ID, "zones") ?? {};
     const notes = [...(prev[zone.id]?.notes ?? [])];
     if (!notes[idx]) return;
-    notes[idx] = { ...notes[idx], text: newText };
+    notes[idx] = { ...notes[idx], text: newText, tags };
     await scene.update({ [`flags.${MODULE_ID}.zones.${zone.id}.notes`]: notes });
   } else if (noteType === "location") {
     const locationId = CO.loc.currentLocationId;
@@ -2757,7 +2785,7 @@ async function _locSaveExplorationNoteEdit(item, idx, noteType) {
     const prev  = scene.getFlag(MODULE_ID, "rooms") ?? {};
     const notes = [...(prev[locationId]?.notes ?? [])];
     if (!notes[idx]) return;
-    notes[idx] = { ...notes[idx], text: newText };
+    notes[idx] = { ...notes[idx], text: newText, tags };
     await scene.update({ [`flags.${MODULE_ID}.rooms.${locationId}.notes`]: notes });
   }
   _locRefreshDisplay();
@@ -2958,9 +2986,7 @@ function _locShowHexPickerDialog(i, j) {
     return;
   }
 
-  let journal = null;
-  try { journal = fromUuidSync(journalId); } catch(e) {}
-  journal = journal ?? game.journal?.get(journalId);
+  const journal = safeFromUuid(journalId);
   if (!journal || journal.documentName !== "JournalEntry") {
     ui.notifications?.warn("Map Config Journal not found.");
     return;
@@ -2974,9 +3000,9 @@ function _locShowHexPickerDialog(i, j) {
 
   const itemsHtml = pages.length
     ? pages.map(p =>
-        `<div class="cm-lv-picker-item" data-uuid="${_escAttr(p.uuid)}" data-name="${_escAttr(p.name)}">
+        `<div class="cm-lv-picker-item" data-uuid="${escAttr(p.uuid)}" data-name="${escAttr(p.name)}">
            <i class="fa-solid fa-file-lines"></i>
-           <span>${_escHtml(p.name)}</span>
+           <span>${escHtml(p.name)}</span>
          </div>`
       ).join("")
     : `<p class="cm-lv-picker-empty">No pages in this journal.</p>`;

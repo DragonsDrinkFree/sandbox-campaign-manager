@@ -18,6 +18,7 @@ import {
   DEFAULT_STATUS_OPTIONS,
   getMapStatusOptions,
 } from "./map-manager.js";
+import { escHtml, makeDraggable, safeFromUuid } from "./utils.js";
 
 // ── Open / close ──────────────────────────────────────────────────────────────
 
@@ -70,7 +71,7 @@ function buildMapManagerUI() {
   panel.style.left = "100px";
   panel.style.top  = "80px";
 
-  _makeDraggable(panel, panel.querySelector(".cm-panel-header"));
+  makeDraggable(panel, panel.querySelector(".cm-panel-header"));
   _bindEvents(panel);
   _refreshAll(panel);
   // Start canvas mode immediately so events are intercepted even before
@@ -790,13 +791,13 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
 
   const inheritedTags = parentChain.flatMap(p =>
     (p.config?.tags ?? []).map(t =>
-      `<span class="cm-tag-chip cm-tag-inherited" title="from ${p.label}">${_esc(t)} <em>(${p.label})</em></span>`
+      `<span class="cm-tag-chip cm-tag-inherited" title="from ${p.label}">${escHtml(t)} <em>(${p.label})</em></span>`
     )
   ).join("");
 
   const nameRow = hasName ? `
     <div class="cm-config-row"><label>${game.i18n.localize("CM.Config.Name")}</label>
-      <input id="dlg-cfg-name" type="text" value="${_esc(name)}">
+      <input id="dlg-cfg-name" type="text" value="${escHtml(name)}">
     </div>
     <div class="cm-config-row"><label>${game.i18n.localize("CM.Config.Color")}</label>
       <input id="dlg-cfg-color" type="color" value="${color ?? "#44aa44"}">
@@ -814,9 +815,9 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
         <button class="cm-hex-link-btn" id="dlg-hex-link-btn" title="Link hex journal page">
           <i class="fa-solid fa-link"></i>
         </button>
-        <span id="dlg-hex-num-display" class="cm-hex-num-disp">${_esc(data.hexNumber ?? "??")}</span>
+        <span id="dlg-hex-num-display" class="cm-hex-num-disp">${escHtml(data.hexNumber ?? "??")}</span>
         <span class="cm-hex-sep"> — </span>
-        <span id="dlg-hex-name-display" class="cm-hex-name-disp${!(data.hexNumber || data.name) ? " cm-hex-name-unknown" : ""}">${_esc(data.name ?? "Unknown")}</span>
+        <span id="dlg-hex-name-display" class="cm-hex-name-disp${!(data.hexNumber || data.name) ? " cm-hex-name-unknown" : ""}">${escHtml(data.name ?? "Unknown")}</span>
       </div>
     </div>` : "";
 
@@ -824,7 +825,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
     <div class="cm-config-section-title">${game.i18n.localize("CM.Config.Tags")}</div>
     ${inheritedTags ? `<div class="cm-tag-list cm-inherited-tags">${inheritedTags}</div>` : ""}
     <div class="cm-tag-list" id="dlg-tag-list">
-      ${tags.map(t => `<span class="cm-tag-chip" data-tag="${_esc(t)}">${_esc(t)}<button class="cm-tag-remove" data-tag="${_esc(t)}">×</button></span>`).join("")}
+      ${tags.map(t => `<span class="cm-tag-chip" data-tag="${escHtml(t)}">${escHtml(t)}<button class="cm-tag-remove" data-tag="${escHtml(t)}">×</button></span>`).join("")}
     </div>
     <div class="cm-tag-row">
       <input id="dlg-tag-input" type="text" placeholder="${game.i18n.localize("CM.Config.TagPlaceholder")}">
@@ -842,7 +843,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
       <div class="cm-journal-input-group">
         <div class="cm-journal-picker-row">
           <input id="dlg-hex-journal-uuid" type="text" placeholder="JournalEntry.XXXXXXXX"
-            value="${_esc(data.hexJournalId ?? '')}">
+            value="${escHtml(data.hexJournalId ?? '')}">
           <button id="dlg-hex-journal-browse" class="cm-journal-pick-btn"
             title="Browse journals"><i class="fa-solid fa-magnifying-glass"></i></button>
           <button id="dlg-hex-journal-new" class="cm-journal-pick-btn cm-journal-pick-btn--new"
@@ -881,7 +882,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
     <div id="dlg-fog-image-row" class="cm-config-row"${data.fogOverlayType !== "image" ? ' style="display:none"' : ""}>
       <label>Image</label>
       <div class="cm-fog-image-group">
-        <input type="text" id="dlg-fog-image" value="${_esc(data.fogOverlayImage ?? "")}" placeholder="path/to/image.png">
+        <input type="text" id="dlg-fog-image" value="${escHtml(data.fogOverlayImage ?? "")}" placeholder="path/to/image.png">
         <button type="button" id="dlg-fog-image-browse" title="Browse files"><i class="fa-solid fa-folder-open"></i></button>
       </div>
     </div>
@@ -890,10 +891,10 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
   const statusOptionsSection = isMapLevel ? (() => {
     const opts = data.statusOptions ?? DEFAULT_STATUS_OPTIONS;
     const rows = opts.map((s, i) =>
-      `<div class="cm-status-row" data-id="${_esc(s.id)}">
+      `<div class="cm-status-row" data-id="${escHtml(s.id)}">
         <span class="cm-status-drag-handle" title="Drag to reorder">⠿</span>
         <span class="cm-status-tier-indicator">${i === opts.length - 1 ? "↓" : "│"}</span>
-        <input class="cm-status-label" type="text" value="${_esc(s.label)}" maxlength="32">
+        <input class="cm-status-label" type="text" value="${escHtml(s.label)}" maxlength="32">
         <input class="cm-status-fog" type="checkbox" ${s.fog ? "checked" : ""} title="Fog of War">
         <button class="cm-status-delete" type="button" title="Remove">×</button>
       </div>`
@@ -922,7 +923,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
     const mode         = data.visionMode ?? "manual";
     const opts         = data.statusOptions ?? DEFAULT_STATUS_OPTIONS;
     const mkOpts       = (selectedId) => opts.map(s =>
-      `<option value="${_esc(s.id)}" ${s.id === (selectedId ?? "") ? "selected" : ""}>${_esc(s.label)}</option>`
+      `<option value="${escHtml(s.id)}" ${s.id === (selectedId ?? "") ? "selected" : ""}>${escHtml(s.label)}</option>`
     ).join("");
     const enteredEnabled = !!data.visionEnteredEnabled;
     const showBasic    = mode === "auto-basic";
@@ -1175,8 +1176,8 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
             const freq = inheritedPrimary.frequency ?? "daily";
             const det  = [inheritedPrimary.die, inheritedPrimary.threshold].filter(Boolean).join(" / ");
             ipEl.innerHTML = `<div class="cm-enc-inherited-row">
-              <span class="cm-enc-inherited-label">${game.i18n.format("CM.Config.InheritedFrom", {from: _esc(inheritedPrimary.inheritedFrom)})}</span>
-              <span class="cm-enc-inherited-detail">${det ? `${_esc(det)} · ` : ""}${freq}</span>
+              <span class="cm-enc-inherited-label">${game.i18n.format("CM.Config.InheritedFrom", {from: escHtml(inheritedPrimary.inheritedFrom)})}</span>
+              <span class="cm-enc-inherited-detail">${det ? `${escHtml(det)} · ` : ""}${freq}</span>
             </div>`;
           } else {
             ipEl.innerHTML = `<div class="cm-enc-inherited-row cm-enc-no-inherit">${game.i18n.localize("CM.Config.NoInheritedPrimary")}</div>`;
@@ -1197,21 +1198,21 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
           if (type === "subtable") {
             row.innerHTML = `
               <select class="cm-enc-type"   title="${game.i18n.localize("CM.Config.TriggerLabel")}">${typeOpts}</select>
-              <input  class="cm-enc-uuid"    type="text" value="${_esc(enc.uuid    ?? "")}" placeholder="${game.i18n.localize("CM.Config.UuidLabel")}" title="${game.i18n.localize("CM.Config.UuidPlaceholder")}">
-              <input  class="cm-enc-keyword" type="text" value="${_esc(enc.keyword ?? "")}" placeholder="${game.i18n.localize("CM.Config.Keyword")}" title="${game.i18n.localize("CM.Config.KeywordTitle")}">
+              <input  class="cm-enc-uuid"    type="text" value="${escHtml(enc.uuid    ?? "")}" placeholder="${game.i18n.localize("CM.Config.UuidLabel")}" title="${game.i18n.localize("CM.Config.UuidPlaceholder")}">
+              <input  class="cm-enc-keyword" type="text" value="${escHtml(enc.keyword ?? "")}" placeholder="${game.i18n.localize("CM.Config.Keyword")}" title="${game.i18n.localize("CM.Config.KeywordTitle")}">
               <button class="cm-enc-delete"  type="button" title="${game.i18n.localize("CM.Config.Cancel")}">×</button>`;
           } else {
             const freq = enc.frequency ?? "daily";
             row.innerHTML = `
               <select class="cm-enc-type"   title="${game.i18n.localize("CM.Config.TriggerLabel")}">${typeOpts}</select>
-              <input  class="cm-enc-uuid"      type="text"   value="${_esc(enc.uuid      ?? "")}" placeholder="${game.i18n.localize("CM.Config.UuidLabel")}" title="${game.i18n.localize("CM.Config.UuidPlaceholder")}">
+              <input  class="cm-enc-uuid"      type="text"   value="${escHtml(enc.uuid      ?? "")}" placeholder="${game.i18n.localize("CM.Config.UuidLabel")}" title="${game.i18n.localize("CM.Config.UuidPlaceholder")}">
               <select class="cm-enc-trigger"   title="${game.i18n.localize("CM.Config.TriggerLabel")}">
                 <option value="daily"    ${freq === "daily"    ? "selected" : ""}>${game.i18n.localize("CM.Config.TriggerDaily")}</option>
                 <option value="entering" ${freq === "entering" ? "selected" : ""}>${game.i18n.localize("CM.Config.TriggerEnter")}</option>
                 <option value="leaving"  ${freq === "leaving"  ? "selected" : ""}>${game.i18n.localize("CM.Config.TriggerLeave")}</option>
               </select>
-              <input  class="cm-enc-die"       type="text"   value="${_esc(enc.die       ?? "")}" placeholder="${game.i18n.localize("CM.Config.EncounterDiePlaceholder")}"  title="${game.i18n.localize("CM.Config.EncounterDieTitle")}">
-              <input  class="cm-enc-threshold" type="text"   value="${_esc(enc.threshold ?? "")}" placeholder="${game.i18n.localize("CM.Config.EncounterOnPlaceholder")}"  title="${game.i18n.localize("CM.Config.EncounterOnTitle")}">
+              <input  class="cm-enc-die"       type="text"   value="${escHtml(enc.die       ?? "")}" placeholder="${game.i18n.localize("CM.Config.EncounterDiePlaceholder")}"  title="${game.i18n.localize("CM.Config.EncounterDieTitle")}">
+              <input  class="cm-enc-threshold" type="text"   value="${escHtml(enc.threshold ?? "")}" placeholder="${game.i18n.localize("CM.Config.EncounterOnPlaceholder")}"  title="${game.i18n.localize("CM.Config.EncounterOnTitle")}">
               <input  class="cm-enc-checkhour" type="number" value="${enc.checkHour ?? 6}" min="0" max="47"          title="${game.i18n.localize("CM.Config.DailyHourTitle")}">
               <button class="cm-enc-delete"    type="button" title="${game.i18n.localize("CM.Config.Cancel")}">×</button>`;
 
@@ -1288,7 +1289,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
           const chip = document.createElement("span");
           chip.className   = "cm-tag-chip";
           chip.dataset.tag = tag;
-          chip.innerHTML   = `${_esc(tag)}<button class="cm-tag-remove" data-tag="${_esc(tag)}">×</button>`;
+          chip.innerHTML   = `${escHtml(tag)}<button class="cm-tag-remove" data-tag="${escHtml(tag)}">×</button>`;
           chip.querySelector(".cm-tag-remove").addEventListener("click", () => chip.remove());
           list.appendChild(chip);
           inp.value = "";
@@ -1304,8 +1305,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
           if (!journalInput || !journalName) return;
           const v = journalInput.value.trim();
           if (!v) { journalName.textContent = ""; journalName.className = "cm-journal-resolve"; return; }
-          let doc = null;
-          try { doc = game.journal?.get(v) ?? fromUuidSync?.(v) ?? null; } catch(e) {}
+          const doc = safeFromUuid(v);
           journalName.textContent = doc?.name
             ? `✓ ${doc.name}`
             : game.i18n.localize("CM.Config.HexJournalNotFound");
@@ -1430,7 +1430,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
           row.innerHTML  = `
             <span class="cm-status-drag-handle" title="Drag to reorder">⠿</span>
             <span class="cm-status-tier-indicator">↓</span>
-            <input class="cm-status-label" type="text" value="${_esc(label)}" maxlength="32">
+            <input class="cm-status-label" type="text" value="${escHtml(label)}" maxlength="32">
             <input class="cm-status-fog" type="checkbox" title="Fog of War">
             <button class="cm-status-delete" type="button" title="Remove">×</button>`;
           _bindStatusRow(row);
@@ -1442,10 +1442,10 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
         el.querySelector("#dlg-status-restore")?.addEventListener("click", () => {
           if (!statusList) return;
           statusList.innerHTML = DEFAULT_STATUS_OPTIONS.map((s, i) =>
-            `<div class="cm-status-row" data-id="${_esc(s.id)}">
+            `<div class="cm-status-row" data-id="${escHtml(s.id)}">
               <span class="cm-status-drag-handle" title="Drag to reorder">⠿</span>
               <span class="cm-status-tier-indicator">${i === DEFAULT_STATUS_OPTIONS.length - 1 ? "↓" : "│"}</span>
-              <input class="cm-status-label" type="text" value="${_esc(s.label)}" maxlength="32">
+              <input class="cm-status-label" type="text" value="${escHtml(s.label)}" maxlength="32">
               <input class="cm-status-fog" type="checkbox" ${s.fog ? "checked" : ""} title="Fog of War">
               <button class="cm-status-delete" type="button" title="Remove">×</button>
             </div>`
@@ -1534,9 +1534,7 @@ function _showDlgHexPicker(anchorBtn, onSelect) {
     return;
   }
 
-  let journal = null;
-  try { journal = fromUuidSync(journalId); } catch(e) {}
-  journal = journal ?? game.journal?.get(journalId);
+  const journal = safeFromUuid(journalId);
   if (!journal || journal.documentName !== "JournalEntry") {
     ui.notifications?.warn("Map Config Journal not found.");
     return;
@@ -1545,9 +1543,9 @@ function _showDlgHexPicker(anchorBtn, onSelect) {
   const pages = journal.pages?.contents ?? [];
   const itemsHtml = pages.length
     ? pages.map(p =>
-        `<div class="cm-lv-picker-item" data-uuid="${_esc(p.uuid)}" data-name="${_esc(p.name)}">
+        `<div class="cm-lv-picker-item" data-uuid="${escHtml(p.uuid)}" data-name="${escHtml(p.name)}">
            <i class="fa-solid fa-file-lines"></i>
-           <span>${_esc(p.name)}</span>
+           <span>${escHtml(p.name)}</span>
          </div>`
       ).join("")
     : `<p class="cm-lv-picker-empty">No pages in this journal.</p>`;
@@ -1669,9 +1667,7 @@ function _parseDlgPage(uuid, pageName, onSelect) {
   onSelect({ hexNumber, name, journalPageUuid: uuid });
 }
 
-function _esc(str) {
-  return String(str ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
-}
+// _esc → imported from utils.js as escHtml
 
 function _getParentConfigs(i, j) {
   const key     = cellKey(i, j);
@@ -1778,9 +1774,9 @@ function _openHexJournalPicker(anchorEl, onSelect) {
     </div>
     <div class="cm-em-picker-list" id="cm-mm-jp-list">
       ${journals.map(j => `
-        <div class="cm-em-picker-row" data-id="${j.id}" data-name="${_esc(j.name)}">
+        <div class="cm-em-picker-row" data-id="${j.id}" data-name="${escHtml(j.name)}">
           <span class="cm-em-picker-name">
-            <i class="fa-solid fa-book-open" style="margin-right:5px;opacity:0.5;"></i>${_esc(j.name)}
+            <i class="fa-solid fa-book-open" style="margin-right:5px;opacity:0.5;"></i>${escHtml(j.name)}
           </span>
           <button class="cm-em-picker-link-btn" title="Select"><i class="fa-solid fa-link"></i></button>
         </div>`).join("")}
@@ -1807,36 +1803,18 @@ function _openHexJournalPicker(anchorEl, onSelect) {
     picker.remove();
   });
 
-  setTimeout(() => {
+  requestAnimationFrame(() => {
+    if (!picker.isConnected) return;
     document.addEventListener("mousedown", function _outside(e) {
       if (!picker.contains(e.target)) {
         picker.remove();
         document.removeEventListener("mousedown", _outside, true);
       }
     }, true);
-  }, 0);
-}
-
-function _makeDraggable(panel, handle) {
-  let startX, startY, startLeft, startTop;
-  handle.addEventListener("mousedown", (e) => {
-    if (e.target.closest("button")) return;
-    e.preventDefault();
-    startX    = e.clientX; startY    = e.clientY;
-    startLeft = parseInt(panel.style.left) || 100;
-    startTop  = parseInt(panel.style.top)  || 80;
-    const onMove = (e) => {
-      panel.style.left = `${startLeft + e.clientX - startX}px`;
-      panel.style.top  = `${startTop  + e.clientY - startY}px`;
-    };
-    const onUp = () => {
-      document.removeEventListener("mousemove", onMove);
-      document.removeEventListener("mouseup",   onUp);
-    };
-    document.addEventListener("mousemove", onMove);
-    document.addEventListener("mouseup",   onUp);
   });
 }
+
+// _makeDraggable → imported from utils.js as makeDraggable
 
 // ── Import / Export helpers ───────────────────────────────────────────────────
 
