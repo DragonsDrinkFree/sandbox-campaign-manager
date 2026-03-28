@@ -8,6 +8,7 @@
 - Drag Tokens from Party Manager
 - Merge/Unmerge Party Tokens added to party manager
 - Notes Refactor: all notes have tags.
+- Enricher support added to Location/Session Journal views.
 ## Minor
 - Initial setup for world level settings.
 - Fixed fog of war clarity for revealed hexes.

@@ -772,45 +772,6 @@ Hooks.on("updateToken", async (tokenDoc, changes) => {
   await applyAutoVision(party.id, hex.i, hex.j);
 });
 
-// ── Exploration diagnostic: chat message on token move ────────────────────────
-
-const EXPLO_DIAG_CELL = 16; // must match painter CELL constant
-
-Hooks.on("updateToken", async (tokenDoc, changes) => {
-  if (changes.x === undefined && changes.y === undefined) return;
-  if (!_isExplorationScene()) return;
-
-  const gs  = canvas.grid.size;
-  const px  = (changes.x ?? tokenDoc.x) + tokenDoc.width  * gs / 2;
-  const py  = (changes.y ?? tokenDoc.y) + tokenDoc.height * gs / 2;
-  const snX = Math.round(px / EXPLO_DIAG_CELL) * EXPLO_DIAG_CELL;
-  const snY = Math.round(py / EXPLO_DIAG_CELL) * EXPLO_DIAG_CELL;
-  const key = `${snX},${snY}`;
-
-  const locCells  = canvas.scene?.getFlag(MODULE_ID, "explorationLocationCells") ?? {};
-  const zoneCells = canvas.scene?.getFlag(MODULE_ID, "explorationZoneCells")     ?? {};
-  const locationId = locCells[key] ?? null;
-  const zoneId     = zoneCells[key] ?? null;
-
-  const locations = canvas.scene?.getFlag(MODULE_ID, "rooms") ?? {};
-  const zones     = canvas.scene?.getFlag(MODULE_ID, "zones") ?? {};
-  const locName   = locationId ? (locations[locationId]?.name ?? `[id:${locationId}]`) : "none";
-  const zoneName  = zoneId     ? (zones[zoneId]?.name         ?? `[id:${zoneId}]`)     : "none";
-
-  const content = `<div style="font-family:monospace;font-size:11px;line-height:1.5;padding:4px 6px;background:#111;border:1px solid #444;border-radius:4px;">
-    <b>[CM Exploration Diagnostic]</b><br>
-    Token: <b>${tokenDoc.name}</b><br>
-    Canvas px: (${Math.round(px)}, ${Math.round(py)})<br>
-    Cell key: <b>${key}</b><br>
-    Location IDs in flag: ${Object.keys(locCells).length} cells<br>
-    Zone IDs in flag: ${Object.keys(zoneCells).length} cells<br>
-    Location: <b>${locName}</b> ${locationId ? `(${locationId})` : ""}<br>
-    Zone: <b>${zoneName}</b> ${zoneId ? `(${zoneId})` : ""}
-  </div>`;
-
-  ChatMessage.create({ content, whisper: [game.user.id], speaker: { alias: "CM Debug" } });
-});
-
 // ── Public API ────────────────────────────────────────────────────────────────
 
 window.CampaignMaster = {

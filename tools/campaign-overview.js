@@ -75,21 +75,29 @@ export function closeCampaignOverview() {
   if (CO.visible) _hide();
 }
 
-/** Called from canvasReady — re-attaches canvas listeners if the location tab is active. */
+/** Called from canvasReady — resets location state and re-renders if the location tab is active. */
 export function refreshCampaignOverview() {
-  if (!CO.visible || CO.activeTab !== "location") return;
-  // Tear down stale PIXI stage listeners and re-attach to the new canvas
+  if (!CO.visible) return;
+
+  // Always tear down stale listeners and reset location state so switching
+  // to the location tab later doesn't carry stale hex/location data.
   teardownLocListeners();
-  CO.loc.mode             = "party";
-  CO.loc.lockedHex        = null;
-  CO.loc.hoverHex         = null;
-  CO.loc.currentHex       = null;
+  CO.loc.mode              = "party";
+  CO.loc.lockedHex         = null;
+  CO.loc.hoverHex          = null;
+  CO.loc.currentHex        = null;
   CO.loc.lockedLocationId  = null;
   CO.loc.hoverLocationId   = null;
   CO.loc.currentLocationId = null;
-  CO.loc.ctrlHeld         = false;
-  setupLocListeners();
-  locRefreshDisplay();
+  CO.loc.ctrlHeld          = false;
+  CO.loc.partyHexOverride  = null;
+
+  if (CO.activeTab === "location") {
+    // Full re-render: the HTML template differs between overland and exploration
+    const panel = CO.panelEl?.querySelector("#cm-co-panel-location");
+    if (panel) renderLocationTab(panel);
+    setupLocListeners();
+  }
 }
 
 // ── Show / Hide ───────────────────────────────────────────────────────────────

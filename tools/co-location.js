@@ -411,7 +411,7 @@ function _locPopulateStatus(panel, opts, current) {
   }
 }
 
-function _locRenderJournal(panel, uuid, isEmpty = false) {
+async function _locRenderJournal(panel, uuid, isEmpty = false) {
   const body      = panel.querySelector("#cm-co-lv-journal-body");
   const openBtn   = panel.querySelector("#cm-co-lv-journal-open");
   const unlinkBtn = panel.querySelector("#cm-co-lv-journal-unlink");
@@ -444,25 +444,40 @@ function _locRenderJournal(panel, uuid, isEmpty = false) {
 
   if (doc.documentName === "JournalEntryPage") {
     const content = doc.text?.content ?? "";
-    body.innerHTML = content
-      ? `<div class="cm-lv-journal-content">${content}</div>`
-      : `<p class="cm-lv-empty">Page is empty.</p>`;
+    if (content) {
+      const enriched = await TextEditor.enrichHTML(content);
+      body.innerHTML = `<div class="cm-lv-journal-content">${enriched}</div>`;
+    } else {
+      body.innerHTML = `<p class="cm-lv-empty">Page is empty.</p>`;
+    }
   } else if (doc.documentName === "JournalEntry") {
     const pages = doc.pages?.contents ?? [];
     if (!pages.length) {
       body.innerHTML = `<p class="cm-lv-empty">No pages in this journal.</p>`;
     } else {
-      body.innerHTML = pages.map((p, idx) => `
-        <div class="cm-lv-journal-page">
-          ${pages.length > 1 ? `<div class="cm-lv-jp-title">${escHtml(p.name)}</div>` : ""}
-          <div class="cm-lv-journal-content">${p.text?.content ?? ""}</div>
-        </div>
-        ${idx < pages.length - 1 ? '<hr class="cm-lv-page-sep">' : ""}
-      `).join("");
+      const parts = [];
+      for (let idx = 0; idx < pages.length; idx++) {
+        const p = pages[idx];
+        const enriched = await TextEditor.enrichHTML(p.text?.content ?? "");
+        parts.push(`
+          <div class="cm-lv-journal-page">
+            ${pages.length > 1 ? `<div class="cm-lv-jp-title">${escHtml(p.name)}</div>` : ""}
+            <div class="cm-lv-journal-content">${enriched}</div>
+          </div>
+          ${idx < pages.length - 1 ? '<hr class="cm-lv-page-sep">' : ""}`);
+      }
+      body.innerHTML = parts.join("");
     }
   } else {
     body.innerHTML = `<p class="cm-lv-empty">Unsupported document type.</p>`;
   }
+  body.querySelectorAll(".content-link").forEach(a => {
+    a.addEventListener("click", (e) => {
+      e.preventDefault();
+      const doc = fromUuidSync(a.dataset.uuid);
+      if (doc?.sheet) doc.sheet.render(true);
+    });
+  });
 }
 
 function _locRenderNotes(panel, allNotes) {

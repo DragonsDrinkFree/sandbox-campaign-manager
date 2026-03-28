@@ -266,16 +266,16 @@ function _showSessionSearchDialog(panel) {
     </div>`;
   }).join("") || `<div class="cm-ss-empty">No sessions match.</div>`;
 
-  const _buildPreview = (sess) => {
+  const _buildPreview = async (sess) => {
     if (!sess) return `<div class="cm-ss-preview-empty">Hover a session to preview.</div>`;
 
     if (sess.status === "completed") {
       const doc = journalDoc[sess.id];
       if (!doc)              return `<div class="cm-ss-preview-empty">No journal linked.</div>`;
       const html = doc.text?.content ?? "";
-      return html
-        ? `<div class="cm-ss-preview-journal journal-entry-page">${html}</div>`
-        : `<div class="cm-ss-preview-empty">Journal page is empty.</div>`;
+      if (!html) return `<div class="cm-ss-preview-empty">Journal page is empty.</div>`;
+      const enriched = await TextEditor.enrichHTML(html);
+      return `<div class="cm-ss-preview-journal journal-entry-page">${enriched}</div>`;
     }
 
     // Active / prep — show notes
@@ -353,11 +353,18 @@ function _showSessionSearchDialog(panel) {
           const sess = sessions.find(s => s.id === row.dataset.id);
           const cb   = row.querySelector(".cm-ss-check");
 
-          row.addEventListener("mouseenter", () => {
+          row.addEventListener("mouseenter", async () => {
             list.querySelectorAll(".cm-ss-row").forEach(r => r.classList.remove("hovered"));
             row.classList.add("hovered");
             previewHdr.textContent = sess?.title ?? "Preview";
-            previewBody.innerHTML  = _buildPreview(sess);
+            previewBody.innerHTML  = await _buildPreview(sess);
+            previewBody.querySelectorAll(".content-link").forEach(a => {
+              a.addEventListener("click", (e) => {
+                e.preventDefault();
+                const doc = fromUuidSync(a.dataset.uuid);
+                if (doc?.sheet) doc.sheet.render(true);
+              });
+            });
           });
 
           row.addEventListener("click", (e) => {
@@ -1075,7 +1082,7 @@ function _formatRealDuration(startMs, endMs) {
   return `${hrs}h ${mins}m`;
 }
 
-function _renderCompletedSession(panel, sess) {
+async function _renderCompletedSession(panel, sess) {
   const dateEl   = panel.querySelector("#cm-sess-completed-date");
   const openBtn  = panel.querySelector("#cm-sess-open-journal");
   const bodyEl   = panel.querySelector("#cm-sess-journal-body");
@@ -1107,9 +1114,19 @@ function _renderCompletedSession(panel, sess) {
 
   const content = doc.text?.content ?? "";
   if (bodyEl) {
-    bodyEl.innerHTML = content
-      ? `<div class="cm-lv-journal-content">${content}</div>`
-      : `<p class="cm-lv-empty">Page is empty.</p>`;
+    if (content) {
+      const enriched = await TextEditor.enrichHTML(content);
+      bodyEl.innerHTML = `<div class="cm-lv-journal-content">${enriched}</div>`;
+      bodyEl.querySelectorAll(".content-link").forEach(a => {
+        a.addEventListener("click", (e) => {
+          e.preventDefault();
+          const linkDoc = fromUuidSync(a.dataset.uuid);
+          if (linkDoc?.sheet) linkDoc.sheet.render(true);
+        });
+      });
+    } else {
+      bodyEl.innerHTML = `<p class="cm-lv-empty">Page is empty.</p>`;
+    }
   }
 }
 
