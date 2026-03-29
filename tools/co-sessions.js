@@ -274,7 +274,7 @@ function _showSessionSearchDialog(panel) {
       if (!doc)              return `<div class="cm-ss-preview-empty">No journal linked.</div>`;
       const html = doc.text?.content ?? "";
       if (!html) return `<div class="cm-ss-preview-empty">Journal page is empty.</div>`;
-      const enriched = await TextEditor.enrichHTML(html);
+      const enriched = await foundry.applications.ux.TextEditor.implementation.enrichHTML(html);
       return `<div class="cm-ss-preview-journal journal-entry-page">${enriched}</div>`;
     }
 
@@ -1115,7 +1115,7 @@ async function _renderCompletedSession(panel, sess) {
   const content = doc.text?.content ?? "";
   if (bodyEl) {
     if (content) {
-      const enriched = await TextEditor.enrichHTML(content);
+      const enriched = await foundry.applications.ux.TextEditor.implementation.enrichHTML(content);
       bodyEl.innerHTML = `<div class="cm-lv-journal-content">${enriched}</div>`;
       bodyEl.querySelectorAll(".content-link").forEach(a => {
         a.addEventListener("click", (e) => {

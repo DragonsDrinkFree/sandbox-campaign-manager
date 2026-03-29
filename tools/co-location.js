@@ -445,7 +445,7 @@ async function _locRenderJournal(panel, uuid, isEmpty = false) {
   if (doc.documentName === "JournalEntryPage") {
     const content = doc.text?.content ?? "";
     if (content) {
-      const enriched = await TextEditor.enrichHTML(content);
+      const enriched = await foundry.applications.ux.TextEditor.implementation.enrichHTML(content);
       body.innerHTML = `<div class="cm-lv-journal-content">${enriched}</div>`;
     } else {
       body.innerHTML = `<p class="cm-lv-empty">Page is empty.</p>`;
@@ -458,7 +458,7 @@ async function _locRenderJournal(panel, uuid, isEmpty = false) {
       const parts = [];
       for (let idx = 0; idx < pages.length; idx++) {
         const p = pages[idx];
-        const enriched = await TextEditor.enrichHTML(p.text?.content ?? "");
+        const enriched = await foundry.applications.ux.TextEditor.implementation.enrichHTML(p.text?.content ?? "");
         parts.push(`
           <div class="cm-lv-journal-page">
             ${pages.length > 1 ? `<div class="cm-lv-jp-title">${escHtml(p.name)}</div>` : ""}
