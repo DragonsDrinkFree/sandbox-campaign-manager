@@ -7,6 +7,7 @@ import {
   MODULE_ID, getMapConfig, getResolvedConfig, getTerrainAtOffset, getRegionAtOffset,
   getHexData, setHexData, addHexNote, getMapStatusOptions, getDefaultStatusId, getHexStatusForParty,
 } from "./map-manager.js";
+import { getCurrentLevelCells } from "./exploration-painter.js";
 import { escHtml, escAttr, safeFromUuid, enterToSave } from "./utils.js";
 import { getActiveParty, getActivePartyId } from "./party-manager.js";
 import { getSessions, saveSessions, newNoteId } from "./session-manager.js";
@@ -619,7 +620,7 @@ function _explorationCellKey(px, py) {
 }
 
 function _getLocationIdAtPixel(px, py) {
-  const cells = canvas.scene?.getFlag(MODULE_ID, "explorationLocationCells") ?? {};
+  const cells = getCurrentLevelCells("explorationLocationCells");
   return cells[_explorationCellKey(px, py)] ?? null;
 }
 
@@ -642,7 +643,7 @@ function _locGetPartyLocation() {
   // 2. No party token — find location with the most party members
   const members = party.members ?? [];
   if (!members.length) return null;
-  const cells = canvas.scene?.getFlag(MODULE_ID, "explorationLocationCells") ?? {};
+  const cells = getCurrentLevelCells("explorationLocationCells");
   const counts = {};
   for (const actorId of members) {
     const tokenDoc = canvas.scene?.tokens?.find(t => t.actorId === actorId);
@@ -667,8 +668,8 @@ function _locResolveLocation() {
 
 function _getZoneForLocation(locationId) {
   if (!locationId) return null;
-  const locCells  = canvas.scene?.getFlag(MODULE_ID, "explorationLocationCells") ?? {};
-  const zoneCells = canvas.scene?.getFlag(MODULE_ID, "explorationZoneCells")     ?? {};
+  const locCells  = getCurrentLevelCells("explorationLocationCells");
+  const zoneCells = getCurrentLevelCells("explorationZoneCells");
   const counts = {};
   for (const [key, locId] of Object.entries(locCells)) {
     if (locId !== locationId) continue;

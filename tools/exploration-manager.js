@@ -489,7 +489,23 @@ function _configureTabHTML() {
           </button>
         </div>
 
+        ${_paintLevelIndicatorHTML()}
+
       </div>
+    </div>`;
+}
+
+/**
+ * Returns a small info row showing the current canvas level, or nothing when
+ * the scene has no levels configured (v13-style single-level scenes).
+ */
+function _paintLevelIndicatorHTML() {
+  if (!canvas.level) return "";  // no levels feature in use — hide entirely
+  const name = canvas.level.name ?? canvas.level.id;
+  return `
+    <div class="cm-paint-row cm-paint-level-row" title="Cells are being painted on this level only">
+      <i class="fa-solid fa-layer-group"></i>
+      <span class="cm-paint-level-label">Level: <strong>${escHtml(name)}</strong></span>
     </div>`;
 }
 
