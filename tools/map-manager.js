@@ -295,7 +295,7 @@ function _buildFogFilter() {
 // cellsOverride → pending snapshot during drag (or null = use flags)
 
 export function renderTerrainOverlay(cellsOverride = null) {
-  if (!canvas.scene || !MM.terrainGfx) return;
+  if (!canvas.scene || !MM.terrainGfx || MM.terrainGfx.destroyed) return;
   const cells     = cellsOverride ?? getTerrainCells();
   const types     = getTerrainTypes();
   const gridShape = canvas.grid.getShape();
@@ -334,7 +334,7 @@ function _drawFilledCell(gfx, i, j, color, shape, alpha = 0.4) {
 // cellsOverride → pending/optimistic snapshot, or null = use flags
 
 export function renderRegionOverlay(cellsOverride = null) {
-  if (!canvas.scene || !MM.regionGfx) return;
+  if (!canvas.scene || !MM.regionGfx || MM.regionGfx.destroyed) return;
   const cells     = cellsOverride ?? getRegionCells();
   const regions   = getRegions();
   const fogFilter = _buildFogFilter(); // null for GM; function for players
@@ -431,7 +431,7 @@ function _drawInsetEdges(gfx, edges, color) {
 // ── Hex config cog overlay ────────────────────────────────────────────────────
 
 export function renderHexConfigOverlay(configsOverride = null) {
-  if (!canvas.scene || !MM.hexConfigGfx) return;
+  if (!canvas.scene || !MM.hexConfigGfx || MM.hexConfigGfx.destroyed) return;
   const configs = configsOverride ?? getHexConfigs();
   MM.hexConfigGfx.removeChildren();
 
@@ -900,7 +900,7 @@ export function getFogGmOpacity() {
 }
 
 export function renderFogOverlay(hexConfigsOverride = null) {
-  if (!canvas.scene || !MM.fogGfx) return;
+  if (!canvas.scene || !MM.fogGfx || MM.fogGfx.destroyed) return;
   MM.fogGfx.removeChildren();
   MM.fogGfx.alpha = 1;
 

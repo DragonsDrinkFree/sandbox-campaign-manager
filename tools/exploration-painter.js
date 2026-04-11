@@ -4,11 +4,13 @@
 
    Architecture:
    • Two PIXI.Graphics layers: one for zones, one for locations.
-   • Paint state stored as flat cell maps in scene flags:
-       explorationZoneCells     { "cx,cy": "zoneId" }
-       explorationLocationCells { "cx,cy": "locId"  }
-   • Local in-memory state mirrors flags for instant live preview;
-     saved to server on mouseUp (debounced).
+   • Paint state stored as level-aware cell maps in scene flags:
+       explorationZoneCells     { [levelKey]: { "cx,cy": "zoneId" } }
+       explorationLocationCells { [levelKey]: { "cx,cy": "locId"  } }
+     where levelKey is canvas.level?.id or "__base__" for scenes without levels.
+     Legacy flat format { "cx,cy": "zoneId" } is auto-migrated to __base__ on load.
+   • Local in-memory state (EP.localZoneCells / EP.localLocationCells) mirrors only
+     the CURRENT level's cells; saved to server on mouseUp (debounced).
    • Flow-around: cells can only belong to one zone (or one location)
      at a time; overwrite flag bypasses this restriction.
    • Zones and locations are independent layers and may overlap.
@@ -24,6 +26,9 @@ const SAVE_DELAY     = 400;        // ms debounce before flushing to server
 const MIN_STROKE     = CELL * 0.4; // min canvas pixels before adding brush point
 const MAX_FLOOD_CELLS = 25000;     // safety cap for paint-bucket flood fill
 
+/** Level key used when canvas.level is null (scenes without levels configured). */
+const LEVEL_BASE = "__base__";
+
 // ── Painter State ──────────────────────────────────────────────────────────────
 
 export const EP = {
@@ -35,6 +40,9 @@ export const EP = {
   // Visibility
   zonesVisible:     true,
   locationsVisible: true,
+
+  // Current level (canvas.level?.id or LEVEL_BASE for scenes without levels)
+  currentLevel: LEVEL_BASE,
 
   // Tool state
   active:     false,
@@ -52,7 +60,7 @@ export const EP = {
   startPt:     null,        // anchor for rect/circle tools
   lastBrushPt: null,        // last committed brush point
 
-  // Local cell maps (instant; flushed to server on save)
+  // Local cell maps for the CURRENT level only (instant; flushed to server on save)
   localZoneCells:     {},   // { "cx,cy": zoneId }
   localLocationCells: {},   // { "cx,cy": locId  }
 
@@ -73,6 +81,54 @@ export const EP = {
 function _getZones()     { return canvas.scene?.getFlag(MODULE_ID, "zones")     ?? {}; }
 function _getLocations() { return canvas.scene?.getFlag(MODULE_ID, "rooms")     ?? {}; }
 
+// ── Level-aware cell map helpers ───────────────────────────────────────────────
+
+/** The level key to use for the currently displayed canvas level. */
+function _currentLevelKey() {
+  return canvas.level?.id ?? LEVEL_BASE;
+}
+
+/**
+ * True if `map` is the old flat format { "cx,cy": "entityId" }.
+ * In the new format values are plain objects (sub-maps per level).
+ * An empty map is treated as new format (returns false).
+ */
+function _isLegacyFlat(map) {
+  const first = Object.values(map)[0];
+  return typeof first === "string";
+}
+
+/**
+ * Extract the flat cell map for `levelKey` from a full (possibly legacy) flag value.
+ * Legacy flat maps are transparently treated as __base__ data.
+ */
+function _extractLevelCells(fullMap, levelKey) {
+  if (!fullMap || Object.keys(fullMap).length === 0) return {};
+  if (_isLegacyFlat(fullMap)) {
+    // Old format: whole map belongs to the base level.
+    return levelKey === LEVEL_BASE ? foundry.utils.deepClone(fullMap) : {};
+  }
+  return foundry.utils.deepClone(fullMap[levelKey] ?? {});
+}
+
+/**
+ * Return a new full level-aware map with `levelCells` stored under `levelKey`.
+ * Handles auto-migration of legacy flat maps.
+ */
+function _buildLevelMap(existingFlag, levelKey, levelCells) {
+  let base;
+  if (!existingFlag || Object.keys(existingFlag).length === 0) {
+    base = {};
+  } else if (_isLegacyFlat(existingFlag)) {
+    // Migrate old flat data to the base level.
+    base = { [LEVEL_BASE]: existingFlag };
+  } else {
+    base = foundry.utils.deepClone(existingFlag);
+  }
+  base[levelKey] = levelCells;
+  return base;
+}
+
 // ── PIXI Layer Init / Teardown ─────────────────────────────────────────────────
 
 export function initExplorationPainter() {
@@ -92,9 +148,12 @@ export function initExplorationPainter() {
     layer.addChild(EP.cursorGfx);
   }
 
-  // Load persisted cells into local state
-  EP.localZoneCells     = foundry.utils.deepClone(canvas.scene?.getFlag(MODULE_ID, "explorationZoneCells")     ?? {});
-  EP.localLocationCells = foundry.utils.deepClone(canvas.scene?.getFlag(MODULE_ID, "explorationLocationCells") ?? {});
+  // Determine which level we're on and load only that level's cells.
+  EP.currentLevel = _currentLevelKey();
+  const rawZone = canvas.scene?.getFlag(MODULE_ID, "explorationZoneCells")     ?? {};
+  const rawLoc  = canvas.scene?.getFlag(MODULE_ID, "explorationLocationCells") ?? {};
+  EP.localZoneCells     = _extractLevelCells(rawZone, EP.currentLevel);
+  EP.localLocationCells = _extractLevelCells(rawLoc,  EP.currentLevel);
 
   EP.zonesGfx.visible     = EP.zonesVisible;
   EP.locationsGfx.visible = EP.locationsVisible;
@@ -117,7 +176,7 @@ export function renderExplorationPaint() {
 }
 
 function _renderLayer(gfx, cells, entityMap) {
-  if (!gfx) return;
+  if (!gfx || gfx.destroyed) return;
   gfx.clear();
 
   // Group cell keys by entity id so we do one beginFill per entity.
@@ -177,7 +236,7 @@ export function deactivatePainting() {
   }
   EP._onPointerDown = EP._onPointerMove = EP._onPointerUp = EP._onPointerUpOut = null;
 
-  if (EP.cursorGfx) { EP.cursorGfx.clear(); EP.cursorGfx.visible = false; }
+  if (EP.cursorGfx && !EP.cursorGfx.destroyed) { EP.cursorGfx.clear(); EP.cursorGfx.visible = false; }
 }
 
 // ── Pointer handlers ──────────────────────────────────────────────────────────
@@ -521,13 +580,14 @@ async function _flushSave() {
 
 async function _saveCellMap(flagKey, localMap) {
   if (!canvas.scene) return;
-  // Delete the existing flag entry and re-insert the full current map in one
-  // update so Foundry's mergeObject never has a chance to leave stale cells
-  // behind.  Per-key "-=" deletion diffs are unreliable when the updateScene
-  // hook reads getFlag() before the merge has fully applied.
+  // Merge the current level's flat cell map into the full level-aware flag structure,
+  // then delete+replace the whole flag in one update so Foundry's mergeObject never
+  // leaves stale cells behind.
+  const existing  = canvas.scene.getFlag(MODULE_ID, flagKey) ?? {};
+  const fullMap   = _buildLevelMap(existing, EP.currentLevel, foundry.utils.deepClone(localMap));
   await canvas.scene.update({
     [`flags.${MODULE_ID}.-=${flagKey}`]: null,
-    [`flags.${MODULE_ID}.${flagKey}`]:   foundry.utils.deepClone(localMap),
+    [`flags.${MODULE_ID}.${flagKey}`]:   fullMap,
   });
 }
 
@@ -537,10 +597,25 @@ export function reloadExplorationPaintFromFlags() {
   if (EP.isPainting || EP._saving) return; // don't stomp live paint or our own save echo
   clearTimeout(EP._saveTimer);   // cancel any pending save — we're replacing local state
   EP._saveTimer = null;
-  EP.localZoneCells     = foundry.utils.deepClone(canvas.scene?.getFlag(MODULE_ID, "explorationZoneCells")     ?? {});
-  EP.localLocationCells = foundry.utils.deepClone(canvas.scene?.getFlag(MODULE_ID, "explorationLocationCells") ?? {});
+  const rawZone = canvas.scene?.getFlag(MODULE_ID, "explorationZoneCells")     ?? {};
+  const rawLoc  = canvas.scene?.getFlag(MODULE_ID, "explorationLocationCells") ?? {};
+  EP.localZoneCells     = _extractLevelCells(rawZone, EP.currentLevel);
+  EP.localLocationCells = _extractLevelCells(rawLoc,  EP.currentLevel);
   renderExplorationPaint();
 }
+
+// ── Public helpers for reading current-level cells ────────────────────────────
+
+/**
+ * Return the flat cell map for `flagKey` (e.g. "explorationLocationCells")
+ * filtered to the currently active canvas level.  Other modules should use
+ * this instead of reading the flag directly to stay level-aware.
+ */
+export function getCurrentLevelCells(flagKey) {
+  const fullMap = canvas.scene?.getFlag(MODULE_ID, flagKey) ?? {};
+  return _extractLevelCells(fullMap, EP.currentLevel);
+}
+
 
 // ── Visibility toggles ────────────────────────────────────────────────────────
 
@@ -571,10 +646,8 @@ export async function clearLayerCells(layerType) {
   const flagKey = isZone ? "explorationZoneCells" : "explorationLocationCells";
   if (isZone) EP.localZoneCells = {};
   else        EP.localLocationCells = {};
-  await canvas.scene?.update({
-    [`flags.${MODULE_ID}.-=${flagKey}`]: null,
-    [`flags.${MODULE_ID}.${flagKey}`]:   {},
-  });
+  // Clear only the current level's cells, preserving other levels' data.
+  await _saveCellMap(flagKey, {});
   renderExplorationPaint();
 }
 

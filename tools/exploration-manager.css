@@ -679,3 +679,15 @@
 .cm-paint-clear-btn:hover           { background: #2a2a2a; color: #ccc; border-color: #555; }
 .cm-paint-clear-btn--danger         { border-color: #4a2222; color: #cc8888; }
 .cm-paint-clear-btn--danger:hover   { background: #2a1414; border-color: #772222; color: #e07070; }
+
+/* Level indicator shown when the scene uses v14 multi-level feature */
+.cm-paint-level-row {
+  gap: 6px;
+  font-size: 11px;
+  color: #8aabcc;
+  padding: 3px 0;
+  border-top: 1px solid #2a3a4a;
+  margin-top: 4px;
+}
+.cm-paint-level-row i { opacity: 0.75; }
+.cm-paint-level-row strong { color: #a8c8e8; }
