@@ -70,7 +70,7 @@ async function _saveExplConfig(cfg) { return _setFlag("explorationConfig", cfg);
 
 /** Returns the first primary encounter entry from an encounters array, or null. */
 function _findPrimary(encounters = []) {
-  return encounters.find(e => e.type === "primary") ?? null;
+  return encounters.find(e => e.primary === true || e.type === "primary") ?? null;
 }
 
 /** Resolves the inherited primary encounter for a zone (from map level). */
@@ -110,15 +110,21 @@ export function getResolvedExplorationConfig(zoneId, roomId) {
     if (rp) primary = rp;
   }
 
+  const _isSecondary = (e) =>
+    e.primary !== true && e.type !== "primary" &&
+    e.eventType !== "subtable" && e.type !== "subTable";
+  const _isSubtable = (e) =>
+    e.eventType === "subtable" || e.type === "subTable";
+
   const secondaries = [
-    ...(mapCfg.encounters ?? []).filter(e => e.type === "secondary"),
-    ...((zone?.encounters ?? []).filter(e => e.type === "secondary")),
-    ...((room?.encounters ?? []).filter(e => e.type === "secondary")),
+    ...(mapCfg.encounters ?? []).filter(_isSecondary),
+    ...((zone?.encounters ?? []).filter(_isSecondary)),
+    ...((room?.encounters ?? []).filter(_isSecondary)),
   ];
   const subtables = [
-    ...(mapCfg.encounters ?? []).filter(e => e.type === "subTable"),
-    ...((zone?.encounters ?? []).filter(e => e.type === "subTable")),
-    ...((room?.encounters ?? []).filter(e => e.type === "subTable")),
+    ...(mapCfg.encounters ?? []).filter(_isSubtable),
+    ...((zone?.encounters ?? []).filter(_isSubtable)),
+    ...((room?.encounters ?? []).filter(_isSubtable)),
   ];
 
   return { primary, secondaries, subtables };

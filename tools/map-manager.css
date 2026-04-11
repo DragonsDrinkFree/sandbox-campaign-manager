@@ -1439,38 +1439,34 @@
 .cm-enc-row {
   display: flex;
   align-items: center;
-  gap: 3px;
+  gap: 5px;
   background: #111;
   border: 1px solid #2e2e2e;
   border-radius: 4px;
-  padding: 4px 5px;
+  padding: 4px 6px;
   overflow: hidden;
 }
 
-.cm-enc-row select,
-.cm-enc-row input[type="text"],
-.cm-enc-row input[type="number"] {
-  background: #0c0c0c;
-  border: 1px solid #3a3a3a;
-  border-radius: 3px;
-  color: #bbb;
-  padding: 2px 5px;
+.cm-enc-row-name {
+  flex: 1;
+  min-width: 0;
   font-size: 11px;
-  height: 22px;
-  box-sizing: border-box;
-  color-scheme: dark;
+  color: #bbb;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.cm-enc-row select:focus,
-.cm-enc-row input:focus { outline: none; border-color: #4a7c4e; }
+.cm-enc-row-detail {
+  font-size: 10px;
+  color: #666;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
 
-.cm-enc-type      { width: 78px;  flex-shrink: 0; }
-.cm-enc-uuid      { flex: 1; min-width: 60px; }
-.cm-enc-trigger   { width: 76px;  flex-shrink: 0; }
-.cm-enc-die       { width: 44px;  flex-shrink: 0; }
-.cm-enc-threshold { width: 44px;  flex-shrink: 0; }
-.cm-enc-checkhour { width: 38px;  flex-shrink: 0; }
-.cm-enc-keyword   { width: 86px;  flex-shrink: 0; }
+.cm-enc-row-keyword { color: #7ab0dd; font-style: normal; }
+.cm-enc-row-unknown { color: #555; font-style: italic; }
+.cm-enc-row-empty   { color: #444; }
 
 .cm-enc-delete {
   background: none;
@@ -1543,6 +1539,242 @@
   border-color: #2a2a2a;
   color: #777;
   font-style: italic;
+}
+
+/* ── Add / Edit Encounter dialog ── */
+.cm-add-enc-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 6px 2px;
+  background: #080808;
+}
+
+.cm-add-enc-sep {
+  height: 1px;
+  background: #1e1e1e;
+  margin: 2px 0;
+}
+
+.cm-add-enc-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.cm-add-enc-label {
+  color: #888;
+  min-width: 90px;
+  flex-shrink: 0;
+}
+
+.cm-add-enc-row > label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #888;
+}
+
+.cm-add-enc-row select,
+.cm-add-enc-row input[type="text"],
+.cm-add-enc-row input[type="number"] {
+  background: #050505;
+  border: 1px solid #252525;
+  border-radius: 3px;
+  color: #999;
+  padding: 2px 5px;
+  font-size: 11px;
+  color-scheme: dark;
+}
+.cm-add-enc-row select:focus,
+.cm-add-enc-row input:focus { outline: none; border-color: #3a6a3e; }
+
+.cm-add-enc-short { width: 56px; }
+
+.cm-add-enc-table-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1;
+}
+
+.cm-add-enc-table-input-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cm-add-enc-table-input-row input {
+  flex: 1;
+}
+
+/* Picker type badges (Table / Macro) */
+.cm-enc-picker-type-badge {
+  font-size: 9px;
+  font-weight: bold;
+  padding: 1px 5px;
+  border-radius: 3px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  background: #0e0e20;
+  border: 1px solid #252545;
+  color: #6666aa;
+}
+
+.cm-enc-picker-type-badge--macro {
+  background: #111108;
+  border-color: #3a3a18;
+  color: #888833;
+}
+
+/* ── List entries inside the add/edit dialog ── */
+.cm-add-enc-list-entries {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.cm-add-enc-list-entry {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cm-add-enc-list-entry .cm-add-enc-list-uuid {
+  flex: 1;
+  min-width: 0;
+  background: #050505;
+  border: 1px solid #252525;
+  border-radius: 3px;
+  color: #999;
+  padding: 2px 5px;
+  font-size: 11px;
+}
+.cm-add-enc-list-entry .cm-add-enc-list-uuid:focus { outline: none; border-color: #3a6a3e; }
+
+.cm-add-enc-list-name {
+  font-size: 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 120px;
+  flex-shrink: 0;
+}
+
+.cm-add-enc-list-remove {
+  background: none;
+  border: none;
+  color: #444;
+  cursor: pointer;
+  width: 18px;
+  height: 18px;
+  border-radius: 3px;
+  font-size: 13px;
+  line-height: 1;
+  padding: 0;
+  flex-shrink: 0;
+  transition: color 0.15s;
+}
+.cm-add-enc-list-remove:hover { color: #e07070; }
+
+/* ── GM Table Choice dialog ── */
+.cm-table-choice-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 2px;
+  background: #080808;
+}
+
+.cm-tcd-context {
+  font-size: 11px;
+  color: #777;
+  padding: 4px 6px;
+  background: #0e0e0e;
+  border: 1px solid #1e1e1e;
+  border-radius: 4px;
+}
+
+.cm-tcd-context b { color: #aaa; }
+
+.cm-tcd-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cm-tcd-pick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  background: #0f1f0f;
+  border: 1px solid #2a4a2a;
+  border-radius: 4px;
+  color: #6dbf72;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s, background 0.15s;
+  box-sizing: border-box;
+}
+.cm-tcd-pick:hover { background: #1a3a1a; border-color: #4a7c4e; color: #8ab08e; }
+.cm-tcd-pick .fa-solid { color: #4a8a4e; font-size: 11px; flex-shrink: 0; }
+.cm-tcd-pick-label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cm-tcd-pick.cm-tcd-row--missing { opacity: 0.4; }
+
+/* ── Encounter row edit button ── */
+.cm-enc-edit {
+  background: none;
+  border: none;
+  color: #444;
+  cursor: pointer;
+  width: 20px;
+  height: 20px;
+  border-radius: 3px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  padding: 0;
+  flex-shrink: 0;
+  transition: color 0.15s, background 0.15s;
+}
+.cm-enc-edit:hover { color: #8ab0dd; background: rgba(100,140,200,0.1); }
+
+/* ── Encounter row type badges ── */
+.cm-enc-badge {
+  font-size: 9px;
+  font-weight: bold;
+  padding: 1px 5px;
+  border-radius: 3px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.cm-enc-badge--primary {
+  background: #1a3a1a;
+  border: 1px solid #4a7c4e;
+  color: #6dbf72;
+}
+
+.cm-enc-badge--secondary {
+  background: #1a1a2a;
+  border: 1px solid #3a3a5a;
+  color: #7a7aaa;
+}
+
+.cm-enc-badge--subtable {
+  background: #0d1020;
+  border: 1px solid #4a5a7a;
+  color: #7ab0dd;
 }
 
 /* ── Attribute path row (input + inspect eye button) ── */

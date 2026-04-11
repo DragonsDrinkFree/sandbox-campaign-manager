@@ -478,11 +478,29 @@ export function getResolvedConfig(i, j) {
     ...(hexCfg.tags     ?? []).map(t => ({ tag: t, from: "Hex" })),
   ];
 
-  // Migration helper: old encounter:{} → encounters:[{type:"primary",...}]
+  // Migration helper: old type/frequency fields → new primary/eventType/tableType shape
+  const _migrateEncEntry = (enc) => {
+    if ("primary" in enc && "eventType" in enc) return enc;
+    const isPrimary  = enc.type === "primary";
+    const isSubtable = enc.type === "subtable" || enc.type === "subTable";
+    return {
+      primary:   isPrimary,
+      tableType: "single",
+      eventType: isSubtable ? "subtable" : (enc.frequency ?? "daily"),
+      uuid:      enc.uuid      ?? "",
+      die:       enc.die       ?? "",
+      threshold: enc.threshold ?? "",
+      checkHour: enc.checkHour ?? 6,
+      keyword:   enc.keyword   ?? "",
+      ...(enc.override !== undefined ? { override: enc.override } : {}),
+    };
+  };
+
+  // Migration helper: old encounter:{} → encounters:[{...}], then migrate each entry
   const _getEncs = (cfg) => {
-    if (Array.isArray(cfg.encounters)) return cfg.encounters;
+    if (Array.isArray(cfg.encounters)) return cfg.encounters.map(_migrateEncEntry);
     const e = cfg.encounter;
-    if (e && (e.uuid || e.die || e.threshold)) return [{ type: "primary", ...e }];
+    if (e && (e.uuid || e.die || e.threshold)) return [_migrateEncEntry({ type: "primary", ...e })];
     return [];
   };
 
@@ -499,15 +517,19 @@ export function getResolvedConfig(i, j) {
 
   for (const { cfg, from, isMap } of levels) {
     for (const enc of _getEncs(cfg)) {
-      if (enc.type === "primary") {
+      const isSubtable = enc.eventType === "subtable";
+      const isPrimary  = enc.primary === true;
+
+      if (isPrimary && !isSubtable) {
         const active = isMap
           ? !!(enc.uuid || enc.die)
           : enc.override === true && !!(enc.uuid || enc.die);
-        if (active) primary = { ...enc, inheritedFrom: from };
-      } else if (enc.type === "subtable") {
+        if (active) primary = { ...enc, inheritedFrom: from, frequency: enc.eventType };
+      } else if (isSubtable) {
         if (enc.uuid && enc.keyword) subtables.push({ ...enc, inheritedFrom: from });
-      } else if (enc.type === "secondary") {
-        if (enc.uuid || enc.die) secondaries.push({ ...enc, inheritedFrom: from });
+      } else {
+        // secondary (non-primary, non-subtable)
+        if (enc.uuid || enc.die) secondaries.push({ ...enc, inheritedFrom: from, frequency: enc.eventType });
       }
     }
   }
