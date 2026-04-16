@@ -54,8 +54,6 @@ function _locationTabHTML() {
             <button class="cm-lv-hexlink-btn" id="cm-co-lv-hexlink" title="Link hex journal page">
               <i class="fa-solid fa-link"></i>
             </button>
-            <span id="cm-co-lv-hexnum" class="cm-lv-hexnum">??</span>
-            <span class="cm-lv-hexsep"> — </span>
             <span id="cm-co-lv-hexname" class="cm-lv-hexname cm-lv-hexname-unknown">Unknown</span>
           </div>
           <div class="cm-lv-tags-area" id="cm-co-lv-tags-area" style="display:none">
@@ -180,7 +178,7 @@ function _bindLocEvents(panel) {
     if (sess) {
       const hexData = getHexData(i, j);
       const locationRef = {
-        hexNum:  hexData.hexNumber ?? "??",
+        hexNum:  null,
         hexName: hexData.name ?? "Unknown",
         i, j,
       };
@@ -273,7 +271,7 @@ function _bindLocEvents(panel) {
   panel.querySelector("#cm-co-lv-journal-unlink").addEventListener("click", async () => {
     if (!CO.loc.currentHex) return;
     await setHexData(CO.loc.currentHex.i, CO.loc.currentHex.j,
-      { journalPageUuid: null, hexNumber: null, name: null });
+      { journalPageUuid: null, name: null });
     _locRefreshDisplay();
   });
 }
@@ -315,10 +313,8 @@ function _locRefreshDisplay() {
   const hexData    = getHexData(i, j);
   const statusOpts = getMapStatusOptions();
 
-  // Hex num / name
-  const hexNum  = hexData.hexNumber ?? "??";
+  // Hex name
   const hexName = hexData.name ?? "Unknown";
-  panel.querySelector("#cm-co-lv-hexnum").textContent = hexNum;
   const nameEl = panel.querySelector("#cm-co-lv-hexname");
   nameEl.textContent = hexName;
   nameEl.className   = `cm-lv-hexname${hexName === "Unknown" ? " cm-lv-hexname-unknown" : ""}`;
@@ -367,7 +363,6 @@ export { _locRefreshDisplay as locRefreshDisplay };
 function _locShowEmpty() {
   const panel = _locPanel();
   if (!panel) return;
-  panel.querySelector("#cm-co-lv-hexnum").textContent           = "??";
   const nameEl = panel.querySelector("#cm-co-lv-hexname");
   nameEl.textContent = "—";
   nameEl.className   = "cm-lv-hexname cm-lv-hexname-unknown";
@@ -1320,7 +1315,6 @@ function _locShowHexPickerDialog(i, j) {
       </button>
     </div>
     <div class="cm-lv-picker-create-row" id="cm-co-lv-picker-create-row" style="display:none">
-      <input class="cm-lv-picker-new-input" id="cm-co-lv-picker-new-num"  placeholder="Hex #"    type="text" autocomplete="off">
       <input class="cm-lv-picker-new-input" id="cm-co-lv-picker-new-name" placeholder="Hex Name" type="text" autocomplete="off">
       <button class="cm-lv-picker-new-confirm" id="cm-co-lv-picker-new-confirm" title="Create page">
         <i class="fa-solid fa-check"></i>
@@ -1359,7 +1353,6 @@ function _locShowHexPickerDialog(i, j) {
 
   const newBtn     = popup.querySelector("#cm-co-lv-picker-new-btn");
   const createRow  = popup.querySelector("#cm-co-lv-picker-create-row");
-  const numInput   = popup.querySelector("#cm-co-lv-picker-new-num");
   const nameInput  = popup.querySelector("#cm-co-lv-picker-new-name");
   const confirmBtn = popup.querySelector("#cm-co-lv-picker-new-confirm");
 
@@ -1367,24 +1360,19 @@ function _locShowHexPickerDialog(i, j) {
     const open = createRow.style.display !== "none";
     createRow.style.display = open ? "none" : "";
     newBtn.classList.toggle("cm-lv-picker-new-btn-active", !open);
-    if (!open) numInput.focus();
+    if (!open) nameInput.focus();
   });
 
   const doCreate = async () => {
-    const num  = numInput.value.trim();
     const name = nameInput.value.trim();
-    if (!num || !name) { ui.notifications?.warn("Hex # and Hex Name are required."); return; }
+    if (!name) { ui.notifications?.warn("Hex Name is required."); return; }
     locCloseHexPicker();
-    await _locCreateAndLinkHexPage(num, name, journal, i, j);
+    await _locCreateAndLinkHexPage(name, journal, i, j);
   };
 
   confirmBtn.addEventListener("click", doCreate);
   nameInput.addEventListener("keydown", (e) => {
     if (e.key === "Enter")  { e.preventDefault(); doCreate(); }
-    if (e.key === "Escape") { createRow.style.display = "none"; searchInput.focus(); }
-  });
-  numInput.addEventListener("keydown", (e) => {
-    if (e.key === "Enter")  { e.preventDefault(); nameInput.focus(); }
     if (e.key === "Escape") { createRow.style.display = "none"; searchInput.focus(); }
   });
 
@@ -1404,24 +1392,17 @@ function _locShowHexPickerDialog(i, j) {
   setTimeout(() => document.addEventListener("mousedown", onOutside, true), 0);
 }
 
-async function _locCreateAndLinkHexPage(hexNum, hexName, journal, i, j) {
+async function _locCreateAndLinkHexPage(hexName, journal, i, j) {
   const created = await journal.createEmbeddedDocuments("JournalEntryPage", [{
-    name: `${hexNum} - ${hexName}`, type: "text", text: { content: "" },
+    name: hexName, type: "text", text: { content: "" },
   }]);
   const page = created?.[0];
   if (!page) { ui.notifications?.warn("Failed to create journal page."); return; }
-  await setHexData(i, j, { hexNumber: hexNum, name: hexName, journalPageUuid: page.uuid });
+  await setHexData(i, j, { name: hexName, journalPageUuid: page.uuid });
   _locRefreshDisplay();
 }
 
 async function _locLinkHexPage(uuid, pageName, i, j) {
-  const dashIdx = pageName.indexOf(" - ");
-  let hexNumber = null;
-  let name      = pageName;
-  if (dashIdx > -1) {
-    hexNumber = pageName.slice(0, dashIdx).trim() || null;
-    name      = pageName.slice(dashIdx + 3).trim() || pageName;
-  }
-  await setHexData(i, j, { hexNumber, name, journalPageUuid: uuid });
+  await setHexData(i, j, { name: pageName, journalPageUuid: uuid });
   _locRefreshDisplay();
 }

@@ -3,8 +3,10 @@
 ## Major
 - Updates to Encounter Rolls for more complex situations.
 - V14 Support
+- Removed Hex # Requirements. Vestigial component
 
 ## Minor
+- Removed individual hex watermark gear.
 
 # v0.4.0
 

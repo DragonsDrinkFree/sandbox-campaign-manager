@@ -429,32 +429,11 @@ function _drawInsetEdges(gfx, edges, color) {
 }
 
 // ── Hex config cog overlay ────────────────────────────────────────────────────
+// Cog markers removed — hex config data is preserved, just no longer visualised.
 
 export function renderHexConfigOverlay(configsOverride = null) {
   if (!canvas.scene || !MM.hexConfigGfx || MM.hexConfigGfx.destroyed) return;
-  const configs = configsOverride ?? getHexConfigs();
   MM.hexConfigGfx.removeChildren();
-
-  const style = new PIXI.TextStyle({
-    fontSize:           12,
-    fill:               0xffffff,
-    fontFamily:         "Arial",
-    dropShadow:         true,
-    dropShadowDistance: 1,
-    dropShadowBlur:     2,
-    dropShadowColor:    0x000000,
-    dropShadowAlpha:    0.8,
-  });
-
-  for (const key of Object.keys(configs)) {
-    const [i, j] = key.split(",").map(Number);
-    const center = canvas.grid.getCenterPoint({ i, j });
-    const text   = new PIXI.Text("⚙", style);
-    text.anchor.set(0.5, 0.5);
-    text.x = center.x;
-    text.y = center.y;
-    MM.hexConfigGfx.addChild(text);
-  }
 }
 
 // ── Config hierarchy resolver ─────────────────────────────────────────────────

@@ -684,9 +684,9 @@ function _noteCardHTML(note, sess) {
     `<span class="cm-sess-note-tag">${escHtml(t)}</span>`).join("");
   const ref = note.locationRef;
   const locationBadge = ref
-    ? `<span class="cm-sess-note-location" title="Hex ${escAttr(String(ref.hexNum))}">
+    ? `<span class="cm-sess-note-location">
          <i class="fa-solid fa-map-location-dot"></i>
-         Hex #${escHtml(String(ref.hexNum))}${ref.hexName && ref.hexName !== "Unknown" ? ` — ${escHtml(ref.hexName)}` : ""}
+         ${ref.hexName && ref.hexName !== "Unknown" ? escHtml(ref.hexName) : `[${ref.i ?? "?"},${ref.j ?? "?"}]`}
        </span>`
     : "";
   return `
@@ -1042,8 +1042,8 @@ function _buildSessionJournalHTML(sess, partyName, completedAt, endWorldTs, real
 
       for (const { ref, notes: locNotes } of Object.values(locGroups)) {
         const locLabel = ref.hexName && ref.hexName !== "Unknown"
-          ? `Hex #${escHtml(String(ref.hexNum))} — ${escHtml(ref.hexName)}`
-          : `Hex #${escHtml(String(ref.hexNum))}`;
+          ? escHtml(ref.hexName)
+          : `[${ref.i ?? "?"},${ref.j ?? "?"}]`;
         html += `\n<h3><i class="fa-solid fa-map-location-dot"></i> ${locLabel}</h3>`;
         locNotes.forEach(n => {
           const delta = n.worldTimestampDelta != null ? `[+${formatSessionDelta(n.worldTimestampDelta)}] ` : "";

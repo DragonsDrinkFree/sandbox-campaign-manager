@@ -810,7 +810,6 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
 
   const hexLinkState = isHexLevel ? {
     name:            data.name            ?? null,
-    hexNumber:       data.hexNumber       ?? null,
     journalPageUuid: data.journalPageUuid ?? null,
   } : null;
 
@@ -820,9 +819,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
         <button class="cm-hex-link-btn" id="dlg-hex-link-btn" title="Link hex journal page">
           <i class="fa-solid fa-link"></i>
         </button>
-        <span id="dlg-hex-num-display" class="cm-hex-num-disp">${escHtml(data.hexNumber ?? "??")}</span>
-        <span class="cm-hex-sep"> — </span>
-        <span id="dlg-hex-name-display" class="cm-hex-name-disp${!(data.hexNumber || data.name) ? " cm-hex-name-unknown" : ""}">${escHtml(data.name ?? "Unknown")}</span>
+        <span id="dlg-hex-name-display" class="cm-hex-name-disp${!data.name ? " cm-hex-name-unknown" : ""}">${escHtml(data.name ?? "Unknown")}</span>
       </div>
     </div>` : "";
 
@@ -1108,7 +1105,6 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
             }
             if (isHexLevel) {
               result.data.name = hexLinkState.name ?? "";
-              if (hexLinkState.hexNumber     !== null) result.data.hexNumber     = hexLinkState.hexNumber;
               if (hexLinkState.journalPageUuid !== null) result.data.journalPageUuid = hexLinkState.journalPageUuid;
             }
             resolve(result);
@@ -1788,14 +1784,11 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
         // ── Hex journal link button ──────────────────────────────────────────
         if (isHexLevel) {
           const linkBtn = el.querySelector("#dlg-hex-link-btn");
-          const numDisp = el.querySelector("#dlg-hex-num-display");
           const namDisp = el.querySelector("#dlg-hex-name-display");
           linkBtn?.addEventListener("click", () => {
             _showDlgHexPicker(linkBtn, (linked) => {
               hexLinkState.name            = linked.name;
-              hexLinkState.hexNumber       = linked.hexNumber;
               hexLinkState.journalPageUuid = linked.journalPageUuid;
-              numDisp.textContent = linked.hexNumber ?? "??";
               namDisp.textContent = linked.name ?? "Unknown";
               namDisp.className   = "cm-hex-name-disp" + (linked.name ? "" : " cm-hex-name-unknown");
             });
@@ -1851,7 +1844,6 @@ function _showDlgHexPicker(anchorBtn, onSelect) {
       </button>
     </div>
     <div class="cm-lv-picker-create-row" id="cm-dlg-picker-create-row" style="display:none">
-      <input class="cm-lv-picker-new-input" id="cm-dlg-picker-new-num"  placeholder="Hex #"    type="text" autocomplete="off">
       <input class="cm-lv-picker-new-input" id="cm-dlg-picker-new-name" placeholder="Hex Name" type="text" autocomplete="off">
       <button class="cm-lv-picker-new-confirm" id="cm-dlg-picker-new-confirm" title="Create page">
         <i class="fa-solid fa-check"></i>
