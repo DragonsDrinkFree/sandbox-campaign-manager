@@ -21,9 +21,11 @@ Adds a note to the currently active session.
 | `text` | `string` | Note body (required, non-empty) |
 | `tags` | `string[]` | Optional tag list |
 
-Returns `true` if the note was saved. Returns `false` silently when there is no active session or the session status is not `"active"` — no error is thrown and no UI is shown.
+Returns `true` if the note was saved. Returns `false` silently when there is no selected session or the session is `"completed"` — no error is thrown and no UI is shown.
 
-Timestamps (`worldTime`, `worldTimestampDelta`) are stamped automatically from `game.time.worldTime`.
+Works for sessions in both `"active"` and `"prep"` status. Notes added to a prep-status session automatically receive a `"prep"` tag (appended if not already present).
+
+Timestamps (`worldTime`, `worldTimestampDelta`) are stamped automatically from `game.time.worldTime`. If the sessions tab is open in the Campaign Overview it refreshes immediately.
 
 ```js
 const saved = await scm.addSessionNote({

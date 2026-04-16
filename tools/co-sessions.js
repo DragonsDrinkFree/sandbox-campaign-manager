@@ -679,7 +679,7 @@ function _refreshNotesList(panel) {
 
 function _noteCardHTML(note, sess) {
   const delta   = note.worldTimestampDelta != null ? `+${formatSessionDelta(note.worldTimestampDelta)}` : "—";
-  const worldTs = note.worldTime != null ? _formatWorldTime(note.worldTime) : "";
+  const worldTs = note.worldTime != null ? _formatWorldTimeOnly(note.worldTime) : "";
   const tagsHtml = (note.tags ?? []).map(t =>
     `<span class="cm-sess-note-tag">${escHtml(t)}</span>`).join("");
   const ref = note.locationRef;
@@ -692,7 +692,7 @@ function _noteCardHTML(note, sess) {
   return `
     <div class="cm-sess-note-card" data-note-id="${note.id}">
       <div class="cm-sess-note-header">
-        <span class="cm-sess-note-delta" title="${game.i18n.localize("CM.Sessions.DeltaTitle")}">${delta}${worldTs ? ` <span class="cm-sess-note-worldtime" title="World time">(${escHtml(worldTs)})</span>` : ""}</span>
+        <span class="cm-sess-note-delta" title="${game.i18n.localize("CM.Sessions.DeltaTitle")}">${delta}${worldTs ? ` <span class="cm-sess-note-worldtime">(${escHtml(worldTs)})</span>` : ""}</span>
         <span class="cm-sess-note-tags">${tagsHtml}</span>
         <div class="cm-sess-note-actions">
           <button data-note-edit="${note.id}" class="cm-sess-note-btn" title="${game.i18n.localize("CM.Sessions.EditNote")}">
@@ -1164,6 +1164,15 @@ export function formatWorldTime(secs) {
 // Keep internal alias
 const _formatWorldTime = formatWorldTime;
 
+function _formatWorldTimeOnly(secs) {
+  if (secs == null) return "";
+  const hpd = game.settings.get(MODULE_ID, "hoursPerDay") ?? 24;
+  const s   = Math.floor(Math.abs(Number(secs)));
+  const min = Math.floor(s / 60) % 60;
+  const hr  = Math.floor(s / 3600) % hpd;
+  return `${String(hr).padStart(2, "0")}:${String(min).padStart(2, "0")}`;
+}
+
 // ── Public API ────────────────────────────────────────────────────────────────
 
 /**
@@ -1174,12 +1183,13 @@ const _formatWorldTime = formatWorldTime;
  * @param {string[]} [opts.tags]   - Optional tag list
  * @returns {Promise<boolean>} true if the note was saved, false if silently skipped
  *
- * Silently returns false (no UI error) when there is no active session,
- * or when the active session is not in "active" status.
+ * Works for sessions in "active" or "prep" status. Prep-mode notes automatically
+ * receive a "prep" tag. Silently returns false (no error, no UI) when there is
+ * no selected session or the session is "completed".
  */
 export async function addSessionNote({ text, tags = [] } = {}) {
   const sess = getActiveSession();
-  if (!sess || sess.status !== "active") return false;
+  if (!sess || sess.status === "completed") return false;
 
   const normalizedText = String(text ?? "").trim();
   if (!normalizedText) return false;
@@ -1187,6 +1197,10 @@ export async function addSessionNote({ text, tags = [] } = {}) {
   const normalizedTags = (Array.isArray(tags) ? tags : [])
     .map(t => String(t).trim())
     .filter(Boolean);
+
+  if (sess.status === "prep" && !normalizedTags.includes("prep")) {
+    normalizedTags.push("prep");
+  }
 
   const all = foundry.utils.deepClone(getSessions());
   const s   = all[sess.id];
@@ -1207,5 +1221,10 @@ export async function addSessionNote({ text, tags = [] } = {}) {
   });
 
   await saveSessions(all);
+
+  // Refresh the sessions tab if it is currently open
+  const sessPanel = CO.panelEl?.querySelector("#cm-co-panel-sessions");
+  if (sessPanel) _refreshNotesList(sessPanel);
+
   return true;
 }
