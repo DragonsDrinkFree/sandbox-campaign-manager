@@ -4,6 +4,7 @@
    ============================================================ */
 
 import { refreshCampaignOverview, toggleCampaignOverview, closeCampaignOverview } from "./tools/campaign-overview.js";
+import { addSessionNote, getActiveSession } from "./tools/co-sessions.js";
 import { startTracker, stopTracker }                     from "./tools/token-tracker.js";
 import { toggleMapManagerUI, refreshPanelLists, closeMapManagerUI,
          toggleTerrainVisibility, toggleRegionVisibility, toggleFogVisibility } from "./tools/map-manager-ui.js";
@@ -26,6 +27,11 @@ import {
   getResolvedConfig,
   getMapConfig,
   getSceneSettings,
+  getTerrainTypes,
+  getRegions,
+  getHexData,
+  setHexData,
+  addHexNote,
   applyAutoVision,
 } from "./tools/map-manager.js";
 
@@ -228,6 +234,32 @@ function _setTrackerActive(active) {
 
 Hooks.once("ready", async () => {
   console.debug("SCM | Ready.");
+
+  // Expose public API for other modules
+  game.modules.get(MODULE_ID).api = {
+    // ── Session ──────────────────────────────────────────────────────────────
+    addSessionNote,
+    getActiveSession,
+    // ── Party ────────────────────────────────────────────────────────────────
+    getActiveParty,
+    getActivePartyId,
+    getParties,
+    // ── Map queries ──────────────────────────────────────────────────────────
+    getTerrainAtPoint,
+    getTerrainAtOffset,
+    getRegionAtPoint,
+    getRegionAtOffset,
+    getTerrainTypes,
+    getRegions,
+    getResolvedConfig,
+    getSceneSettings,
+    getMapConfig,
+    // ── Hex data ─────────────────────────────────────────────────────────────
+    getHexData,
+    setHexData,
+    addHexNote,
+  };
+
   await runMigrationsIfNeeded();
   _prevActivePartyId = getActivePartyId();
   if (_isOverlandScene()) { game.settings.set(MODULE_ID, "trackerActive", true); _startTracker(); }

@@ -1163,3 +1163,49 @@ export function formatWorldTime(secs) {
 
 // Keep internal alias
 const _formatWorldTime = formatWorldTime;
+
+// ── Public API ────────────────────────────────────────────────────────────────
+
+/**
+ * Add a note to the active session from an external module.
+ *
+ * @param {object} opts
+ * @param {string}   opts.text     - Note body text (required)
+ * @param {string[]} [opts.tags]   - Optional tag list
+ * @returns {Promise<boolean>} true if the note was saved, false if silently skipped
+ *
+ * Silently returns false (no UI error) when there is no active session,
+ * or when the active session is not in "active" status.
+ */
+export async function addSessionNote({ text, tags = [] } = {}) {
+  const sess = getActiveSession();
+  if (!sess || sess.status !== "active") return false;
+
+  const normalizedText = String(text ?? "").trim();
+  if (!normalizedText) return false;
+
+  const normalizedTags = (Array.isArray(tags) ? tags : [])
+    .map(t => String(t).trim())
+    .filter(Boolean);
+
+  const all = foundry.utils.deepClone(getSessions());
+  const s   = all[sess.id];
+  if (!s) return false;
+
+  s.notes ??= [];
+
+  const delta = sess.worldTimestamp != null
+    ? (game.time.worldTime - sess.worldTimestamp)
+    : null;
+
+  s.notes.unshift({
+    id:                   newNoteId(),
+    worldTimestampDelta:  delta,
+    worldTime:            game.time.worldTime,
+    tags:                 normalizedTags,
+    text:                 normalizedText,
+  });
+
+  await saveSessions(all);
+  return true;
+}

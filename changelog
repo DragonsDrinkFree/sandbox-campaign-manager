@@ -4,6 +4,7 @@
 - Updates to Encounter Rolls for more complex situations.
 - V14 Support
 - Removed Hex # Requirements. Vestigial component
+- API Building.
 
 ## Minor
 - Removed individual hex watermark gear. (vestigial design element. No longer necessary)
