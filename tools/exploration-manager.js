@@ -1315,10 +1315,27 @@ async function _deleteRoom(panel, id) {
 
 function _resolveJournal(uuid, resolveEl) {
   if (!resolveEl) return;
-  if (!uuid) { resolveEl.textContent = ""; resolveEl.className = "cm-journal-resolve"; return; }
+  if (!uuid) { resolveEl.innerHTML = ""; resolveEl.className = "cm-journal-resolve"; return; }
   const doc = safeFromUuid(uuid);
-  resolveEl.textContent = doc?.name ? `✓ ${doc.name}` : "Journal not found";
-  resolveEl.className   = `cm-journal-resolve ${doc ? "cm-journal-found" : "cm-journal-error"}`;
+  if (!doc) {
+    resolveEl.textContent = "Journal not found";
+    resolveEl.className   = "cm-journal-resolve cm-journal-error";
+    return;
+  }
+  const cats     = doc.categories ?? [];
+  const hasZones = cats.some(c => c.name === "Zones");
+  const hasLocs  = cats.some(c => c.name === "Locations");
+  const missing  = [!hasZones && "Zones", !hasLocs && "Locations"].filter(Boolean);
+
+  let html = `<span class="cm-journal-found">✓ ${escHtml(doc.name)}</span>`;
+  if (missing.length) {
+    html += `<span class="cm-journal-cat-warn">
+      <i class="fa-solid fa-triangle-exclamation"></i>
+      Categories not set: <strong>${missing.join(", ")}</strong> — zone/location details may not be detected
+    </span>`;
+  }
+  resolveEl.innerHTML = html;
+  resolveEl.className = "cm-journal-resolve";
 }
 
 // ── Journal Picker ────────────────────────────────────────────────────────────

@@ -5,6 +5,7 @@
 - Unified Encounter logic
 - Added Eraser brush Size
 - Fixed bug where encounters triggered per token.
+- Added warning when Location/Zone catagories not set.
 
 
 # v0.5.0

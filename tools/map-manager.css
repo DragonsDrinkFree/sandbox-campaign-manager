@@ -2004,6 +2004,16 @@
 .cm-journal-found { color: #6dbf72; }
 .cm-journal-error { color: #e07070; }
 
+.cm-journal-cat-warn {
+  display: block;
+  margin-top: 4px;
+  color: #e8a030;
+  font-style: normal;
+  font-size: 10px;
+  line-height: 1.4;
+}
+.cm-journal-cat-warn strong { font-weight: 600; }
+
 .cm-journal-picker-row {
   display: flex;
   gap: 4px;
