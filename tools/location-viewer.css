@@ -742,3 +742,64 @@
 /* ── Dark select option styling ── */
 #cm-location-viewer select { color-scheme: dark; }
 #cm-location-viewer option { background: #1e1e1e; color: #ccc; }
+
+/* ── PDF sub-tab panel ── */
+.cm-lv-pdf-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-bottom: 1px solid #2a2a2a;
+  flex-shrink: 0;
+}
+
+.cm-lv-pdf-link-btn {
+  background: #111;
+  border: 1px solid #3a3a3a;
+  border-radius: 3px;
+  color: #7ab0dd;
+  cursor: pointer;
+  font-size: 11px;
+  padding: 2px 7px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.cm-lv-pdf-link-btn:hover { background: #1a2a3a; border-color: #5a7a9a; }
+
+.cm-lv-pdf-page-info {
+  flex: 1;
+  font-size: 11px;
+  color: #777;
+  text-align: center;
+}
+
+.cm-lv-pdf-nav-group {
+  display: flex;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.cm-lv-pdf-nav {
+  background: #111;
+  border: 1px solid #3a3a3a;
+  border-radius: 3px;
+  color: #aaa;
+  cursor: pointer;
+  padding: 2px 7px;
+  font-size: 12px;
+}
+.cm-lv-pdf-nav:hover:not(:disabled) { background: #222; border-color: #555; color: #ddd; }
+.cm-lv-pdf-nav:disabled { opacity: 0.3; cursor: default; }
+
+.cm-lv-pdf-frame {
+  flex: 1;
+  border: none;
+  width: 100%;
+  min-height: 0;
+}
+
+/* PDF panel overrides — iframe fills remaining space, no outer scroll */
+[data-co-lv-panel="pdf"] {
+  padding: 0;
+  overflow: hidden;
+}

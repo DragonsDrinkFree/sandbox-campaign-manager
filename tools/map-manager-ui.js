@@ -837,6 +837,29 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
         </div>
         <span id="dlg-hex-journal-name" class="cm-journal-resolve"></span>
       </div>
+    </div>
+    <div class="cm-config-section-title">PDF Source</div>
+    <div class="cm-config-row">
+      <label>PDF File</label>
+      <div class="cm-pdf-src-group">
+        <input id="dlg-pdf-src" type="text" placeholder="path/to/sourcebook.pdf"
+          value="${escHtml(data.pdfSrc ?? '')}">
+        <button id="dlg-pdf-src-browse" class="cm-journal-pick-btn" type="button" title="Browse files">
+          <i class="fa-solid fa-folder-open"></i>
+        </button>
+        <button id="dlg-pdf-preview" class="cm-journal-pick-btn" type="button" title="Preview page 1">
+          <i class="fa-solid fa-eye"></i>
+        </button>
+      </div>
+    </div>
+    <div class="cm-config-row">
+      <label>
+        <input type="checkbox" id="dlg-pdf-offset-enabled" ${data.pdfOffsetEnabled ? "checked" : ""}>
+        Page Offset
+      </label>
+      <input id="dlg-pdf-offset" type="number" value="${data.pdfOffset ?? 0}"
+        class="cm-pdf-offset-input" ${data.pdfOffsetEnabled ? "" : "disabled"}
+        title="Added to logical page numbers to get the PDF page. E.g. if PDF page 5 = book page 1, set offset to 4.">
     </div>` : "";
 
   const fogSection = isMapLevel ? `
@@ -1053,6 +1076,10 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
               const journalUuid = el.querySelector("#dlg-hex-journal-uuid")?.value.trim();
               if (journalUuid) result.data.hexJournalId = journalUuid;
               else delete result.data.hexJournalId;
+              const pdfSrc = el.querySelector("#dlg-pdf-src")?.value.trim() ?? "";
+              if (pdfSrc) result.data.pdfSrc = pdfSrc; else delete result.data.pdfSrc;
+              result.data.pdfOffsetEnabled = el.querySelector("#dlg-pdf-offset-enabled")?.checked ?? false;
+              result.data.pdfOffset = parseInt(el.querySelector("#dlg-pdf-offset")?.value) || 0;
               const statusRows = [...el.querySelectorAll("#dlg-status-list .cm-status-row")];
               const statusOpts = statusRows.map((r, idx) => {
                 const opt = {
@@ -1264,6 +1291,28 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
             },
             default: "create",
           }, { width: 320, classes: ["cm-config-dialog-app"] }).render(true);
+        });
+
+        // ── PDF source controls ───────────────────────────────────────────────
+        const pdfSrcInput      = el.querySelector("#dlg-pdf-src");
+        const pdfOffsetCb      = el.querySelector("#dlg-pdf-offset-enabled");
+        const pdfOffsetInput   = el.querySelector("#dlg-pdf-offset");
+
+        el.querySelector("#dlg-pdf-src-browse")?.addEventListener("click", () => {
+          new FilePicker({ type: "any", callback: (path) => { if (pdfSrcInput) pdfSrcInput.value = path; } }).render(true);
+        });
+
+        el.querySelector("#dlg-pdf-preview")?.addEventListener("click", () => {
+          const src = pdfSrcInput?.value.trim();
+          if (!src) { ui.notifications.warn("No PDF file set."); return; }
+          const offset = (pdfOffsetCb?.checked ? parseInt(pdfOffsetInput?.value) || 0 : 0);
+          const absFile = src.startsWith("http") ? src : `${location.origin}/${src.replace(/^\//, "")}`;
+          const url = `/scripts/pdfjs/web/viewer.html?file=${encodeURIComponent(absFile)}#page=${Math.max(1, 1 + offset)}`;
+          window.open(url, "_blank");
+        });
+
+        pdfOffsetCb?.addEventListener("change", () => {
+          if (pdfOffsetInput) pdfOffsetInput.disabled = !pdfOffsetCb.checked;
         });
 
         // ── Status options CRUD + drag-to-reorder ────────────────────────────

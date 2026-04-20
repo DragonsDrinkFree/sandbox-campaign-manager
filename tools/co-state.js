@@ -36,5 +36,7 @@ export const CO = {
     lockedLocationId:  null,
     hoverLocationId:   null,
     currentLocationId: null,
+    // PDF viewer state
+    pdfPageIdx: 0,   // index into the current page list
   },
 };

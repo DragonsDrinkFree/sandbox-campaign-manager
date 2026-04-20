@@ -918,6 +918,31 @@ function _openMapConfig(panel) {
           </div>
         </div>
 
+        <!-- ── PDF Source ── -->
+        <div class="cm-config-section-title">PDF Source</div>
+        <div class="cm-config-row">
+          <label>PDF File</label>
+          <div class="cm-pdf-src-group">
+            <input id="em-cfg-pdf-src" type="text" placeholder="path/to/sourcebook.pdf"
+              value="${escHtml(cfg.pdfSrc ?? "")}">
+            <button id="em-cfg-pdf-browse" class="cm-journal-pick-btn" type="button" title="Browse files">
+              <i class="fa-solid fa-folder-open"></i>
+            </button>
+            <button id="em-cfg-pdf-preview" class="cm-journal-pick-btn" type="button" title="Preview page 1">
+              <i class="fa-solid fa-eye"></i>
+            </button>
+          </div>
+        </div>
+        <div class="cm-config-row">
+          <label>
+            <input type="checkbox" id="em-cfg-pdf-offset-enabled" ${cfg.pdfOffsetEnabled ? "checked" : ""}>
+            Page Offset
+          </label>
+          <input id="em-cfg-pdf-offset" type="number" value="${cfg.pdfOffset ?? 0}"
+            class="cm-pdf-offset-input" ${cfg.pdfOffsetEnabled ? "" : "disabled"}
+            title="Added to logical page numbers to get the PDF page.">
+        </div>
+
         <!-- ── Encounter Tables ── -->
         <div class="cm-config-section-title">${game.i18n.localize("CM.Config.EncounterTables")}</div>
         <div class="cm-encounter-section">
@@ -935,6 +960,10 @@ function _openMapConfig(panel) {
           const uuid = el.querySelector("#em-cfg-journal-uuid")?.value.trim();
           const updated = foundry.utils.deepClone(cfg);
           if (uuid) updated.journalId = uuid; else delete updated.journalId;
+          const pdfSrc = el.querySelector("#em-cfg-pdf-src")?.value.trim() ?? "";
+          if (pdfSrc) updated.pdfSrc = pdfSrc; else delete updated.pdfSrc;
+          updated.pdfOffsetEnabled = el.querySelector("#em-cfg-pdf-offset-enabled")?.checked ?? false;
+          updated.pdfOffset = parseInt(el.querySelector("#em-cfg-pdf-offset")?.value) || 0;
           updated.encounters = readEncounterRows(el.querySelector("#em-cfg-enc-list"));
           await _saveExplConfig(updated);
           // Re-sync now that journal may have changed
@@ -977,6 +1006,27 @@ function _openMapConfig(panel) {
 
       el.querySelector("#em-cfg-journal-new")?.addEventListener("click", () => {
         _promptCreateJournal((journal) => { jUuid.value = journal.uuid; _resolveJ(); });
+      });
+
+      // ── PDF source controls ─────────────────────────────────────────────
+      const pdfSrcInput    = el.querySelector("#em-cfg-pdf-src");
+      const pdfOffsetCb    = el.querySelector("#em-cfg-pdf-offset-enabled");
+      const pdfOffsetInput = el.querySelector("#em-cfg-pdf-offset");
+
+      el.querySelector("#em-cfg-pdf-browse")?.addEventListener("click", () => {
+        new FilePicker({ type: "any", callback: (path) => { if (pdfSrcInput) pdfSrcInput.value = path; } }).render(true);
+      });
+
+      el.querySelector("#em-cfg-pdf-preview")?.addEventListener("click", () => {
+        const src = pdfSrcInput?.value.trim();
+        if (!src) { ui.notifications.warn("No PDF file set."); return; }
+        const offset = (pdfOffsetCb?.checked ? parseInt(pdfOffsetInput?.value) || 0 : 0);
+        const absFile = src.startsWith("http") ? src : `${location.origin}/${src.replace(/^\//, "")}`;
+        window.open(`/scripts/pdfjs/web/viewer.html?file=${encodeURIComponent(absFile)}#page=${Math.max(1, 1 + offset)}`, "_blank");
+      });
+
+      pdfOffsetCb?.addEventListener("change", () => {
+        if (pdfOffsetInput) pdfOffsetInput.disabled = !pdfOffsetCb.checked;
       });
 
       _wireEncounterSection(el, "#em-cfg-enc-list", "#em-cfg-enc-add", cfg.encounters ?? []);
@@ -1040,6 +1090,11 @@ function _editZone(panel, id) {
           <input id="em-zone-color" type="color" value="${z.color ?? "#6688aa"}">
         </div>
         ${journalLinkHtml}
+        <div class="cm-config-row">
+          <label>PDF Pages</label>
+          <input id="em-zone-pdf-pages" type="text" placeholder="e.g. 41-43, 56"
+            value="${escHtml(z.pdfPages ?? "")}" style="flex:1">
+        </div>
 
         <div class="cm-config-section-title">${game.i18n.localize("CM.Config.EncounterTables")}</div>
         <div class="cm-encounter-section">
@@ -1058,6 +1113,7 @@ function _editZone(panel, id) {
           const newName = el.querySelector("#em-zone-name")?.value.trim() || z.name;
           zones[id].name       = newName;
           zones[id].color      = el.querySelector("#em-zone-color")?.value;
+          zones[id].pdfPages   = el.querySelector("#em-zone-pdf-pages")?.value.trim() || "";
           zones[id].encounters = readEncounterRows(el.querySelector("#em-zone-enc-list"));
           await _saveZones(zones);
 
@@ -1164,6 +1220,11 @@ function _editRoom(panel, id) {
           <input id="em-room-color" type="color" value="${r.color ?? "#aa8866"}">
         </div>
         ${journalLinkHtml}
+        <div class="cm-config-row">
+          <label>PDF Pages</label>
+          <input id="em-room-pdf-pages" type="text" placeholder="e.g. 100-101"
+            value="${escHtml(r.pdfPages ?? "")}" style="flex:1">
+        </div>
 
         <div class="cm-config-section-title">${game.i18n.localize("CM.Config.EncounterTables")}</div>
         <div class="cm-encounter-section">
@@ -1182,6 +1243,7 @@ function _editRoom(panel, id) {
           const newName = el.querySelector("#em-room-name")?.value.trim() || r.name;
           rooms[id].name       = newName;
           rooms[id].color      = el.querySelector("#em-room-color")?.value;
+          rooms[id].pdfPages   = el.querySelector("#em-room-pdf-pages")?.value.trim() || "";
           rooms[id].encounters = readEncounterRows(el.querySelector("#em-room-enc-list"));
           await _saveRooms(rooms);
 

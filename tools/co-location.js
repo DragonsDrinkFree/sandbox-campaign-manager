@@ -8,7 +8,7 @@ import {
   getHexData, setHexData, addHexNote, getMapStatusOptions, getDefaultStatusId, getHexStatusForParty,
 } from "./map-manager.js";
 import { getCurrentLevelCells } from "./exploration-painter.js";
-import { escHtml, escAttr, safeFromUuid, enterToSave } from "./utils.js";
+import { escHtml, escAttr, safeFromUuid, enterToSave, parsePdfPages, pdfViewerUrl } from "./utils.js";
 import { getActiveParty, getActivePartyId } from "./party-manager.js";
 import { getSessions, saveSessions, newNoteId } from "./session-manager.js";
 import { getActiveSession, refreshNotesList, formatWorldTime } from "./co-sessions.js";
@@ -34,6 +34,7 @@ function _locationTabHTML() {
   const modeTitle = { party: "Tracking party token", hover: "Ctrl held — hovering", locked: "Locked to hex" }[modeCls] ?? "";
   const jActive = CO.loc.activeSubTab === "journal";
   const nActive = CO.loc.activeSubTab === "notes";
+  const pActive = CO.loc.activeSubTab === "pdf";
   return `
     <div class="cm-co-lv-wrap">
       <!-- Mode bar -->
@@ -82,6 +83,7 @@ function _locationTabHTML() {
       <div class="cm-lv-tabbar">
         <button class="cm-lv-tab ${jActive ? "active" : ""}" data-co-lv-tab="journal">Journal</button>
         <button class="cm-lv-tab ${nActive ? "active" : ""}" data-co-lv-tab="notes">Notes</button>
+        <button class="cm-lv-tab ${pActive ? "active" : ""}" data-co-lv-tab="pdf">PDF</button>
         <div class="cm-lv-tabbar-spacer"></div>
         <button class="cm-lv-add-note-btn" id="cm-co-lv-add-note-btn">
           <i class="fa-solid fa-plus"></i> Add Note
@@ -119,6 +121,24 @@ function _locationTabHTML() {
               <button class="cm-lv-note-cancel-btn" id="cm-co-lv-note-cancel">Cancel</button>
             </div>
           </div>
+        </div>
+
+        <div class="cm-lv-panel ${pActive ? "" : "cm-lv-hidden"}" data-co-lv-panel="pdf" id="cm-co-lv-pdf-panel">
+          <div class="cm-lv-pdf-bar">
+            <button class="cm-lv-pdf-link-btn" id="cm-co-lv-pdf-link" title="Set PDF pages for this hex">
+              <i class="fa-solid fa-file-pdf"></i> Pages
+            </button>
+            <span class="cm-lv-pdf-page-info" id="cm-co-lv-pdf-page-info"></span>
+            <div class="cm-lv-pdf-nav-group">
+              <button class="cm-lv-pdf-nav" id="cm-co-lv-pdf-prev" title="Previous page">
+                <i class="fa-solid fa-chevron-left"></i>
+              </button>
+              <button class="cm-lv-pdf-nav" id="cm-co-lv-pdf-next" title="Next page">
+                <i class="fa-solid fa-chevron-right"></i>
+              </button>
+            </div>
+          </div>
+          <iframe class="cm-lv-pdf-frame" id="cm-co-lv-pdf-frame" src="about:blank"></iframe>
         </div>
       </div>
     </div>`;
@@ -274,6 +294,29 @@ function _bindLocEvents(panel) {
       { journalPageUuid: null, name: null });
     _locRefreshDisplay();
   });
+
+  // PDF link button — set page range for this hex
+  panel.querySelector("#cm-co-lv-pdf-link")?.addEventListener("click", () => {
+    if (!CO.loc.currentHex) return;
+    _locShowPdfPagesPopup(CO.loc.currentHex.i, CO.loc.currentHex.j, panel);
+  });
+
+  // PDF prev / next
+  panel.querySelector("#cm-co-lv-pdf-prev")?.addEventListener("click", () => {
+    if (!CO.loc.currentHex) return;
+    const info = _locGetOverlandPdfPages(CO.loc.currentHex.i, CO.loc.currentHex.j);
+    if (!info) return;
+    CO.loc.pdfPageIdx = Math.max(0, CO.loc.pdfPageIdx - 1);
+    _locRenderPdf(panel, info);
+  });
+
+  panel.querySelector("#cm-co-lv-pdf-next")?.addEventListener("click", () => {
+    if (!CO.loc.currentHex) return;
+    const info = _locGetOverlandPdfPages(CO.loc.currentHex.i, CO.loc.currentHex.j);
+    if (!info) return;
+    CO.loc.pdfPageIdx = Math.min(info.pages.length - 1, CO.loc.pdfPageIdx + 1);
+    _locRenderPdf(panel, info);
+  });
 }
 
 // ── Location display refresh ───────────────────────────────────────────────────
@@ -303,6 +346,8 @@ function _locRefreshDisplay() {
   if (_isExplorScene()) { _locRefreshDisplayExploration(); return; }
 
   const hex = _locResolveHex();
+  const hexKey = hex ? `${hex.i},${hex.j}` : null;
+  if (CO.loc._pdfKey !== hexKey) { CO.loc._pdfKey = hexKey; CO.loc.pdfPageIdx = 0; CO.loc._pdfFrameUrl = null; }
   CO.loc.currentHex = hex;
   if (!hex) { _locShowEmpty(); return; }
 
@@ -352,9 +397,10 @@ function _locRefreshDisplay() {
   // Status
   _locPopulateStatus(panel, statusOpts, getHexStatusForParty(hexData, getActivePartyId()) ?? "");
 
-  // Journal / Notes
+  // Journal / Notes / PDF
   _locRenderJournal(panel, hexData.journalPageUuid ?? null);
   _locRenderNotes(panel, hexData.notes ?? []);
+  _locRenderPdf(panel, _locGetOverlandPdfPages(i, j));
 }
 
 // Re-export for shell
@@ -696,6 +742,7 @@ function _locationTabHTMLExploration() {
   const modeTitle = { party: "Tracking party", hover: "Ctrl held — hovering", locked: "Locked to location" }[modeCls] ?? "";
   const jActive = CO.loc.activeSubTab === "journal";
   const nActive = CO.loc.activeSubTab === "notes";
+  const pActive = CO.loc.activeSubTab === "pdf";
   return `
     <div class="cm-co-lv-wrap">
       <!-- Mode bar -->
@@ -729,6 +776,7 @@ function _locationTabHTMLExploration() {
       <div class="cm-lv-tabbar">
         <button class="cm-lv-tab ${jActive ? "active" : ""}" data-co-lv-tab="journal">Journal</button>
         <button class="cm-lv-tab ${nActive ? "active" : ""}" data-co-lv-tab="notes">Notes</button>
+        <button class="cm-lv-tab ${pActive ? "active" : ""}" data-co-lv-tab="pdf">PDF</button>
         <div class="cm-lv-tabbar-spacer"></div>
         <div class="cm-lv-explo-note-btns">
           <button class="cm-lv-add-note-btn" data-note-type="map" title="Add Map Note">
@@ -772,6 +820,21 @@ function _locationTabHTMLExploration() {
               <button class="cm-lv-note-cancel-btn" id="cm-co-lv-note-cancel">Cancel</button>
             </div>
           </div>
+        </div>
+
+        <div class="cm-lv-panel ${pActive ? "" : "cm-lv-hidden"}" data-co-lv-panel="pdf" id="cm-co-lv-pdf-panel">
+          <div class="cm-lv-pdf-bar">
+            <span class="cm-lv-pdf-page-info" id="cm-co-lv-pdf-page-info"></span>
+            <div class="cm-lv-pdf-nav-group">
+              <button class="cm-lv-pdf-nav" id="cm-co-lv-pdf-prev" title="Previous page">
+                <i class="fa-solid fa-chevron-left"></i>
+              </button>
+              <button class="cm-lv-pdf-nav" id="cm-co-lv-pdf-next" title="Next page">
+                <i class="fa-solid fa-chevron-right"></i>
+              </button>
+            </div>
+          </div>
+          <iframe class="cm-lv-pdf-frame" id="cm-co-lv-pdf-frame" src="about:blank"></iframe>
         </div>
       </div>
     </div>`;
@@ -882,6 +945,21 @@ function _bindLocEventsExploration(panel) {
     if (!uuid) return;
     fromUuidSync(uuid)?.sheet?.render(true);
   });
+
+  // PDF prev / next
+  panel.querySelector("#cm-co-lv-pdf-prev")?.addEventListener("click", () => {
+    const info = _explorationGetPdfPages(CO.loc.currentLocationId);
+    if (!info) return;
+    CO.loc.pdfPageIdx = Math.max(0, CO.loc.pdfPageIdx - 1);
+    _locRenderPdf(panel, info);
+  });
+
+  panel.querySelector("#cm-co-lv-pdf-next")?.addEventListener("click", () => {
+    const info = _explorationGetPdfPages(CO.loc.currentLocationId);
+    if (!info) return;
+    CO.loc.pdfPageIdx = Math.min(info.pages.length - 1, CO.loc.pdfPageIdx + 1);
+    _locRenderPdf(panel, info);
+  });
 }
 
 // ── Exploration display refresh ────────────────────────────────────────────────
@@ -891,6 +969,7 @@ function _locRefreshDisplayExploration() {
   if (!panel || CO.activeTab !== "location" || !CO.visible) return;
 
   const locationId = _locResolveLocation();
+  if (CO.loc._pdfKey !== locationId) { CO.loc._pdfKey = locationId; CO.loc.pdfPageIdx = 0; CO.loc._pdfFrameUrl = null; }
   CO.loc.currentLocationId = locationId;
   const locations = canvas.scene?.getFlag(MODULE_ID, "rooms") ?? {};
   const loc       = locationId ? locations[locationId] : null;
@@ -927,6 +1006,9 @@ function _locRefreshDisplayExploration() {
   const zoneNotes = zone ? (zones[zone.id]?.notes ?? []) : [];
   const locNotes  = loc.notes ?? [];
   _locRenderExplorationNotes(panel, mapNotes, zoneNotes, locNotes);
+
+  // PDF
+  _locRenderPdf(panel, _explorationGetPdfPages(locationId));
 }
 
 function _locShowEmptyExploration() {
@@ -940,6 +1022,91 @@ function _locShowEmptyExploration() {
   if (zName)   zName.textContent     = "—";
   _locRenderJournal(panel, null, true);
   _locRenderExplorationNotes(panel, [], [], []);
+}
+
+// ── PDF helpers ────────────────────────────────────────────────────────────────
+
+function _locGetOverlandPdfPages(i, j) {
+  const cfg = getMapConfig();
+  if (!cfg.pdfSrc) return null;
+  const hexData = getHexData(i, j);
+  const pages   = parsePdfPages(hexData.pdfPages ?? "");
+  if (!pages.length) return null;
+  return { pdfSrc: cfg.pdfSrc, pdfOffset: cfg.pdfOffsetEnabled ? (cfg.pdfOffset ?? 0) : 0, pages };
+}
+
+function _explorationGetPdfPages(locationId) {
+  const cfg = canvas.scene?.getFlag(MODULE_ID, "explorationConfig") ?? {};
+  if (!cfg.pdfSrc) return null;
+  const pdfOffset = cfg.pdfOffsetEnabled ? (cfg.pdfOffset ?? 0) : 0;
+  const zone      = _getZoneForLocation(locationId);
+  const loc       = locationId ? (canvas.scene?.getFlag(MODULE_ID, "rooms") ?? {})[locationId] : null;
+  const zonePages = parsePdfPages(zone?.pdfPages ?? "");
+  const locPages  = parsePdfPages(loc?.pdfPages ?? "");
+  const merged    = [...new Set([...zonePages, ...locPages])].sort((a, b) => a - b);
+  if (!merged.length) return null;
+  return { pdfSrc: cfg.pdfSrc, pdfOffset, pages: merged };
+}
+
+function _locRenderPdf(panel, pdfInfo) {
+  const frame   = panel.querySelector("#cm-co-lv-pdf-frame");
+  const infoEl  = panel.querySelector("#cm-co-lv-pdf-page-info");
+  const prevBtn = panel.querySelector("#cm-co-lv-pdf-prev");
+  const nextBtn = panel.querySelector("#cm-co-lv-pdf-next");
+
+  if (!pdfInfo || !pdfInfo.pages.length) {
+    if (frame)   { frame.src = "about:blank"; CO.loc._pdfFrameUrl = null; }
+    if (infoEl)  infoEl.textContent = "No PDF pages set";
+    if (prevBtn) prevBtn.disabled   = true;
+    if (nextBtn) nextBtn.disabled   = true;
+    return;
+  }
+
+  const { pdfSrc, pdfOffset, pages } = pdfInfo;
+  const idx = Math.min(Math.max(0, CO.loc.pdfPageIdx), pages.length - 1);
+  CO.loc.pdfPageIdx = idx;
+
+  // Only load the iframe when the URL actually changes (location change or explicit nav)
+  const url = pdfViewerUrl(pdfSrc, pages[idx], pdfOffset);
+  if (frame && CO.loc._pdfFrameUrl !== url) { CO.loc._pdfFrameUrl = url; frame.src = url; }
+
+  if (infoEl)  infoEl.textContent = `p.${pages[idx]}  (${idx + 1} / ${pages.length})`;
+  if (prevBtn) prevBtn.disabled   = idx <= 0;
+  if (nextBtn) nextBtn.disabled   = idx >= pages.length - 1;
+}
+
+function _locShowPdfPagesPopup(i, j, panel) {
+  const existing = getHexData(i, j).pdfPages ?? "";
+  const dlg = new Dialog({
+    title: "Set PDF Pages",
+    content: `
+      <div style="padding:8px 4px">
+        <p style="margin:0 0 8px;font-size:12px;color:#aaa">
+          Page range for this hex, e.g. <code>41-43, 56</code>
+        </p>
+        <input id="cm-pdf-pages-input" type="text" value="${escHtml(existing)}"
+          style="width:100%;background:#0c0c0c;border:1px solid #3a3a3a;color:#bbb;padding:4px 6px;border-radius:3px;font-size:12px"
+          placeholder="e.g. 41-43, 56">
+      </div>`,
+    buttons: {
+      save: {
+        icon: '<i class="fa-solid fa-floppy-disk"></i>', label: "Save",
+        callback: async (jqHtml) => {
+          const el    = jqHtml[0] ?? jqHtml;
+          const pages = el.querySelector("#cm-pdf-pages-input")?.value.trim() ?? "";
+          await setHexData(i, j, { pdfPages: pages });
+          CO.loc.pdfPageIdx = 0;
+          _locRefreshDisplay();
+        },
+      },
+      cancel: { icon: '<i class="fa-solid fa-xmark"></i>', label: "Cancel" },
+    },
+    default: "save",
+  }, { width: 340, classes: ["dialog", "cm-dark-dialog"] });
+  dlg.render(true);
+  Hooks.once("renderDialog", (app) => {
+    if (app === dlg) app.element?.find("#cm-pdf-pages-input")?.[0]?.select();
+  });
 }
 
 function _locRenderExplorationNotes(panel, mapNotes, zoneNotes, locNotes) {

@@ -2443,3 +2443,33 @@
   border-color: #4a8a4a;
   color: #8ac88a;
 }
+
+/* ── PDF source section (map config dialog) ── */
+.cm-pdf-src-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1;
+}
+
+.cm-pdf-src-group input[type="text"] {
+  flex: 1;
+  background: #0c0c0c;
+  border: 1px solid #3a3a3a;
+  border-radius: 3px;
+  color: #bbb;
+  padding: 3px 6px;
+  font-size: 11px;
+}
+
+.cm-pdf-offset-input {
+  width: 70px !important;
+  background: #0c0c0c;
+  border: 1px solid #3a3a3a;
+  border-radius: 3px;
+  color: #bbb;
+  padding: 3px 6px;
+  font-size: 11px;
+}
+
+.cm-pdf-offset-input:disabled { opacity: 0.4; }
