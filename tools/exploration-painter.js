@@ -616,6 +616,20 @@ export function getCurrentLevelCells(flagKey) {
   return _extractLevelCells(fullMap, EP.currentLevel);
 }
 
+/**
+ * Resolve the zone and location IDs painted at a world-space point on the
+ * currently active level.  Returns `{ zoneId, roomId }` with either field
+ * null if no paint cell is present.
+ */
+export function getEntityAtPoint(x, y) {
+  const cx = _cellSnap(x);
+  const cy = _cellSnap(y);
+  const key = _cellKey(cx, cy);
+  const zoneMap = getCurrentLevelCells("explorationZoneCells");
+  const roomMap = getCurrentLevelCells("explorationLocationCells");
+  return { zoneId: zoneMap[key] ?? null, roomId: roomMap[key] ?? null };
+}
+
 
 // ── Visibility toggles ────────────────────────────────────────────────────────
 

@@ -11,10 +11,14 @@ import { toggleMapManagerUI, refreshPanelLists, closeMapManagerUI,
 import { getActiveParty, getActivePartyId, getParties, saveParties, getPartyConfig } from "./tools/party-manager.js";
 import { startEncounterWatcher }                          from "./tools/encounter-manager.js";
 import { runMigrationsIfNeeded }                          from "./tools/migrations.js";
-import { toggleExplorationManagerUI, closeExplorationManagerUI } from "./tools/exploration-manager.js";
+import {
+  toggleExplorationManagerUI, closeExplorationManagerUI,
+  getResolvedExplorationConfig, getZones, getRooms,
+} from "./tools/exploration-manager.js";
 import {
   initExplorationPainter, destroyExplorationPainter,
   renderExplorationPaint, reloadExplorationPaintFromFlags,
+  getEntityAtPoint,
 } from "./tools/exploration-painter.js";
 import {
   MODULE_ID,
@@ -263,7 +267,15 @@ Hooks.once("ready", async () => {
   await runMigrationsIfNeeded();
   _prevActivePartyId = getActivePartyId();
   if (_isOverlandScene()) { game.settings.set(MODULE_ID, "trackerActive", true); _startTracker(); }
-  startEncounterWatcher({ getResolvedConfig });
+  startEncounterWatcher({
+    getResolvedConfig,
+    getResolvedExplorationConfig,
+    getSceneSettings,
+    getEntityAtPoint,
+    getZones,
+    getRooms,
+    getActiveParty,
+  });
 });
 
 // ── Canvas hooks ──────────────────────────────────────────────────────────────

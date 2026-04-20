@@ -5,8 +5,9 @@
    ============================================================ */
 
 import { MODULE_ID } from "./map-manager.js";
+import { migrateEncounterArray } from "./encounter-ui.js";
 
-export const CURRENT_SCHEMA_VERSION = 2;
+export const CURRENT_SCHEMA_VERSION = 3;
 
 // ── Migration functions ───────────────────────────────────────────────────────
 // Each function migrates from the previous version to the named version.
@@ -115,6 +116,60 @@ async function _migrate_v2() {
   }
 }
 
+// v2 → v3: exploration encounter entries converted from {type, trigger} to
+// unified {primary, tableType, eventType} shape shared with overland.
+async function _migrate_v3() {
+  for (const scene of game.scenes) {
+    const updates = {};
+
+    // explorationConfig (map-level)
+    const cfg = scene.getFlag(MODULE_ID, "explorationConfig");
+    if (cfg?.encounters) {
+      updates[`flags.${MODULE_ID}.explorationConfig`] = {
+        ...cfg,
+        encounters: migrateEncounterArray(cfg.encounters),
+      };
+    }
+
+    // zones
+    const zones = scene.getFlag(MODULE_ID, "zones");
+    if (zones) {
+      const updated = {};
+      let changed = false;
+      for (const [id, zone] of Object.entries(zones)) {
+        if (zone?.encounters) {
+          updated[id] = { ...zone, encounters: migrateEncounterArray(zone.encounters) };
+          changed = true;
+        } else {
+          updated[id] = zone;
+        }
+      }
+      if (changed) updates[`flags.${MODULE_ID}.zones`] = updated;
+    }
+
+    // rooms (locations)
+    const rooms = scene.getFlag(MODULE_ID, "rooms");
+    if (rooms) {
+      const updated = {};
+      let changed = false;
+      for (const [id, room] of Object.entries(rooms)) {
+        if (room?.encounters) {
+          updated[id] = { ...room, encounters: migrateEncounterArray(room.encounters) };
+          changed = true;
+        } else {
+          updated[id] = room;
+        }
+      }
+      if (changed) updates[`flags.${MODULE_ID}.rooms`] = updated;
+    }
+
+    if (Object.keys(updates).length) {
+      await scene.update(updates);
+      console.log(`SCM | v3 migration: exploration encounters unified on scene "${scene.name}"`);
+    }
+  }
+}
+
 // ── Runner ────────────────────────────────────────────────────────────────────
 
 export async function runMigrationsIfNeeded() {
@@ -126,6 +181,7 @@ export async function runMigrationsIfNeeded() {
 
   if (stored < 1) await _migrate_v1();
   if (stored < 2) await _migrate_v2();
+  if (stored < 3) await _migrate_v3();
 
   await game.settings.set(MODULE_ID, "schemaVersion", CURRENT_SCHEMA_VERSION);
   console.log(`SCM | Migration complete. Schema version: ${CURRENT_SCHEMA_VERSION}`);

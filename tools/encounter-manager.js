@@ -38,6 +38,17 @@ function _crossedCheckTime(prevTime, worldTime, secsPerDay, checkOffset) {
   return false;
 }
 
+// ── Per-turn boundary crossing detector ───────────────────────────────────────
+// Returns true if worldTime crossed at least one multiple of secsPerTurn
+// (counted from worldTime=0) since prevTime.
+
+function _crossedTurnTime(prevTime, worldTime, secsPerTurn) {
+  if (secsPerTurn <= 0) return false;
+  const prevTurn = Math.floor(prevTime  / secsPerTurn);
+  const currTurn = Math.floor(worldTime / secsPerTurn);
+  return currTurn > prevTurn;
+}
+
 // ── Core roll ─────────────────────────────────────────────────────────────────
 // enc: { uuid, die?, threshold?, frequency, checkHour, inheritedFrom }
 // ctx: { tokenName, locationLabel }
@@ -253,94 +264,147 @@ function _tokenCenter(doc, x, y) {
 
 // ── Watcher ───────────────────────────────────────────────────────────────────
 
-export function startEncounterWatcher({ getResolvedConfig }) {
+/**
+ * Resolve the encounter config + label context for a token position.
+ * Returns { resolved, ctx } — context includes tokenName + locationLabel,
+ * or null when the scene isn't configured for encounter watching.
+ */
+function _resolveForToken(tokenDoc, x, y, deps) {
+  const sceneSettings = deps.getSceneSettings?.() ?? {};
+  const sceneType     = sceneSettings.sceneType;
+
+  if (sceneType === "exploration") {
+    if (!deps.getEntityAtPoint || !deps.getResolvedExplorationConfig) return null;
+    const c = _tokenCenter(tokenDoc, x, y);
+    const { zoneId, roomId } = deps.getEntityAtPoint(c.x, c.y);
+    const resolved = deps.getResolvedExplorationConfig(zoneId, roomId);
+    const zones = deps.getZones?.() ?? {};
+    const rooms = deps.getRooms?.() ?? {};
+    const roomName = roomId ? (rooms[roomId]?.name ?? null) : null;
+    const zoneName = zoneId ? (zones[zoneId]?.name ?? null) : null;
+    const locationLabel = roomName ?? zoneName ?? "Unknown";
+    return { resolved, ctx: { tokenName: tokenDoc.name, locationLabel } };
+  }
+
+  // Overland (default)
+  if (!deps.getResolvedConfig) return null;
+  const c   = _tokenCenter(tokenDoc, x, y);
+  const off = canvas.grid.getOffset(c);
+  const resolved = deps.getResolvedConfig(off.i, off.j);
+  return {
+    resolved,
+    ctx: {
+      tokenName:     tokenDoc.name,
+      locationLabel: resolved.hexName || `[${off.i},${off.j}]`,
+    },
+  };
+}
+
+// ── Group-token resolver ──────────────────────────────────────────────────────
+// Returns a single token representing the party's position for group rolls.
+// Prefers the active party's designated token; falls back to the first
+// non-hidden player-owned token; returns null if the scene has no party presence.
+
+function _groupToken(deps) {
+  const partyTokenId = deps.getActiveParty?.()?.partyTokenId ?? null;
+  const placeable = canvas.tokens?.placeables ?? [];
+
+  // 1. Designated party token
+  if (partyTokenId) {
+    const t = placeable.find(t => t.id === partyTokenId);
+    if (t) return t;
+  }
+
+  // 2. First player-owned non-hidden token
+  const pc = placeable.find(t => !t.document.hidden && t.document.hasPlayerOwner);
+  if (pc) return pc;
+
+  // 3. Any non-hidden token (overland party tokens are often GM-placed)
+  return placeable.find(t => !t.document.hidden) ?? null;
+}
+
+// ── Party-owned token guard ───────────────────────────────────────────────────
+// Returns true if this token should trigger entering/leaving checks.
+// Fires for the designated party token, or any player-owned token when no
+// party token is set.
+
+function _isPartyToken(tokenDoc, deps) {
+  const partyTokenId = deps.getActiveParty?.()?.partyTokenId ?? null;
+  if (partyTokenId) return tokenDoc.id === partyTokenId;
+  return tokenDoc.hasPlayerOwner;
+}
+
+export function startEncounterWatcher(deps) {
   if (CM_EM.watcher) return;
 
-  // ── Daily ──────────────────────────────────────────────────────────────────
-  // Fires when world time crosses the per-entry check hour on any day.
-
+  // ── World-time driven checks (daily + per-turn) — one roll per group ──────
   const hookTime = Hooks.on("updateWorldTime", async (worldTime, delta) => {
     if (!game.user.isGM) return;
     if (!canvas?.scene)  return;
     if (delta <= 0)      return;
 
-    const hoursPerDay = game.settings.get("sandbox-campaign-manager", "hoursPerDay") ?? 24;
-    const secsPerDay  = hoursPerDay * 3600;
-    const prevTime    = worldTime - delta;
+    const token = _groupToken(deps);
+    if (!token) return;
 
-    const tokens = canvas.tokens?.placeables ?? [];
-    for (const token of tokens) {
-      const c   = _tokenCenter(token.document, token.x, token.y);
-      const off = canvas.grid.getOffset(c);
-      const resolved = getResolvedConfig(off.i, off.j);
-      const ctx = {
-        tokenName:     token.name,
-        locationLabel: resolved.hexName || `[${off.i},${off.j}]`,
-      };
+    const hoursPerDay    = game.settings.get("sandbox-campaign-manager", "hoursPerDay")    ?? 24;
+    const minutesPerTurn = game.settings.get("sandbox-campaign-manager", "minutesPerTurn") ?? 10;
+    const secsPerDay     = hoursPerDay    * 3600;
+    const secsPerTurn    = minutesPerTurn * 60;
+    const prevTime       = worldTime - delta;
 
-      // Primary — daily
-      if (resolved.primary?.frequency === "daily") {
-        const checkOffset = (resolved.primary.checkHour ?? 6) * 3600;
-        if (_crossedCheckTime(prevTime, worldTime, secsPerDay, checkOffset)) {
-          await rollEncounterCheck(resolved.primary, ctx, resolved.subtables ?? []);
-        }
-      }
+    const result = _resolveForToken(token.document, token.x, token.y, deps);
+    if (!result) return;
+    const { resolved, ctx } = result;
+    const all = [resolved.primary, ...(resolved.secondaries ?? [])].filter(Boolean);
 
-      // Secondaries — daily
-      for (const enc of resolved.secondaries ?? []) {
-        if (enc.frequency !== "daily") continue;
+    for (const enc of all) {
+      const ev = enc.eventType ?? enc.frequency;
+      if (ev === "daily") {
         const checkOffset = (enc.checkHour ?? 6) * 3600;
         if (_crossedCheckTime(prevTime, worldTime, secsPerDay, checkOffset)) {
+          await rollEncounterCheck(enc, ctx, resolved.subtables ?? []);
+        }
+      } else if (ev === "turn") {
+        if (_crossedTurnTime(prevTime, worldTime, secsPerTurn)) {
           await rollEncounterCheck(enc, ctx, resolved.subtables ?? []);
         }
       }
     }
   });
 
-  // ── Entering hex ───────────────────────────────────────────────────────────
-
+  // ── Entering — only the designated party token (or any PC when none set) ──
   const hookEnter = Hooks.on("updateToken", async (tokenDoc, changes) => {
     if (!game.user.isGM) return;
     if (changes.x === undefined && changes.y === undefined) return;
+    if (!_isPartyToken(tokenDoc, deps)) return;
 
-    const c   = _tokenCenter(tokenDoc, changes.x ?? tokenDoc.x, changes.y ?? tokenDoc.y);
-    const off = canvas.grid.getOffset(c);
-    const resolved = getResolvedConfig(off.i, off.j);
-    const ctx = {
-      tokenName:     tokenDoc.name,
-      locationLabel: resolved.hexName || `[${off.i},${off.j}]`,
-    };
+    const result = _resolveForToken(tokenDoc, changes.x ?? tokenDoc.x, changes.y ?? tokenDoc.y, deps);
+    if (!result) return;
+    const { resolved, ctx } = result;
+    const all = [resolved.primary, ...(resolved.secondaries ?? [])].filter(Boolean);
 
-    if (resolved.primary?.frequency === "entering") {
-      await rollEncounterCheck(resolved.primary, ctx, resolved.subtables ?? []);
-    }
-    for (const enc of resolved.secondaries ?? []) {
-      if (enc.frequency === "entering") {
+    for (const enc of all) {
+      const ev = enc.eventType ?? enc.frequency;
+      if (ev === "entering") {
         await rollEncounterCheck(enc, ctx, resolved.subtables ?? []);
       }
     }
   });
 
-  // ── Leaving hex ────────────────────────────────────────────────────────────
-
+  // ── Leaving — same guard as entering ─────────────────────────────────────
   const hookLeave = Hooks.on("preUpdateToken", (tokenDoc, changes) => {
     if (!game.user.isGM) return;
     if (changes.x === undefined && changes.y === undefined) return;
+    if (!_isPartyToken(tokenDoc, deps)) return;
 
-    const c   = _tokenCenter(tokenDoc, tokenDoc.x, tokenDoc.y);
-    const off = canvas.grid.getOffset(c);
-    const resolved = getResolvedConfig(off.i, off.j);
-    const ctx = {
-      tokenName:     tokenDoc.name,
-      locationLabel: resolved.hexName || `[${off.i},${off.j}]`,
-    };
+    const result = _resolveForToken(tokenDoc, tokenDoc.x, tokenDoc.y, deps);
+    if (!result) return;
+    const { resolved, ctx } = result;
+    const all = [resolved.primary, ...(resolved.secondaries ?? [])].filter(Boolean);
 
-    if (resolved.primary?.frequency === "leaving") {
-      rollEncounterCheck(resolved.primary, ctx, resolved.subtables ?? [])
-        .catch(e => console.error("SCM | Encounter check failed", e));
-    }
-    for (const enc of resolved.secondaries ?? []) {
-      if (enc.frequency === "leaving") {
+    for (const enc of all) {
+      const ev = enc.eventType ?? enc.frequency;
+      if (ev === "leaving") {
         rollEncounterCheck(enc, ctx, resolved.subtables ?? [])
           .catch(e => console.error("SCM | Encounter check failed", e));
       }

@@ -14,6 +14,13 @@ import {
   setZonesVisible, setLocationsVisible,
   clearEntityCells, clearLayerCells,
 } from "./exploration-painter.js";
+import {
+  makeEncounterRow,
+  showAddEncounterDialog,
+  readEncounterRows,
+  migrateEncounterEntry,
+  migrateEncounterArray,
+} from "./encounter-ui.js";
 
 // ── Scene flag helpers ─────────────────────────────────────────────────────────
 
@@ -68,26 +75,28 @@ async function _saveExplConfig(cfg) { return _setFlag("explorationConfig", cfg);
 
 // ── Encounter resolution helpers ───────────────────────────────────────────────
 
-/** Returns the first primary encounter entry from an encounters array, or null. */
+/** Migrate + tag every entry with the level it came from. */
+function _encsFrom(cfg, level) {
+  const arr = migrateEncounterArray(cfg?.encounters ?? []);
+  return arr.map(e => ({ ...e, inheritedFrom: e.inheritedFrom ?? level, frequency: e.eventType }));
+}
+
 function _findPrimary(encounters = []) {
-  return encounters.find(e => e.primary === true || e.type === "primary") ?? null;
+  return encounters.find(e => e.primary === true) ?? null;
 }
 
-/** Resolves the inherited primary encounter for a zone (from map level). */
 export function getZoneInheritedPrimary(zoneId) {
-  const mapPrimary = _findPrimary(getExplorationConfig().encounters ?? []);
-  return mapPrimary ?? null;
+  return _findPrimary(_encsFrom(getExplorationConfig(), "Map")) ?? null;
 }
 
-/** Resolves the inherited primary encounter for a location (zone → map). */
 export function getRoomInheritedPrimary(zoneId, roomId) {
-  const zone = getZones()[zoneId];
+  const zone = zoneId ? getZones()[zoneId] : null;
   if (zone) {
-    const zonePrimary = _findPrimary(zone.encounters ?? []);
-    if (zonePrimary) return { primary: zonePrimary, from: zone.name };
+    const zp = _findPrimary(_encsFrom(zone, zone.name ?? "Zone"));
+    if (zp) return { primary: zp, from: zone.name ?? "Zone" };
   }
-  const mapPrimary = _findPrimary(getExplorationConfig().encounters ?? []);
-  if (mapPrimary) return { primary: mapPrimary, from: "Map" };
+  const mp = _findPrimary(_encsFrom(getExplorationConfig(), "Map"));
+  if (mp) return { primary: mp, from: "Map" };
   return null;
 }
 
@@ -96,36 +105,23 @@ export function getRoomInheritedPrimary(zoneId, roomId) {
  * Precedence: Location primary → Zone primary → Map primary.
  */
 export function getResolvedExplorationConfig(zoneId, roomId) {
-  const mapCfg  = getExplorationConfig();
-  const zone    = zoneId ? getZones()[zoneId] : null;
-  const room    = roomId ? getRooms()[roomId] : null;
+  const mapCfg = getExplorationConfig();
+  const zone   = zoneId ? getZones()[zoneId] : null;
+  const room   = roomId ? getRooms()[roomId] : null;
 
-  let primary = _findPrimary(mapCfg.encounters ?? []);
-  if (zone) {
-    const zp = _findPrimary(zone.encounters ?? []);
-    if (zp) primary = zp;
-  }
-  if (room) {
-    const rp = _findPrimary(room.encounters ?? []);
-    if (rp) primary = rp;
-  }
+  const mapEncs  = _encsFrom(mapCfg, "Map");
+  const zoneEncs = zone ? _encsFrom(zone, zone.name ?? "Zone") : [];
+  const roomEncs = room ? _encsFrom(room, room.name ?? "Location") : [];
 
-  const _isSecondary = (e) =>
-    e.primary !== true && e.type !== "primary" &&
-    e.eventType !== "subtable" && e.type !== "subTable";
-  const _isSubtable = (e) =>
-    e.eventType === "subtable" || e.type === "subTable";
+  let primary = _findPrimary(mapEncs);
+  const zp = _findPrimary(zoneEncs); if (zp) primary = zp;
+  const rp = _findPrimary(roomEncs); if (rp) primary = rp;
 
-  const secondaries = [
-    ...(mapCfg.encounters ?? []).filter(_isSecondary),
-    ...((zone?.encounters ?? []).filter(_isSecondary)),
-    ...((room?.encounters ?? []).filter(_isSecondary)),
-  ];
-  const subtables = [
-    ...(mapCfg.encounters ?? []).filter(_isSubtable),
-    ...((zone?.encounters ?? []).filter(_isSubtable)),
-    ...((room?.encounters ?? []).filter(_isSubtable)),
-  ];
+  const isSubtable  = e => e.eventType === "subtable";
+  const isSecondary = e => e.primary !== true && e.eventType !== "subtable";
+
+  const secondaries = [...mapEncs, ...zoneEncs, ...roomEncs].filter(isSecondary);
+  const subtables   = [...mapEncs, ...zoneEncs, ...roomEncs].filter(isSubtable);
 
   return { primary, secondaries, subtables };
 }
@@ -754,7 +750,7 @@ function _bindEvents(panel) {
         if (tool === "brush") EP.brushShape = btn.dataset.shape ?? "round";
       }
       panel.querySelector("#cm-paint-brush-row").style.display =
-        (!EP.erasing && EP.tool === "brush") ? "" : "none";
+        (EP.tool === "brush") ? "" : "none";
     });
   });
 
@@ -925,9 +921,7 @@ function _openMapConfig(panel) {
         <!-- ── Encounter Tables ── -->
         <div class="cm-config-section-title">${game.i18n.localize("CM.Config.EncounterTables")}</div>
         <div class="cm-encounter-section">
-          <div id="em-cfg-enc-list" class="cm-enc-list">
-            ${(cfg.encounters ?? []).map((enc, i) => _encounterRowHTML(enc, "map", i)).join("")}
-          </div>
+          <div id="em-cfg-enc-list" class="cm-enc-list"></div>
           <button id="em-cfg-enc-add" type="button" class="cm-enc-add-btn">
             <i class="fa-solid fa-plus"></i> ${game.i18n.localize("CM.Config.AddEncounterEntry")}
           </button>
@@ -941,7 +935,7 @@ function _openMapConfig(panel) {
           const uuid = el.querySelector("#em-cfg-journal-uuid")?.value.trim();
           const updated = foundry.utils.deepClone(cfg);
           if (uuid) updated.journalId = uuid; else delete updated.journalId;
-          updated.encounters = _readEncounterRows(el, "#em-cfg-enc-list", "map");
+          updated.encounters = readEncounterRows(el.querySelector("#em-cfg-enc-list"));
           await _saveExplConfig(updated);
           // Re-sync now that journal may have changed
           const panelEl = document.getElementById("cm-exploration-manager");
@@ -985,7 +979,7 @@ function _openMapConfig(panel) {
         _promptCreateJournal((journal) => { jUuid.value = journal.uuid; _resolveJ(); });
       });
 
-      _bindEncounterSection(el, "#em-cfg-enc-list", "map", "#em-cfg-enc-add");
+      _wireEncounterSection(el, "#em-cfg-enc-list", "#em-cfg-enc-add", cfg.encounters ?? []);
       Hooks.off("renderDialog", hookId);
     }
   });
@@ -993,134 +987,21 @@ function _openMapConfig(panel) {
 
 // ── Encounter table helpers ───────────────────────────────────────────────────
 
-const _ENC_TRIGGERS = [
-  { value: "enter", label: "Enter" },
-  { value: "leave", label: "Leave" },
-  { value: "turn",  label: "Per Turn" },
-  { value: "daily", label: "Daily" },
-];
-
-function _encounterRowHTML(enc = {}, level = "map", idx = 0) {
-  const type    = enc.type ?? "secondary";
-  const trigger = enc.trigger ?? "enter";
-
-  const typeOpts = [
-    { v: "primary",   l: game.i18n.localize("CM.Config.TypePrimary") },
-    { v: "subTable",  l: game.i18n.localize("CM.Config.TypeSubTable") },
-    { v: "secondary", l: game.i18n.localize("CM.Config.TypeSecondary") },
-  ].map(o => `<option value="${o.v}" ${type === o.v ? "selected" : ""}>${o.l}</option>`).join("");
-
-  const triggerOpts = _ENC_TRIGGERS
-    .map(t => `<option value="${t.value}" ${trigger === t.value ? "selected" : ""}>${t.label}</option>`)
-    .join("");
-
-  const isSubTable    = type === "subTable";
-  const showDailyHour = trigger === "daily";
-
-  if (isSubTable) {
-    return `<div class="cm-enc-row" data-idx="${idx}">
-      <select class="cm-enc-type">${typeOpts}</select>
-      <input class="cm-enc-uuid" type="text" value="${escHtml(enc.uuid ?? "")}"
-        placeholder="${game.i18n.localize("CM.Config.UuidPlaceholder")}">
-      <input class="cm-enc-keyword" type="text" value="${escHtml(enc.keyword ?? "")}"
-        placeholder="${game.i18n.localize("CM.Config.Keyword")}"
-        title="${game.i18n.localize("CM.Config.KeywordTitle")}">
-      <button class="cm-enc-delete" type="button">×</button>
-    </div>`;
-  }
-
-  return `<div class="cm-enc-row" data-idx="${idx}">
-    <select class="cm-enc-type">${typeOpts}</select>
-    <input class="cm-enc-uuid" type="text" value="${escHtml(enc.uuid ?? "")}"
-      placeholder="${game.i18n.localize("CM.Config.UuidPlaceholder")}">
-    <select class="cm-enc-trigger">${triggerOpts}</select>
-    <input class="cm-enc-die" type="text" value="${escHtml(enc.die ?? "")}"
-      placeholder="${game.i18n.localize("CM.Config.EncounterDiePlaceholder")}"
-      title="${game.i18n.localize("CM.Config.EncounterDieTitle")}">
-    <input class="cm-enc-threshold" type="text" value="${escHtml(enc.threshold ?? "")}"
-      placeholder="${game.i18n.localize("CM.Config.EncounterOnPlaceholder")}"
-      title="${game.i18n.localize("CM.Config.EncounterOnTitle")}">
-    <input class="cm-enc-checkhour" type="number" value="${enc.checkHour ?? 0}" min="0" max="47"
-      title="${game.i18n.localize("CM.Config.DailyHourTitle")}"
-      style="${showDailyHour ? "" : "display:none"}">
-    <button class="cm-enc-delete" type="button">×</button>
-  </div>`;
-}
-
-function _bindEncounterSection(el, listSel, level, addBtnSel) {
-  const list   = el.querySelector(listSel);
+// Populates the list from existing encounter data and wires the Add button.
+// Always allows the "Per Turn" event type — exploration maps only.
+function _wireEncounterSection(el, listSel, addBtnSel, existingEncs = []) {
+  const listEl = el.querySelector(listSel);
   const addBtn = el.querySelector(addBtnSel);
-  if (!list) return;
+  if (!listEl) return;
 
-  const _rebindRows = () => {
-    list.querySelectorAll(".cm-enc-row").forEach(row => {
-      row.querySelector(".cm-enc-delete")?.addEventListener("click", () => { row.remove(); });
+  const rowOpts = { listEl, isMapLevel: true, allowPerTurn: true };
 
-      row.querySelector(".cm-enc-type")?.addEventListener("change", (e) => {
-        const enc  = _readEncounterRow(row);
-        enc.type   = e.target.value;
-        const tmp  = document.createElement("div");
-        tmp.innerHTML = _encounterRowHTML(enc, level);
-        const newRow  = tmp.firstElementChild;
-        row.replaceWith(newRow);
-        _rebindRows();
-      });
-
-      row.querySelector(".cm-enc-trigger")?.addEventListener("change", (e) => {
-        const hourInput = row.querySelector(".cm-enc-checkhour");
-        if (hourInput) hourInput.style.display = e.target.value === "daily" ? "" : "none";
-      });
-
-      const uuidInput = row.querySelector(".cm-enc-uuid");
-      if (uuidInput) {
-        uuidInput.addEventListener("dragover",  e => { e.preventDefault(); uuidInput.classList.add("drag-over"); });
-        uuidInput.addEventListener("dragleave", () => uuidInput.classList.remove("drag-over"));
-        uuidInput.addEventListener("drop", (e) => {
-          e.preventDefault(); uuidInput.classList.remove("drag-over");
-          const data = TextEditor.getDragEventData(e);
-          if (data?.uuid) uuidInput.value = data.uuid;
-        });
-      }
-    });
-  };
-
-  _rebindRows();
-
-  addBtn?.addEventListener("click", () => {
-    const idx = list.querySelectorAll(".cm-enc-row").length;
-    const tmp = document.createElement("div");
-    tmp.innerHTML = _encounterRowHTML({ type: "secondary", trigger: "enter" }, level, idx);
-    list.appendChild(tmp.firstElementChild);
-    _rebindRows();
-  });
-}
-
-function _readEncounterRow(row) {
-  const type = row.querySelector(".cm-enc-type")?.value ?? "secondary";
-  const uuid = row.querySelector(".cm-enc-uuid")?.value.trim() ?? "";
-  if (type === "subTable") {
-    return { type, uuid, keyword: row.querySelector(".cm-enc-keyword")?.value.trim() ?? "" };
+  listEl.innerHTML = "";
+  for (const enc of migrateEncounterArray(existingEncs)) {
+    listEl.appendChild(makeEncounterRow(enc, rowOpts));
   }
-  const trigger = row.querySelector(".cm-enc-trigger")?.value ?? "enter";
-  return {
-    type,
-    uuid,
-    trigger,
-    die:       row.querySelector(".cm-enc-die")?.value.trim()                   ?? "",
-    threshold: row.querySelector(".cm-enc-threshold")?.value.trim()             ?? "",
-    checkHour: parseInt(row.querySelector(".cm-enc-checkhour")?.value ?? "0") || 0,
-  };
-}
 
-function _readEncounterRows(el, listSel, level) {
-  const list = el.querySelector(listSel);
-  if (!list) return [];
-  return [...list.querySelectorAll(".cm-enc-row")]
-    .map(row => _readEncounterRow(row))
-    .filter(enc => {
-      if (enc.type === "subTable") return !!(enc.uuid && enc.keyword);
-      return !!(enc.uuid || enc.die);
-    });
+  addBtn?.addEventListener("click", () => showAddEncounterDialog(rowOpts));
 }
 
 // ── Zone CRUD ─────────────────────────────────────────────────────────────────
@@ -1129,7 +1010,7 @@ function _editZone(panel, id) {
   const zones = foundry.utils.deepClone(getZones());
   const z = zones[id]; if (!z) return;
 
-  const mapPrimary = _findPrimary(getExplorationConfig().encounters ?? []);
+  const mapPrimary = _findPrimary(_encsFrom(getExplorationConfig(), "Map"));
   const inheritHtml = mapPrimary
     ? `<div class="cm-enc-inherited">
         <span class="cm-enc-inherited-label">${game.i18n.localize("CM.Config.InheritedFrom").replace("{from}", "Map")}:</span>
@@ -1163,9 +1044,7 @@ function _editZone(panel, id) {
         <div class="cm-config-section-title">${game.i18n.localize("CM.Config.EncounterTables")}</div>
         <div class="cm-encounter-section">
           ${inheritHtml}
-          <div id="em-zone-enc-list" class="cm-enc-list">
-            ${(z.encounters ?? []).map((enc, i) => _encounterRowHTML(enc, "zone", i)).join("")}
-          </div>
+          <div id="em-zone-enc-list" class="cm-enc-list"></div>
           <button id="em-zone-enc-add" type="button" class="cm-enc-add-btn">
             <i class="fa-solid fa-plus"></i> ${game.i18n.localize("CM.Config.AddEncounterEntry")}
           </button>
@@ -1179,7 +1058,7 @@ function _editZone(panel, id) {
           const newName = el.querySelector("#em-zone-name")?.value.trim() || z.name;
           zones[id].name       = newName;
           zones[id].color      = el.querySelector("#em-zone-color")?.value;
-          zones[id].encounters = _readEncounterRows(el, "#em-zone-enc-list", "zone");
+          zones[id].encounters = readEncounterRows(el.querySelector("#em-zone-enc-list"));
           await _saveZones(zones);
 
           // Rename the journal page if name changed
@@ -1202,7 +1081,7 @@ function _editZone(panel, id) {
     if (app === dlg) {
       const el = document.querySelector(".cm-config-dialog-app .cm-config-dialog");
       if (el) {
-        _bindEncounterSection(el, "#em-zone-enc-list", "zone", "#em-zone-enc-add");
+        _wireEncounterSection(el, "#em-zone-enc-list", "#em-zone-enc-add", z.encounters ?? []);
         el.querySelector("#em-zone-open-page")?.addEventListener("click", () => _openJournalPage(z.journalPageId));
       }
       Hooks.off("renderDialog", hookId);
@@ -1252,11 +1131,14 @@ function _editRoom(panel, id) {
   const rooms = foundry.utils.deepClone(getRooms());
   const r = rooms[id]; if (!r) return;
 
-  const mapPrimary = _findPrimary(getExplorationConfig().encounters ?? []);
-  const inheritHtml = mapPrimary
+  const inherited = getRoomInheritedPrimary(r.zoneId, id);
+  const inheritLabel = inherited
+    ? game.i18n.localize("CM.Config.InheritedFrom").replace("{from}", inherited.from)
+    : null;
+  const inheritHtml = inherited
     ? `<div class="cm-enc-inherited">
-        <span class="cm-enc-inherited-label">${game.i18n.localize("CM.Config.InheritedFrom").replace("{from}", "Map")}:</span>
-        <span class="cm-enc-inherited-uuid">${escHtml(mapPrimary.uuid || game.i18n.localize("CM.Config.NoInheritedPrimary"))}</span>
+        <span class="cm-enc-inherited-label">${inheritLabel}:</span>
+        <span class="cm-enc-inherited-uuid">${escHtml(inherited.primary.uuid || game.i18n.localize("CM.Config.NoInheritedPrimary"))}</span>
        </div>`
     : `<div class="cm-enc-inherited cm-enc-inherited--none">${game.i18n.localize("CM.Config.NoInheritedPrimary")}</div>`;
 
@@ -1286,9 +1168,7 @@ function _editRoom(panel, id) {
         <div class="cm-config-section-title">${game.i18n.localize("CM.Config.EncounterTables")}</div>
         <div class="cm-encounter-section">
           ${inheritHtml}
-          <div id="em-room-enc-list" class="cm-enc-list">
-            ${(r.encounters ?? []).map((enc, i) => _encounterRowHTML(enc, "room", i)).join("")}
-          </div>
+          <div id="em-room-enc-list" class="cm-enc-list"></div>
           <button id="em-room-enc-add" type="button" class="cm-enc-add-btn">
             <i class="fa-solid fa-plus"></i> ${game.i18n.localize("CM.Config.AddEncounterEntry")}
           </button>
@@ -1302,7 +1182,7 @@ function _editRoom(panel, id) {
           const newName = el.querySelector("#em-room-name")?.value.trim() || r.name;
           rooms[id].name       = newName;
           rooms[id].color      = el.querySelector("#em-room-color")?.value;
-          rooms[id].encounters = _readEncounterRows(el, "#em-room-enc-list", "room");
+          rooms[id].encounters = readEncounterRows(el.querySelector("#em-room-enc-list"));
           await _saveRooms(rooms);
 
           // Rename the journal page if name changed
@@ -1325,7 +1205,7 @@ function _editRoom(panel, id) {
     if (app === dlg) {
       const el = document.querySelector(".cm-config-dialog-app .cm-config-dialog");
       if (el) {
-        _bindEncounterSection(el, "#em-room-enc-list", "room", "#em-room-enc-add");
+        _wireEncounterSection(el, "#em-room-enc-list", "#em-room-enc-add", r.encounters ?? []);
         el.querySelector("#em-room-open-page")?.addEventListener("click", () => _openJournalPage(r.journalPageId));
       }
       Hooks.off("renderDialog", hookId);
