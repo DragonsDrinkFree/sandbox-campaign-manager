@@ -1,0 +1,584 @@
+/* ============================================================
+   Campaign Master — Campaign Overview
+   Resizable, draggable multi-tab window.
+   Tabs: Sessions (more to follow)
+   Header: config gear, close button
+   Config: Campaign Journal UUID picker
+   Party selector: synced with Party Manager
+   ============================================================ */
+
+import { MODULE_ID } from "./map-manager.js";
+import { escHtml, escAttr, makeDraggable, makeResizable } from "./utils.js";
+import {
+  getParties, getActivePartyId, saveActivePartyId,
+} from "./party-manager.js";
+
+// ── Co-module imports ─────────────────────────────────────────────────────────
+import { CO } from "./co-state.js";
+import { renderSessionsTab } from "./co-sessions.js";
+import {
+  renderLocationTab, setupLocListeners, teardownLocListeners,
+  locRefreshDisplay, locCloseHexPicker,
+} from "./co-location.js";
+import {
+  renderPartyTab, pmRender, setupPartyHooks, teardownPartyHooks,
+} from "./co-party.js";
+
+// ── Tab config ────────────────────────────────────────────────────────────────
+
+const _ALL_TABS = ["sessions", "party", "location"];
+const _TAB_LABELS = { sessions: "Sessions", party: "Party", location: "Location" };
+const _TAB_ICONS  = { sessions: "fa-scroll", party: "fa-users", location: "fa-map-location-dot" };
+
+function _getTabConfig() {
+  const saved  = game.settings.get(MODULE_ID, "campaignOverviewTabs") ?? {};
+  const order  = (saved.order ?? [..._ALL_TABS]).filter(id => _ALL_TABS.includes(id));
+  _ALL_TABS.forEach(id => { if (!order.includes(id)) order.push(id); });
+  const hidden = (saved.hidden ?? []).filter(id => _ALL_TABS.includes(id));
+  return { order, hidden };
+}
+
+function _applyTabOrder(el) {
+  const cfg = _getTabConfig();
+  const bar = el.querySelector("#cm-co-tab-bar");
+  if (!bar) return;
+
+  // Reorder buttons by appending them in config order
+  cfg.order.forEach(tabId => {
+    const btn = bar.querySelector(`[data-tab="${tabId}"]`);
+    if (btn) bar.appendChild(btn);
+  });
+
+  // Show/hide buttons
+  bar.querySelectorAll(".cm-co-tab").forEach(btn => {
+    const tabId = btn.dataset.tab;
+    btn.style.display = cfg.hidden.includes(tabId) ? "none" : "";
+  });
+
+  // If active tab is now hidden, switch to first visible
+  if (cfg.hidden.includes(CO.activeTab)) {
+    const first = cfg.order.find(id => !cfg.hidden.includes(id));
+    if (first) {
+      CO.activeTab = first;
+      _switchTab(el, first);
+    }
+  }
+}
+
+// ── Public API ────────────────────────────────────────────────────────────────
+
+export function toggleCampaignOverview() {
+  if (CO.visible) _hide(); else _show();
+}
+
+export function closeCampaignOverview() {
+  if (CO.visible) _hide();
+}
+
+/** Called from canvasReady — resets location state and re-renders if the location tab is active. */
+export function refreshCampaignOverview() {
+  if (!CO.visible) return;
+
+  // Always tear down stale listeners and reset location state so switching
+  // to the location tab later doesn't carry stale hex/location data.
+  teardownLocListeners();
+  CO.loc.mode              = "party";
+  CO.loc.lockedHex         = null;
+  CO.loc.hoverHex          = null;
+  CO.loc.currentHex        = null;
+  CO.loc.lockedLocationId  = null;
+  CO.loc.hoverLocationId   = null;
+  CO.loc.currentLocationId = null;
+  CO.loc.ctrlHeld          = false;
+  CO.loc.partyHexOverride  = null;
+
+  if (CO.activeTab === "location") {
+    // Full re-render: the HTML template differs between overland and exploration
+    const panel = CO.panelEl?.querySelector("#cm-co-panel-location");
+    if (panel) renderLocationTab(panel);
+    setupLocListeners();
+  }
+}
+
+// ── Show / Hide ───────────────────────────────────────────────────────────────
+
+function _show() {
+  const el = _ensurePanel();
+  el.style.display = "flex";
+  CO.visible = true;
+  _render();
+  CO._settingHookId = Hooks.on("updateSetting", (setting) => {
+    if (!CO.visible) return;
+    if (setting.key === `${MODULE_ID}.activePartyId`) {
+      _renderPartySelector();
+      // Party changed — reset active session and re-render sessions tab
+      CO.activeSessionId = null;
+      CO.noteFilter = "";
+      const sessPanel = CO.panelEl?.querySelector("#cm-co-panel-sessions");
+      if (sessPanel && CO.activeTab === "sessions") renderSessionsTab(sessPanel);
+      // Refresh location tab if active
+      if (CO.activeTab === "location") locRefreshDisplay();
+      // Refresh party tab if active
+      if (CO.activeTab === "party") pmRender();
+    }
+    if (setting.key === `${MODULE_ID}.parties`) _renderPartySelector();
+  });
+}
+
+function _hide() {
+  if (CO.panelEl) CO.panelEl.style.display = "none";
+  CO.visible = false;
+  if (CO._settingHookId !== null) {
+    Hooks.off("updateSetting", CO._settingHookId);
+    CO._settingHookId = null;
+  }
+  teardownLocListeners();
+  teardownPartyHooks();
+  locCloseHexPicker();
+}
+
+// ── Panel scaffold ─────────────────────────────────────────────────────────────
+
+function _ensurePanel() {
+  if (CO.panelEl && document.body.contains(CO.panelEl)) return CO.panelEl;
+
+  const el = document.createElement("div");
+  el.id = "cm-campaign-overview";
+  el.innerHTML = `
+    <!-- ── Header ── -->
+    <div class="cm-co-header" id="cm-co-header">
+      <span class="cm-co-title">
+        <i class="fa-solid fa-book-open" style="margin-right:7px;"></i>
+        ${game.i18n.localize("CM.CampaignOverview.Title")}
+      </span>
+      <div class="cm-header-actions">
+        <button id="cm-co-config-btn" title="${game.i18n.localize("CM.CampaignOverview.Configure")}">
+          <i class="fa-solid fa-gear"></i>
+        </button>
+        <button id="cm-co-close-btn" title="${game.i18n.localize("CM.CampaignOverview.Close")}">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+    </div>
+
+    <!-- ── Party selector ── -->
+    <div class="cm-co-party-bar">
+      <label class="cm-co-party-label">
+        <i class="fa-solid fa-users"></i>
+        ${game.i18n.localize("CM.CampaignOverview.ActiveParty")}
+      </label>
+      <select id="cm-co-party-select" class="cm-co-party-select"></select>
+    </div>
+
+    <!-- ── Time controls ── -->
+    <div class="cm-co-time-bar">
+      <button class="cm-co-time-btn" data-delta="-86400" title="−1 day">−1d</button>
+      <button class="cm-co-time-btn" data-delta="-3600"  title="−1 hour">−1h</button>
+      <button class="cm-co-time-btn" data-delta="-600"   title="−10 minutes">−10m</button>
+      <button class="cm-co-time-btn cm-co-time-btn--custom" id="cm-co-time-custom" title="Custom time adjustment">Custom</button>
+      <button class="cm-co-time-btn" data-delta="600"    title="+10 minutes">+10m</button>
+      <button class="cm-co-time-btn" data-delta="3600"   title="+1 hour">+1h</button>
+      <button class="cm-co-time-btn" data-delta="86400"  title="+1 day">+1d</button>
+    </div>
+
+    <!-- ── Tab bar ── -->
+    <div class="cm-co-tab-bar" id="cm-co-tab-bar">
+      <button class="cm-co-tab active" data-tab="sessions">
+        <i class="fa-solid fa-scroll"></i>
+        ${game.i18n.localize("CM.CampaignOverview.TabSessions")}
+      </button>
+      <button class="cm-co-tab" data-tab="party">
+        <i class="fa-solid fa-users"></i>
+        Party
+      </button>
+      <button class="cm-co-tab" data-tab="location">
+        <i class="fa-solid fa-map-location-dot"></i>
+        Location
+      </button>
+    </div>
+
+    <!-- ── Tab content ── -->
+    <div class="cm-co-body" id="cm-co-body">
+      <div class="cm-co-tab-panel" id="cm-co-panel-sessions"></div>
+      <div class="cm-co-tab-panel cm-co-tab-panel--party" id="cm-co-panel-party" style="display:none;"></div>
+      <div class="cm-co-tab-panel cm-co-tab-panel--location" id="cm-co-panel-location" style="display:none;"></div>
+    </div>
+
+    <!-- ── Resize handle ── -->
+    <div class="cm-co-resize-handle" id="cm-co-resize"></div>`;
+
+  // Restore position / size
+  const pos = game.settings.get(MODULE_ID, "campaignOverviewPos") ?? {};
+  el.style.left   = `${pos.left   ?? 120}px`;
+  el.style.top    = `${pos.top    ?? 80}px`;
+  el.style.width  = `${pos.width  ?? 620}px`;
+  el.style.height = `${pos.height ?? 480}px`;
+
+  document.body.appendChild(el);
+  CO.panelEl = el;
+
+  makeDraggable(el, el.querySelector("#cm-co-header"), {
+    defaultX: 120, defaultY: 80,
+    onEnd: () => _savePos(el),
+  });
+  makeResizable(el, el.querySelector("#cm-co-resize"), {
+    onEnd: () => _savePos(el),
+  });
+  _bindEvents(el);
+  _applyTabOrder(el);
+
+  return el;
+}
+
+// ── Bind events ───────────────────────────────────────────────────────────────
+
+function _bindEvents(el) {
+  // Close
+  el.querySelector("#cm-co-close-btn").addEventListener("click", () => _hide());
+
+  // Config gear
+  el.querySelector("#cm-co-config-btn").addEventListener("click", () => _openConfig());
+
+  // Tab switching
+  el.querySelector("#cm-co-tab-bar").addEventListener("click", (e) => {
+    const btn = e.target.closest(".cm-co-tab");
+    if (!btn) return;
+    const tab = btn.dataset.tab;
+    if (!tab || tab === CO.activeTab) return;
+    CO.activeTab = tab;
+    _switchTab(el, tab);
+  });
+
+  // Party selector
+  el.querySelector("#cm-co-party-select").addEventListener("change", async (e) => {
+    const id = e.target.value;
+    await saveActivePartyId(id || "");
+  });
+
+  // Time controls — quick buttons
+  el.querySelector(".cm-co-time-bar").addEventListener("click", (e) => {
+    const btn = e.target.closest(".cm-co-time-btn[data-delta]");
+    if (!btn) return;
+    game.time.advance(Number(btn.dataset.delta));
+  });
+
+  // Time controls — custom
+  el.querySelector("#cm-co-time-custom").addEventListener("click", () => {
+    _showCustomTimeDialog();
+  });
+}
+
+// ── Custom time dialog ────────────────────────────────────────────────────────
+
+function _showCustomTimeDialog() {
+  const SCALES = [
+    { label: "Minutes", seconds: 60 },
+    { label: "Hours",   seconds: 3600 },
+    { label: "Days",    seconds: 86400 },
+    { label: "Weeks",   seconds: 604800 },
+    { label: "Years",   seconds: 31536000 },
+  ];
+  const scaleOpts = SCALES.map((s, i) => `<option value="${i}">${s.label}</option>`).join("");
+
+  new Dialog({
+    title: "Custom Time Adjustment",
+    content: `
+      <div class="cm-co-custom-time">
+        <label class="cm-co-ct-label">Amount <span style="color:#777;font-size:11px;">(negative to go back)</span></label>
+        <div class="cm-co-ct-row">
+          <input type="number" id="cm-ct-amount" class="cm-co-ct-input" value="1" step="1">
+          <select id="cm-ct-scale" class="cm-co-ct-select">
+            ${scaleOpts}
+          </select>
+        </div>
+      </div>`,
+    buttons: {
+      apply: {
+        icon: '<i class="fa-solid fa-clock"></i>',
+        label: "Apply",
+        callback: (jqHtml) => {
+          const el     = jqHtml[0] ?? jqHtml;
+          const amount = Number(el.querySelector("#cm-ct-amount").value) || 0;
+          const scale  = SCALES[Number(el.querySelector("#cm-ct-scale").value)];
+          if (!amount || !scale) return;
+          game.time.advance(Math.round(amount * scale.seconds));
+        },
+      },
+      cancel: { icon: '<i class="fa-solid fa-xmark"></i>', label: "Cancel" },
+    },
+    default: "apply",
+  }, { width: 300, classes: ["cm-co-custom-time-dialog"] }).render(true);
+}
+
+// ── Render ────────────────────────────────────────────────────────────────────
+
+function _render() {
+  if (!CO.panelEl) return;
+  _renderPartySelector();
+  _switchTab(CO.panelEl, CO.activeTab);
+}
+
+function _renderPartySelector() {
+  const sel = CO.panelEl?.querySelector("#cm-co-party-select");
+  if (!sel) return;
+
+  const parties   = getParties();
+  const activeId  = getActivePartyId();
+  const entries   = Object.values(parties).sort((a, b) => a.name.localeCompare(b.name));
+
+  const none = `<option value="">${game.i18n.localize("CM.PartyManager.NoActiveParty")}</option>`;
+  const opts = entries.map(p =>
+    `<option value="${p.id}" ${p.id === activeId ? "selected" : ""}>${p.name}</option>`
+  ).join("");
+  sel.innerHTML = none + opts;
+}
+
+// ── Tab management ────────────────────────────────────────────────────────────
+
+function _switchTab(el, tab) {
+  // Teardown listeners for whichever special tabs were active
+  teardownLocListeners();
+  teardownPartyHooks();
+
+  // Update button states
+  el.querySelectorAll(".cm-co-tab").forEach(btn => {
+    btn.classList.toggle("active", btn.dataset.tab === tab);
+  });
+  // Show correct panel
+  el.querySelectorAll(".cm-co-tab-panel").forEach(panel => {
+    panel.style.display = panel.id === `cm-co-panel-${tab}` ? "" : "none";
+  });
+  // Populate panel content and activate tab-specific state
+  if (tab === "sessions") renderSessionsTab(el.querySelector("#cm-co-panel-sessions"));
+  if (tab === "party") {
+    renderPartyTab(el.querySelector("#cm-co-panel-party"));
+    setupPartyHooks();
+  }
+  if (tab === "location") {
+    renderLocationTab(el.querySelector("#cm-co-panel-location"));
+    setupLocListeners();
+  }
+}
+
+// ── Config dialog ─────────────────────────────────────────────────────────────
+
+function _openConfig() {
+  // Toggle: close if already open
+  const existing = document.getElementById("cm-co-config-dialog");
+  if (existing) { existing.remove(); return; }
+
+  const journalId   = game.settings.get(MODULE_ID, "campaignJournalId") ?? "";
+  const journal     = journalId ? game.journal.get(journalId) : null;
+  const journalName = journal?.name ?? (journalId ? `(ID: ${journalId})` : "");
+  const tabCfg      = _getTabConfig();
+
+  const tabRowsHTML = tabCfg.order.map(tabId => `
+    <li class="cm-co-cfg-tab-item" data-tab="${tabId}" draggable="true">
+      <span class="cm-co-cfg-tab-drag"><i class="fa-solid fa-grip-vertical"></i></span>
+      <input type="checkbox" class="cm-co-cfg-tab-vis" data-tab="${tabId}"
+        ${tabCfg.hidden.includes(tabId) ? "" : "checked"}>
+      <i class="fa-solid ${_TAB_ICONS[tabId]}" style="font-size:11px;color:#777;"></i>
+      <span class="cm-co-cfg-tab-label">${_TAB_LABELS[tabId]}</span>
+    </li>`).join("");
+
+  // Position near the main panel
+  const panelRect = CO.panelEl?.getBoundingClientRect() ?? { left: 120, top: 80, width: 0 };
+
+  const dialog = document.createElement("div");
+  dialog.id = "cm-co-config-dialog";
+  dialog.className = "cm-co-config-dialog";
+  dialog.style.left = `${panelRect.left}px`;
+  dialog.style.top  = `${panelRect.top + 44}px`;   // below the header
+  dialog.innerHTML = `
+    <div class="cm-co-config-header">
+      <span><i class="fa-solid fa-gear" style="margin-right:6px;"></i>${game.i18n.localize("CM.CampaignOverview.ConfigTitle")}</span>
+      <button id="cm-co-cfg-close" title="${game.i18n.localize("CM.CampaignOverview.Close")}">
+        <i class="fa-solid fa-xmark"></i>
+      </button>
+    </div>
+    <div class="cm-co-config-body">
+      <div class="cm-co-cfg-group">
+        <label class="cm-co-cfg-label">${game.i18n.localize("CM.CampaignOverview.CampaignJournal")}</label>
+        <div class="cm-co-cfg-row">
+          <input id="cm-co-cfg-journal-uuid"
+            class="cm-co-cfg-input"
+            type="text"
+            placeholder="${game.i18n.localize("CM.CampaignOverview.JournalPlaceholder")}"
+            value="${journalId}">
+          <button id="cm-co-cfg-journal-browse" class="cm-co-cfg-icon-btn" title="${game.i18n.localize("CM.CampaignOverview.BrowseJournals")}">
+            <i class="fa-solid fa-eye"></i>
+          </button>
+        </div>
+        <div id="cm-co-cfg-journal-name" class="cm-co-cfg-name-hint">
+          ${journalName ? `<i class="fa-solid fa-book" style="margin-right:4px;"></i>${journalName}` : ""}
+        </div>
+        <div class="cm-co-cfg-hint-row">${game.i18n.localize("CM.CampaignOverview.JournalHint")}</div>
+      </div>
+
+      <div class="cm-co-cfg-group">
+        <label class="cm-co-cfg-label">Tabs</label>
+        <div class="cm-co-cfg-hint-row" style="margin-bottom:4px;">Drag to reorder · Check to show</div>
+        <ul class="cm-co-cfg-tabs-list" id="cm-co-cfg-tabs-list">
+          ${tabRowsHTML}
+        </ul>
+      </div>
+    </div>
+    <div class="cm-co-config-footer">
+      <button id="cm-co-cfg-save" class="cm-co-cfg-btn-primary">${game.i18n.localize("CM.Config.Save")}</button>
+      <button id="cm-co-cfg-cancel" class="cm-co-cfg-btn">${game.i18n.localize("CM.Config.Cancel")}</button>
+    </div>`;
+
+  document.body.appendChild(dialog);
+  makeDraggable(dialog, dialog.querySelector(".cm-co-config-header"));
+
+  const uuidInput = dialog.querySelector("#cm-co-cfg-journal-uuid");
+  const nameHint  = dialog.querySelector("#cm-co-cfg-journal-name");
+
+  function _previewJournal(id) {
+    const val = id ?? uuidInput.value.trim();
+    const doc = val ? game.journal.get(val) : null;
+    nameHint.innerHTML = doc
+      ? `<i class="fa-solid fa-book" style="margin-right:4px;"></i>${doc.name}`
+      : (val ? `<span style="color:#c77;">${game.i18n.localize("CM.Config.HexJournalNotFound")}</span>` : "");
+  }
+  uuidInput.addEventListener("input", () => _previewJournal());
+
+  // Drag-to-link
+  uuidInput.addEventListener("drop", (e) => {
+    e.preventDefault();
+    try {
+      const data = JSON.parse(e.dataTransfer.getData("text/plain"));
+      if (data?.type === "JournalEntry" && data?.uuid) {
+        const id = data.uuid.split(".").pop();
+        uuidInput.value = id;
+        _previewJournal(id);
+      }
+    } catch { /* not JSON */ }
+  });
+  uuidInput.addEventListener("dragover", (e) => e.preventDefault());
+
+  // Browse / eyeball button
+  dialog.querySelector("#cm-co-cfg-journal-browse").addEventListener("click", (e) => {
+    e.stopPropagation();
+    _openJournalPicker(dialog, uuidInput, _previewJournal);
+  });
+
+  // Tab drag-to-reorder
+  const tabList = dialog.querySelector("#cm-co-cfg-tabs-list");
+  let _dragSrc = null;
+  tabList.addEventListener("dragstart", (e) => {
+    _dragSrc = e.target.closest("li");
+    e.dataTransfer.effectAllowed = "move";
+  });
+  tabList.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    const target = e.target.closest("li");
+    if (target && target !== _dragSrc) {
+      const rect  = target.getBoundingClientRect();
+      const after = e.clientY > rect.top + rect.height / 2;
+      tabList.insertBefore(_dragSrc, after ? target.nextSibling : target);
+    }
+  });
+  tabList.addEventListener("dragend", () => { _dragSrc = null; });
+
+  // Buttons
+  const _close = () => { document.getElementById("cm-co-journal-picker")?.remove(); dialog.remove(); };
+  dialog.querySelector("#cm-co-cfg-close").addEventListener("click",  _close);
+  dialog.querySelector("#cm-co-cfg-cancel").addEventListener("click", _close);
+  dialog.querySelector("#cm-co-cfg-save").addEventListener("click", async () => {
+    const id = uuidInput.value.trim();
+    await game.settings.set(MODULE_ID, "campaignJournalId", id);
+
+    // Save tab order + visibility
+    const tabOrder  = [...tabList.querySelectorAll("li[data-tab]")].map(li => li.dataset.tab);
+    const tabHidden = [...tabList.querySelectorAll("input.cm-co-cfg-tab-vis")]
+      .filter(inp => !inp.checked).map(inp => inp.dataset.tab);
+    await game.settings.set(MODULE_ID, "campaignOverviewTabs", { order: tabOrder, hidden: tabHidden });
+    if (CO.panelEl) _applyTabOrder(CO.panelEl);
+
+    _close();
+  });
+
+  // Mousedown outside closes dialog (and picker)
+  function _onOutside(e) {
+    const picker = document.getElementById("cm-co-journal-picker");
+    if (dialog.contains(e.target) || picker?.contains(e.target)) return;
+    _close();
+    document.removeEventListener("mousedown", _onOutside, true);
+  }
+  // Defer one frame so this open-click doesn't immediately trigger the handler
+  requestAnimationFrame(() => document.addEventListener("mousedown", _onOutside, true));
+}
+
+// ── Journal picker ─────────────────────────────────────────────────────────────
+
+function _openJournalPicker(anchorEl, uuidInput, previewFn) {
+  // Toggle
+  const existing = document.getElementById("cm-co-journal-picker");
+  if (existing) { existing.remove(); return; }
+
+  const rect = anchorEl.getBoundingClientRect();
+
+  const picker = document.createElement("div");
+  picker.id = "cm-co-journal-picker";
+  picker.className = "cm-co-journal-picker";
+  picker.style.left = `${rect.left}px`;
+  picker.style.top  = `${rect.bottom + 4}px`;
+
+  const journals = [...game.journal.contents].sort((a, b) => a.name.localeCompare(b.name));
+
+  picker.innerHTML = `
+    <div class="cm-co-jp-header">
+      <i class="fa-solid fa-book"></i>
+      ${game.i18n.localize("CM.CampaignOverview.JournalPickerTitle")}
+    </div>
+    <div class="cm-co-jp-filter-row">
+      <input id="cm-co-jp-filter" class="cm-co-jp-filter" type="text"
+        placeholder="${game.i18n.localize("CM.CampaignOverview.JournalPickerFilter")}">
+    </div>
+    <div class="cm-co-jp-list" id="cm-co-jp-list">
+      ${journals.map(j => `
+        <div class="cm-co-jp-row" data-id="${j.id}" data-name="${j.name.replace(/"/g, "&quot;")}">
+          <span class="cm-co-jp-name"><i class="fa-solid fa-book-open" style="margin-right:5px;opacity:0.5;"></i>${j.name}</span>
+          <button class="cm-co-jp-link-btn" title="${game.i18n.localize("CM.CampaignOverview.JournalPickerLink")}">
+            <i class="fa-solid fa-link"></i>
+          </button>
+        </div>`).join("")}
+      ${journals.length === 0 ? `<div class="cm-co-jp-empty">${game.i18n.localize("CM.CampaignOverview.JournalPickerEmpty")}</div>` : ""}
+    </div>`;
+
+  document.body.appendChild(picker);
+
+  // Filter
+  const filterInput = picker.querySelector("#cm-co-jp-filter");
+  const list        = picker.querySelector("#cm-co-jp-list");
+  filterInput.focus();
+  filterInput.addEventListener("input", () => {
+    const q = filterInput.value.toLowerCase();
+    list.querySelectorAll(".cm-co-jp-row").forEach(row => {
+      row.style.display = row.dataset.name.toLowerCase().includes(q) ? "" : "none";
+    });
+  });
+
+  // Link buttons
+  list.addEventListener("click", (e) => {
+    const btn = e.target.closest(".cm-co-jp-link-btn");
+    if (!btn) return;
+    const row = btn.closest(".cm-co-jp-row");
+    if (!row) return;
+    const id = row.dataset.id;
+    uuidInput.value = id;
+    previewFn(id);
+    picker.remove();
+  });
+}
+
+function _savePos(panel) {
+  game.settings.set(MODULE_ID, "campaignOverviewPos", {
+    left:   parseInt(panel.style.left)  || 120,
+    top:    parseInt(panel.style.top)   || 80,
+    width:  panel.offsetWidth,
+    height: panel.offsetHeight,
+  });
+}

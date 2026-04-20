@@ -45,15 +45,84 @@ function _crossedCheckTime(prevTime, worldTime, secsPerDay, checkOffset) {
 //
 // If enc.die is empty the table draws automatically (100% chance).
 
-export async function rollEncounterCheck(enc, { tokenName, locationLabel }, subtables = []) {
-  if (!enc?.uuid) return;
+// ── GM table-choice dialog (List table type) ──────────────────────────────────
+// Resolves to the chosen document, or null if cancelled.
 
-  // Use async fromUuid — fromUuidSync can miss compendium/embedded documents
-  const doc       = await fromUuid(enc.uuid);
-  const tableName = doc?.name ?? enc.uuid;
-  const typeLabel = enc.type === "secondary" ? game.i18n.localize("CM.Config.TypeSecondary") : game.i18n.localize("CM.Config.TypePrimary");
+async function _showTableChoiceDialog(uuids, { tokenName, locationLabel }) {
+  // Resolve all docs up front
+  const entries = await Promise.all(uuids.map(async (uuid) => {
+    const doc = await fromUuid(uuid).catch(() => null);
+    return { uuid, doc, name: doc?.name ?? uuid };
+  }));
+
+  // Use a wrapper so the first call wins — close() fires its callback which
+  // would otherwise race against the button click's resolve call.
+  return new Promise((resolve) => {
+    let settled = false;
+    const _resolve = (val) => { if (!settled) { settled = true; resolve(val); } };
+
+    const rows = entries.map((e, i) => {
+      const icon    = e.doc?.documentName === "Macro" ? "fa-terminal" : "fa-dice-d20";
+      const dimmed  = e.doc ? "" : " cm-tcd-row--missing";
+      const safeName = e.name.replace(/</g, "&lt;");
+      return `<button class="cm-tcd-pick${dimmed}" data-idx="${i}" type="button">
+        <i class="fa-solid ${icon}"></i>
+        <span class="cm-tcd-pick-label">Roll: ${safeName}</span>
+      </button>`;
+    }).join("");
+
+    const dlg = new Dialog({
+      title: `Encounter — choose table`,
+      content: `
+        <div class="cm-table-choice-dialog">
+          <div class="cm-tcd-context">
+            <i class="fa-solid fa-location-dot"></i>
+            ${tokenName} → <b>${locationLabel}</b>
+          </div>
+          <div class="cm-tcd-list">${rows || "<p style='color:#555'>No tables configured.</p>"}</div>
+        </div>`,
+      buttons: {
+        cancel: {
+          icon:  '<i class="fa-solid fa-times"></i>',
+          label: "Cancel",
+          callback: () => _resolve(null),
+        },
+      },
+      default: "cancel",
+      close: () => _resolve(null),
+      render: (html) => {
+        const el = html[0] ?? html;
+        el.querySelectorAll(".cm-tcd-pick[data-idx]").forEach(btn => {
+          btn.addEventListener("click", () => {
+            const idx = parseInt(btn.dataset.idx);
+            _resolve(entries[idx] ?? null);  // resolve before closing
+            dlg.close();
+          });
+        });
+      },
+    });
+    dlg.render(true);
+  });
+}
+
+export async function rollEncounterCheck(enc, { tokenName, locationLabel }, subtables = []) {
+  const isListType = enc.tableType === "list";
+
+  // List type needs at least one uuid; single type needs enc.uuid
+  if (isListType) {
+    if (!Array.isArray(enc.uuids) || !enc.uuids.length) return;
+  } else {
+    if (!enc?.uuid) return;
+  }
+
+  const typeLabel = enc.primary === true ? game.i18n.localize("CM.Config.TypePrimary") : game.i18n.localize("CM.Config.TypeSecondary");
   const viaLabel  = enc.inheritedFrom
     ? `<span style="color:#555;font-size:10px;"> via ${enc.inheritedFrom}</span>` : "";
+
+  // For list type: show the die check first, then the GM choice dialog on trigger
+  const tableName = isListType
+    ? `[List: ${enc.uuids.length} table${enc.uuids.length !== 1 ? "s" : ""}]`
+    : ((await fromUuid(enc.uuid).catch(() => null))?.name ?? enc.uuid);
 
   // ── Roll check (optional) ─────────────────────────────────────────────────
   const hasDie = !!(enc.die?.trim());
@@ -110,38 +179,32 @@ export async function rollEncounterCheck(enc, { tokenName, locationLabel }, subt
     whisper: ChatMessage.getWhisperRecipients("GM"),
   });
 
+  // ── Resolve doc: for list type show GM choice dialog ─────────────────────
+  let doc;
+  if (isListType) {
+    const chosen = await _showTableChoiceDialog(enc.uuids, { tokenName, locationLabel });
+    if (!chosen) return;  // GM cancelled
+    doc = chosen.doc;
+  } else {
+    doc = await fromUuid(enc.uuid).catch(() => null);
+  }
+
   // ── Draw from table / execute macro ───────────────────────────────────────
-  // Use roll({ displayChat: false }) to get results without auto-posting to chat,
-  // then extract text (getChatText is async in V13), then post manually via toMessage.
   let resultText = "";
   if (doc?.documentName === "RollTable") {
-    const rolled  = await doc.roll({ displayChat: false });
-    const results = rolled?.results ?? [];
+    // draw() is the canonical V13 method: posts to chat and returns rolled results.
+    const drawn  = await doc.draw({ rollMode: "gmroll" });
+    const results = drawn?.results ?? [];
 
     const textParts = [];
     for (const r of results) {
-      // Include both the rich-text body AND the Result Name field so keywords
-      // can match against either without requiring the text body to be filled in.
-      let body = "";
-      if (typeof r.getChatText === "function") {
-        const html = await r.getChatText();
-        body = html ? html.replace(/<[^>]*>/g, "").trim() : "";
-      }
-      if (!body) body = (r.text ?? r.data?.text ?? r._source?.text ?? "").trim();
-      const name = (r.name ?? r.data?.name ?? r._source?.name ?? "").trim();
-      const combined = [body, name].filter(Boolean).join(" ");
-      if (combined) textParts.push(combined);
+      // Match against the result Name field — this is what the GM sees in the
+      // table editor and what the user intends to use as the keyword target.
+      const text = (r.name ?? r._source?.name ?? "").trim();
+      if (text) textParts.push(text);
     }
     resultText = textParts.join(" ").trim();
-    console.log(`Campaign Master | Roll resultText="${resultText}" | ${subtables.length} subtable(s)`);
-
-    // Post the table result to chat as a GM-only roll
-    try {
-      await doc.toMessage(results, { roll: rolled.roll, rollMode: "gmroll" });
-    } catch (e) {
-      console.warn("Campaign Master | toMessage failed, falling back to draw:", e);
-      await doc.draw({ rollMode: "gmroll" });
-    }
+    console.debug(`SCM | Roll resultText="${resultText}" | ${subtables.length} subtable(s)`);
   } else if (doc?.documentName === "Macro") {
     await doc.execute();
   }
@@ -190,7 +253,7 @@ function _tokenCenter(doc, x, y) {
 
 // ── Watcher ───────────────────────────────────────────────────────────────────
 
-export function startEncounterWatcher({ getResolvedConfig, getMapConfig }) {
+export function startEncounterWatcher({ getResolvedConfig }) {
   if (CM_EM.watcher) return;
 
   // ── Daily ──────────────────────────────────────────────────────────────────
@@ -201,8 +264,7 @@ export function startEncounterWatcher({ getResolvedConfig, getMapConfig }) {
     if (!canvas?.scene)  return;
     if (delta <= 0)      return;
 
-    const mapCfg      = getMapConfig() ?? {};
-    const hoursPerDay = mapCfg.hoursPerDay ?? 24;
+    const hoursPerDay = game.settings.get("sandbox-campaign-manager", "hoursPerDay") ?? 24;
     const secsPerDay  = hoursPerDay * 3600;
     const prevTime    = worldTime - delta;
 
@@ -274,11 +336,13 @@ export function startEncounterWatcher({ getResolvedConfig, getMapConfig }) {
     };
 
     if (resolved.primary?.frequency === "leaving") {
-      rollEncounterCheck(resolved.primary, ctx, resolved.subtables ?? []);
+      rollEncounterCheck(resolved.primary, ctx, resolved.subtables ?? [])
+        .catch(e => console.error("SCM | Encounter check failed", e));
     }
     for (const enc of resolved.secondaries ?? []) {
       if (enc.frequency === "leaving") {
-        rollEncounterCheck(enc, ctx, resolved.subtables ?? []);
+        rollEncounterCheck(enc, ctx, resolved.subtables ?? [])
+          .catch(e => console.error("SCM | Encounter check failed", e));
       }
     }
   });

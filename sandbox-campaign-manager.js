@@ -3,12 +3,19 @@
    FoundryVTT V13 — Entry point
    ============================================================ */
 
-import { openLocationViewer, closeLocationViewer, refreshLocationViewer } from "./tools/location-viewer.js";
+import { refreshCampaignOverview, toggleCampaignOverview, closeCampaignOverview } from "./tools/campaign-overview.js";
+import { addSessionNote, getActiveSession } from "./tools/co-sessions.js";
 import { startTracker, stopTracker }                     from "./tools/token-tracker.js";
-import { toggleMapManagerUI, refreshPanelLists, closeMapManagerUI } from "./tools/map-manager-ui.js";
-import { togglePartyManagerUI, setTrackerToggle }        from "./tools/party-manager-ui.js";
+import { toggleMapManagerUI, refreshPanelLists, closeMapManagerUI,
+         toggleTerrainVisibility, toggleRegionVisibility, toggleFogVisibility } from "./tools/map-manager-ui.js";
 import { getActiveParty, getActivePartyId, getParties, saveParties, getPartyConfig } from "./tools/party-manager.js";
 import { startEncounterWatcher }                          from "./tools/encounter-manager.js";
+import { runMigrationsIfNeeded }                          from "./tools/migrations.js";
+import { toggleExplorationManagerUI, closeExplorationManagerUI } from "./tools/exploration-manager.js";
+import {
+  initExplorationPainter, destroyExplorationPainter,
+  renderExplorationPaint, reloadExplorationPaintFromFlags,
+} from "./tools/exploration-painter.js";
 import {
   MODULE_ID,
   MM,
@@ -20,12 +27,42 @@ import {
   getResolvedConfig,
   getMapConfig,
   getSceneSettings,
+  getTerrainTypes,
+  getRegions,
+  getHexData,
+  setHexData,
+  addHexNote,
   applyAutoVision,
 } from "./tools/map-manager.js";
 
 // ── Settings ──────────────────────────────────────────────────────────────────
 
 Hooks.once("init", () => {
+  // ── Configure Settings (config: true — visible in the settings UI) ───────────
+  // ── Time Management settings ──────────────────────────────────────────────
+  game.settings.register(MODULE_ID, "hoursPerDay", {
+    name:  "CM.Settings.HoursPerDay",
+    hint:  "CM.Settings.HoursPerDayHint",
+    group: "CM.Settings.TimeManagement",
+    scope:   "world",
+    config:  true,
+    type:    Number,
+    default: 24,
+    range:   { min: 1, max: 48, step: 1 },
+  });
+
+  game.settings.register(MODULE_ID, "minutesPerTurn", {
+    name:  "CM.Settings.MinutesPerTurn",
+    hint:  "CM.Settings.MinutesPerTurnHint",
+    group: "CM.Settings.TimeManagement",
+    scope:   "world",
+    config:  true,
+    type:    Number,
+    default: 10,
+    range:   { min: 1, max: 60, step: 1 },
+  });
+
+  // ── Internal settings (config: false) ────────────────────────────────────────
   game.settings.register(MODULE_ID, "locationViewerActive", {
     scope: "client", config: false, type: Boolean, default: false,
   });
@@ -59,6 +96,55 @@ Hooks.once("init", () => {
   game.settings.register(MODULE_ID, "partyConfig", {
     scope: "world", config: false, type: Object, default: {},
   });
+  game.settings.register(MODULE_ID, "campaignOverviewPos", {
+    scope: "client", config: false, type: Object, default: {},
+  });
+  game.settings.register(MODULE_ID, "explorationManagerPos", {
+    scope: "client", config: false, type: Object, default: {},
+  });
+  game.settings.register(MODULE_ID, "campaignJournalId", {
+    scope: "world", config: false, type: String, default: "",
+  });
+  game.settings.register(MODULE_ID, "sessions", {
+    scope: "world", config: false, type: Object, default: {},
+  });
+  game.settings.register(MODULE_ID, "campaignOverviewTabs", {
+    scope: "client", config: false, type: Object, default: {},
+  });
+  game.settings.register(MODULE_ID, "schemaVersion", {
+    scope: "world", config: false, type: Number, default: 0,
+  });
+
+  // ── Keybindings ─────────────────────────────────────────────────────────────
+  game.keybindings.register(MODULE_ID, "toggleCampaignOverview", {
+    name: "CM.Keybinding.ToggleCampaignOverview",
+    editable: [{ key: "KeyF", modifiers: ["Control"] }],
+    onDown: () => { toggleCampaignOverview(); return true; },
+  });
+  game.keybindings.register(MODULE_ID, "toggleMapManager", {
+    name: "CM.Keybinding.ToggleMapManager",
+    editable: [],
+    restricted: true,
+    onDown: () => { toggleMapManagerUI(); return true; },
+  });
+  game.keybindings.register(MODULE_ID, "toggleTerrainVis", {
+    name: "CM.Keybinding.ToggleTerrainVis",
+    editable: [],
+    restricted: true,
+    onDown: () => { toggleTerrainVisibility(); return true; },
+  });
+  game.keybindings.register(MODULE_ID, "toggleRegionVis", {
+    name: "CM.Keybinding.ToggleRegionVis",
+    editable: [],
+    restricted: true,
+    onDown: () => { toggleRegionVisibility(); return true; },
+  });
+  game.keybindings.register(MODULE_ID, "toggleFogVis", {
+    name: "CM.Keybinding.ToggleFogVis",
+    editable: [],
+    restricted: true,
+    onDown: () => { toggleFogVisibility(); return true; },
+  });
 });
 
 // ── Scene Controls ────────────────────────────────────────────────────────────
@@ -66,6 +152,11 @@ Hooks.once("init", () => {
 function _isOverlandScene() {
   const ss = getSceneSettings();
   return ss.enabled === true && ss.sceneType === "overland";
+}
+
+function _isExplorationScene() {
+  const ss = getSceneSettings();
+  return ss.enabled === true && ss.sceneType === "exploration";
 }
 
 // Returns effective PIXI layer visibility for the current user:
@@ -86,10 +177,6 @@ function _startTracker() {
   });
 }
 
-// Live reference to the location-viewer tool definition — used to sync toggle state
-// when the viewer is closed from outside the toolbox (e.g. X button on another tab).
-let _lvToolRef = null;
-
 Hooks.on("getSceneControlButtons", (controls) => {
   controls[MODULE_ID] = {
     name:        MODULE_ID,
@@ -106,82 +193,88 @@ Hooks.on("getSceneControlButtons", (controls) => {
         order:   0,
         visible: true,
       },
-      "location-viewer": {
-        name:    "location-viewer",
-        title:   game.i18n.localize("CM.Controls.LocationViewer"),
-        icon:    "fa-solid fa-map-location-dot",
-        order:   1,
-        toggle:  true,
-        active:  game.settings.get(MODULE_ID, "locationViewerActive"),
-        visible: _isOverlandScene(),
-        onChange: (event, active) => {
-          if (!!active === game.settings.get(MODULE_ID, "locationViewerActive")) return;
-          game.settings.set(MODULE_ID, "locationViewerActive", active);
-          if (active) openLocationViewer(); else closeLocationViewer();
-        },
-      },
       "map-manager": {
         name:    "map-manager",
         title:   game.i18n.localize("CM.Controls.MapManager"),
         icon:    "fa-solid fa-map",
         order:   3,
         button:  true,
-        visible: game.user.isGM && (canvas.scene?.getFlag(MODULE_ID, "sceneSettings")?.enabled === true
-                   && canvas.scene?.getFlag(MODULE_ID, "sceneSettings")?.sceneType === "overland"),
+        visible: game.user.isGM && _isOverlandScene(),
         onChange: () => toggleMapManagerUI(),
       },
-      "party-manager": {
-        name:    "party-manager",
-        title:   game.i18n.localize("CM.Controls.PartyManager"),
-        icon:    "fa-solid fa-users",
+      "exploration-manager": {
+        name:    "exploration-manager",
+        title:   game.i18n.localize("CM.Controls.ExplorationManager"),
+        icon:    "fa-solid fa-dungeon",
         order:   4,
         button:  true,
+        visible: game.user.isGM && _isExplorationScene(),
+        onChange: () => toggleExplorationManagerUI(),
+      },
+      "campaign-overview": {
+        name:    "campaign-overview",
+        title:   game.i18n.localize("CM.Controls.CampaignOverview"),
+        icon:    "fa-solid fa-book-open",
+        order:   5,
+        button:  true,
         visible: game.user.isGM,
-        onChange: () => togglePartyManagerUI(),
+        onChange: () => toggleCampaignOverview(),
       },
     },
   };
-  // Store a live reference to the LV tool so we can update its internal toggle
-  // state when the setting changes from outside the toolbox click path.
-  _lvToolRef = controls[MODULE_ID]?.tools?.["location-viewer"] ?? null;
-});
-
-// Whenever scene controls render (including switching toolbox tabs), check whether
-// the Location Viewer panel is actually open and correct the toggle button if not.
-Hooks.on("renderSceneControls", () => {
-  const lvPanel = document.getElementById("cm-location-viewer");
-  const isOpen  = !!lvPanel && lvPanel.style.display !== "none";
-  if (isOpen) return;
-
-  if (_lvToolRef?.active) _lvToolRef.active = false;
-  if (game.settings.get(MODULE_ID, "locationViewerActive")) {
-    game.settings.set(MODULE_ID, "locationViewerActive", false);
-  }
-  document.querySelector('[data-tool="location-viewer"]')?.classList.remove("active");
 });
 
 // ── Ready ─────────────────────────────────────────────────────────────────────
 
-Hooks.once("ready", () => {
-  console.log("Campaign Master | Ready.");
+// Tracker toggle — called from Campaign Overview party tab via window.CampaignMaster.setTrackerActive().
+function _setTrackerActive(active) {
+  game.settings.set(MODULE_ID, "trackerActive", active);
+  if (active) _startTracker(); else stopTracker();
+}
+
+Hooks.once("ready", async () => {
+  console.debug("SCM | Ready.");
+
+  // Expose public API for other modules
+  game.modules.get(MODULE_ID).api = {
+    // ── Session ──────────────────────────────────────────────────────────────
+    addSessionNote,
+    getActiveSession,
+    // ── Party ────────────────────────────────────────────────────────────────
+    getActiveParty,
+    getActivePartyId,
+    getParties,
+    // ── Map queries ──────────────────────────────────────────────────────────
+    getTerrainAtPoint,
+    getTerrainAtOffset,
+    getRegionAtPoint,
+    getRegionAtOffset,
+    getTerrainTypes,
+    getRegions,
+    getResolvedConfig,
+    getSceneSettings,
+    getMapConfig,
+    // ── Hex data ─────────────────────────────────────────────────────────────
+    getHexData,
+    setHexData,
+    addHexNote,
+  };
+
+  await runMigrationsIfNeeded();
   _prevActivePartyId = getActivePartyId();
-  setTrackerToggle((active) => {
-    game.settings.set(MODULE_ID, "trackerActive", active);
-    if (active) _startTracker(); else stopTracker();
-  });
-  // canvasReady fires after ready and is authoritative for MM-gated tools;
-  // these handle the case where canvasReady fires first on initial load.
-  if (game.settings.get(MODULE_ID, "locationViewerActive") && _isOverlandScene()) openLocationViewer();
   if (_isOverlandScene()) { game.settings.set(MODULE_ID, "trackerActive", true); _startTracker(); }
-  startEncounterWatcher({ getResolvedConfig, getMapConfig });
+  startEncounterWatcher({ getResolvedConfig });
 });
 
 // ── Canvas hooks ──────────────────────────────────────────────────────────────
 
 Hooks.on("canvasReady", async () => {
-  destroyMapGfx();     // null zombie refs first (try-catch safe)
-  closeMapManagerUI(); // cursorGfx is null now, so clearCursorPreview() is a no-op
+  destroyMapGfx();           // null zombie refs first (try-catch safe)
+  destroyExplorationPainter();
+  closeMapManagerUI();       // cursorGfx is null now, so clearCursorPreview() is a no-op
   initMapGfx();
+  initExplorationPainter();
+  renderExplorationPaint();
 
   await migrateIfNeeded();
 
@@ -199,13 +292,9 @@ Hooks.on("canvasReady", async () => {
     _startTracker();
   } else {
     stopTracker();
-    if (game.settings.get(MODULE_ID, "locationViewerActive")) {
-      game.settings.set(MODULE_ID, "locationViewerActive", false);
-      closeLocationViewer();
-    }
   }
 
-  refreshLocationViewer();
+  refreshCampaignOverview();
 
   renderTerrainOverlay();
   renderRegionOverlay();
@@ -223,6 +312,10 @@ Hooks.on("updateScene", (scene, changes) => {
   renderRegionOverlay();
   renderFogOverlay();
   refreshPanelLists();
+  const mf = changes.flags[MODULE_ID];
+  if (mf.explorationZoneCells !== undefined || mf.explorationLocationCells !== undefined) {
+    reloadExplorationPaintFromFlags();
+  }
   if (changes.flags[MODULE_ID].sceneSettings !== undefined) {
     const mmEnabled = _isOverlandScene();
     if (MM.terrainGfx)   MM.terrainGfx.visible   = mmEnabled && _effectiveVisible(MM.terrainVisible, "terrainVisiblePlayers");
@@ -352,7 +445,9 @@ Hooks.on("renderSceneConfig", (app, html) => {
         </div>
       </div>
       <div id="cm-ss-exploration" ${sType !== "exploration" ? 'style="display:none"' : ""}>
-        <p class="cm-dev-warning">${game.i18n.localize("CM.SceneConfig.ExplorationWip")}</p>
+        <p style="font-size:0.85em;color:#888;margin:4px 0;">
+          Enable Map Manager and set scene type to Exploration to activate the Exploration Manager.
+        </p>
       </div>
     </div>`;
 
@@ -744,6 +839,14 @@ window.CampaignMaster = {
 
   /** Grid offset → merged config { tags, tagsWithSource, encounter } */
   getResolvedConfig(i, j) { return getResolvedConfig(i, j); },
+
+  // ── Tracker API ─────────────────────────────────────────────────────────
+
+  /**
+   * Enable or disable the overland movement tracker.
+   * @param {boolean} active
+   */
+  setTrackerActive(active) { _setTrackerActive(active); },
 
   // ── Party movement API ──────────────────────────────────────────────────
 

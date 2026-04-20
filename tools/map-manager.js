@@ -98,10 +98,13 @@ export function getMapConfig() {
   return { ...cfg, movementType };
 }
 
-// ── Migration: paintedCells → terrainCells ───────────────────────────────────
+// ── Legacy per-scene migration (superseded by migrations.js v1) ──────────────
+// Kept as a safety net for scenes not yet visited before schema v1 ran.
+// Once schemaVersion >= 1 this is a no-op.
 
 export async function migrateIfNeeded() {
   if (!canvas.scene) return;
+  if ((game.settings.get(MODULE_ID, "schemaVersion") ?? 0) >= 1) return;
   const old = canvas.scene.getFlag(MODULE_ID, "paintedCells");
   if (!old) return;
   const hasTerrain = canvas.scene.getFlag(MODULE_ID, "terrainCells");
@@ -109,7 +112,7 @@ export async function migrateIfNeeded() {
     await canvas.scene.setFlag(MODULE_ID, "terrainCells", old);
   }
   await canvas.scene.update({ [`flags.${MODULE_ID}.-=paintedCells`]: null });
-  console.log("Campaign Master | Migrated paintedCells → terrainCells");
+  console.log("SCM | Migrated paintedCells → terrainCells (per-scene fallback)");
 }
 
 // ── BFS brush footprint ───────────────────────────────────────────────────────
@@ -292,7 +295,7 @@ function _buildFogFilter() {
 // cellsOverride → pending snapshot during drag (or null = use flags)
 
 export function renderTerrainOverlay(cellsOverride = null) {
-  if (!canvas.scene || !MM.terrainGfx) return;
+  if (!canvas.scene || !MM.terrainGfx || MM.terrainGfx.destroyed) return;
   const cells     = cellsOverride ?? getTerrainCells();
   const types     = getTerrainTypes();
   const gridShape = canvas.grid.getShape();
@@ -331,7 +334,7 @@ function _drawFilledCell(gfx, i, j, color, shape, alpha = 0.4) {
 // cellsOverride → pending/optimistic snapshot, or null = use flags
 
 export function renderRegionOverlay(cellsOverride = null) {
-  if (!canvas.scene || !MM.regionGfx) return;
+  if (!canvas.scene || !MM.regionGfx || MM.regionGfx.destroyed) return;
   const cells     = cellsOverride ?? getRegionCells();
   const regions   = getRegions();
   const fogFilter = _buildFogFilter(); // null for GM; function for players
@@ -426,32 +429,11 @@ function _drawInsetEdges(gfx, edges, color) {
 }
 
 // ── Hex config cog overlay ────────────────────────────────────────────────────
+// Cog markers removed — hex config data is preserved, just no longer visualised.
 
 export function renderHexConfigOverlay(configsOverride = null) {
-  if (!canvas.scene || !MM.hexConfigGfx) return;
-  const configs = configsOverride ?? getHexConfigs();
+  if (!canvas.scene || !MM.hexConfigGfx || MM.hexConfigGfx.destroyed) return;
   MM.hexConfigGfx.removeChildren();
-
-  const style = new PIXI.TextStyle({
-    fontSize:           12,
-    fill:               0xffffff,
-    fontFamily:         "Arial",
-    dropShadow:         true,
-    dropShadowDistance: 1,
-    dropShadowBlur:     2,
-    dropShadowColor:    0x000000,
-    dropShadowAlpha:    0.8,
-  });
-
-  for (const key of Object.keys(configs)) {
-    const [i, j] = key.split(",").map(Number);
-    const center = canvas.grid.getCenterPoint({ i, j });
-    const text   = new PIXI.Text("⚙", style);
-    text.anchor.set(0.5, 0.5);
-    text.x = center.x;
-    text.y = center.y;
-    MM.hexConfigGfx.addChild(text);
-  }
 }
 
 // ── Config hierarchy resolver ─────────────────────────────────────────────────
@@ -475,11 +457,29 @@ export function getResolvedConfig(i, j) {
     ...(hexCfg.tags     ?? []).map(t => ({ tag: t, from: "Hex" })),
   ];
 
-  // Migration helper: old encounter:{} → encounters:[{type:"primary",...}]
+  // Migration helper: old type/frequency fields → new primary/eventType/tableType shape
+  const _migrateEncEntry = (enc) => {
+    if ("primary" in enc && "eventType" in enc) return enc;
+    const isPrimary  = enc.type === "primary";
+    const isSubtable = enc.type === "subtable" || enc.type === "subTable";
+    return {
+      primary:   isPrimary,
+      tableType: "single",
+      eventType: isSubtable ? "subtable" : (enc.frequency ?? "daily"),
+      uuid:      enc.uuid      ?? "",
+      die:       enc.die       ?? "",
+      threshold: enc.threshold ?? "",
+      checkHour: enc.checkHour ?? 6,
+      keyword:   enc.keyword   ?? "",
+      ...(enc.override !== undefined ? { override: enc.override } : {}),
+    };
+  };
+
+  // Migration helper: old encounter:{} → encounters:[{...}], then migrate each entry
   const _getEncs = (cfg) => {
-    if (Array.isArray(cfg.encounters)) return cfg.encounters;
+    if (Array.isArray(cfg.encounters)) return cfg.encounters.map(_migrateEncEntry);
     const e = cfg.encounter;
-    if (e && (e.uuid || e.die || e.threshold)) return [{ type: "primary", ...e }];
+    if (e && (e.uuid || e.die || e.threshold)) return [_migrateEncEntry({ type: "primary", ...e })];
     return [];
   };
 
@@ -496,15 +496,19 @@ export function getResolvedConfig(i, j) {
 
   for (const { cfg, from, isMap } of levels) {
     for (const enc of _getEncs(cfg)) {
-      if (enc.type === "primary") {
+      const isSubtable = enc.eventType === "subtable";
+      const isPrimary  = enc.primary === true;
+
+      if (isPrimary && !isSubtable) {
         const active = isMap
           ? !!(enc.uuid || enc.die)
           : enc.override === true && !!(enc.uuid || enc.die);
-        if (active) primary = { ...enc, inheritedFrom: from };
-      } else if (enc.type === "subtable") {
+        if (active) primary = { ...enc, inheritedFrom: from, frequency: enc.eventType };
+      } else if (isSubtable) {
         if (enc.uuid && enc.keyword) subtables.push({ ...enc, inheritedFrom: from });
-      } else if (enc.type === "secondary") {
-        if (enc.uuid || enc.die) secondaries.push({ ...enc, inheritedFrom: from });
+      } else {
+        // secondary (non-primary, non-subtable)
+        if (enc.uuid || enc.die) secondaries.push({ ...enc, inheritedFrom: from, frequency: enc.eventType });
       }
     }
   }
@@ -875,7 +879,7 @@ export function getFogGmOpacity() {
 }
 
 export function renderFogOverlay(hexConfigsOverride = null) {
-  if (!canvas.scene || !MM.fogGfx) return;
+  if (!canvas.scene || !MM.fogGfx || MM.fogGfx.destroyed) return;
   MM.fogGfx.removeChildren();
   MM.fogGfx.alpha = 1;
 
@@ -899,11 +903,7 @@ export function renderFogOverlay(hexConfigsOverride = null) {
   const hexConfigs = hexConfigsOverride ?? getHexConfigs();
   const shape      = canvas.grid.getShape();
 
-  // AlphaFilter forces PIXI to render this container to an offscreen texture first,
-  // isolating BLEND_MODES.ERASE so it only erases within this container and never
-  // bleeds through to layers below fogGfx.
-  const container   = new PIXI.Container();
-  container.filters = [new PIXI.AlphaFilter(1)];
+  const container = new PIXI.Container();
   MM.fogGfx.addChild(container);
   MM.fogGfx.alpha = opacity;
 
@@ -912,34 +912,55 @@ export function renderFogOverlay(hexConfigsOverride = null) {
   const overlayImage = cfg.fogOverlayImage ?? "";
 
   if (defaultHasFog) {
-    // ── Full-scene overlay with holes erased for revealed hexes ───────────────
+    // ── Enumerate all scene hexes; draw fog only on fogged ones ──────────────
+    // Avoids BLEND_MODES.ERASE which leaves partial-transparency artefacts in PIXI v8.
+    const tl  = canvas.grid.getOffset({ x, y });
+    const br  = canvas.grid.getOffset({ x: x + width, y: y + height });
+    const pad = 2;
+
+    const foggedKeys = [];
+    for (let i = tl.i - pad; i <= br.i + pad; i++) {
+      for (let j = tl.j - pad; j <= br.j + pad; j++) {
+        const center = canvas.grid.getCenterPoint({ i, j });
+        if (center.x < x || center.x > x + width || center.y < y || center.y > y + height) continue;
+        const key  = cellKey(i, j);
+        const data = hexConfigs[key];
+        let hasFog;
+        if (data !== undefined) {
+          const statusId = getHexStatusForParty(data, partyId);
+          hasFog = statusId !== undefined ? (fogByStatus[statusId] ?? true) : true;
+        } else {
+          hasFog = true; // unpainted hex — default fogged
+        }
+        if (hasFog) foggedKeys.push(key);
+      }
+    }
+
+    if (foggedKeys.length === 0) return;
+
     if (overlayType === "image" && overlayImage) {
+      const maskGfx = new PIXI.Graphics();
+      maskGfx.lineStyle(0);
+      maskGfx.beginFill(0xffffff, 1);
+      for (const key of foggedKeys) _fogHexPath(maskGfx, ...key.split(",").map(Number), shape);
+      maskGfx.endFill();
+
       const tex    = PIXI.Texture.from(overlayImage);
       const sprite = new PIXI.Sprite(tex);
       sprite.x = x; sprite.y = y;
       sprite.width = width; sprite.height = height;
+      sprite.mask = maskGfx;
+
+      container.addChild(maskGfx);
       container.addChild(sprite);
     } else {
       const gfx = new PIXI.Graphics();
       gfx.lineStyle(0);
       gfx.beginFill(overlayColor, 1);
-      gfx.drawRect(x, y, width, height);
+      for (const key of foggedKeys) _fogHexPath(gfx, ...key.split(",").map(Number), shape);
       gfx.endFill();
       container.addChild(gfx);
     }
-
-    // Erase hexes whose status has fog: false
-    const eraser = new PIXI.Graphics();
-    eraser.blendMode = PIXI.BLEND_MODES.ERASE;
-    eraser.lineStyle(0);
-    eraser.beginFill(0xffffff, 1);
-    for (const [key, data] of Object.entries(hexConfigs)) {
-      const statusId = getHexStatusForParty(data, partyId);
-      const hasFog   = statusId !== undefined ? (fogByStatus[statusId] ?? defaultHasFog) : defaultHasFog;
-      if (!hasFog) _fogHexPath(eraser, ...key.split(",").map(Number), shape);
-    }
-    eraser.endFill();
-    container.addChild(eraser);
 
   } else {
     // ── Draw overlay only on hexes whose status has fog: true ────────────────
@@ -1187,14 +1208,15 @@ export async function setHexData(i, j, data) {
  * @param {string} text        - Note body
  * @param {string|null} partyId   - Active party id at time of note
  * @param {string|null} partyName - Active party name at time of note
+ * @param {string[]}    [tags]    - Optional tags
  * @returns {Array} The updated notes array
  */
-export async function addHexNote(i, j, text, partyId = null, partyName = null) {
+export async function addHexNote(i, j, text, partyId = null, partyName = null, tags = []) {
   const key     = cellKey(i, j);
   const configs = foundry.utils.deepClone(getHexConfigs());
   if (!configs[key]) configs[key] = {};
   if (!Array.isArray(configs[key].notes)) configs[key].notes = [];
-  configs[key].notes.push({ worldTime: game.time.worldTime, partyId, partyName, text });
+  configs[key].notes.push({ id: foundry.utils.randomID(8), worldTime: game.time.worldTime, partyId, partyName, text, tags });
   await setSceneFlag("hexConfigs", configs);
   return configs[key].notes;
 }

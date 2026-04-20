@@ -742,6 +742,8 @@
   transition: border-color 0.15s, opacity 0.15s;
 }
 .cm-pm-avatar:hover { border-color: #7090cc; opacity: 0.85; }
+.cm-pm-avatar[draggable="true"] { cursor: grab; }
+.cm-pm-avatar[draggable="true"]:active { cursor: grabbing; }
 
 .cm-pm-member-info {
   flex: 1;
@@ -991,6 +993,10 @@
   background: #1a1a1a !important;
   color: #ccc !important;
 }
+.cm-config-dialog-app .window-content {
+  overflow-y: auto !important;
+  padding: 8px 8px 0 !important;
+}
 .cm-config-dialog-app .window-content input[type="text"],
 .cm-config-dialog-app .window-content input[type="number"],
 .cm-config-dialog-app .window-content textarea {
@@ -1014,6 +1020,9 @@
   background: #111 !important;
   border-top: 1px solid #333 !important;
   padding: 8px 12px !important;
+  position: sticky !important;
+  bottom: 0 !important;
+  z-index: 10 !important;
 }
 .cm-config-dialog-app .dialog-buttons button {
   background: #222 !important;
@@ -1047,6 +1056,10 @@
   gap: 0;
   border-bottom: 1px solid #333;
   margin-bottom: 4px;
+  position: sticky;
+  top: -8px;
+  z-index: 10;
+  background: #1a1a1a;
 }
 
 .cm-config-tab {
@@ -1426,38 +1439,34 @@
 .cm-enc-row {
   display: flex;
   align-items: center;
-  gap: 3px;
+  gap: 5px;
   background: #111;
   border: 1px solid #2e2e2e;
   border-radius: 4px;
-  padding: 4px 5px;
+  padding: 4px 6px;
   overflow: hidden;
 }
 
-.cm-enc-row select,
-.cm-enc-row input[type="text"],
-.cm-enc-row input[type="number"] {
-  background: #0c0c0c;
-  border: 1px solid #3a3a3a;
-  border-radius: 3px;
-  color: #bbb;
-  padding: 2px 5px;
+.cm-enc-row-name {
+  flex: 1;
+  min-width: 0;
   font-size: 11px;
-  height: 22px;
-  box-sizing: border-box;
-  color-scheme: dark;
+  color: #bbb;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.cm-enc-row select:focus,
-.cm-enc-row input:focus { outline: none; border-color: #4a7c4e; }
+.cm-enc-row-detail {
+  font-size: 10px;
+  color: #666;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
 
-.cm-enc-type      { width: 78px;  flex-shrink: 0; }
-.cm-enc-uuid      { flex: 1; min-width: 60px; }
-.cm-enc-trigger   { width: 76px;  flex-shrink: 0; }
-.cm-enc-die       { width: 44px;  flex-shrink: 0; }
-.cm-enc-threshold { width: 44px;  flex-shrink: 0; }
-.cm-enc-checkhour { width: 38px;  flex-shrink: 0; }
-.cm-enc-keyword   { width: 86px;  flex-shrink: 0; }
+.cm-enc-row-keyword { color: #7ab0dd; font-style: normal; }
+.cm-enc-row-unknown { color: #555; font-style: italic; }
+.cm-enc-row-empty   { color: #444; }
 
 .cm-enc-delete {
   background: none;
@@ -1530,6 +1539,242 @@
   border-color: #2a2a2a;
   color: #777;
   font-style: italic;
+}
+
+/* ── Add / Edit Encounter dialog ── */
+.cm-add-enc-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 6px 2px;
+  background: #080808;
+}
+
+.cm-add-enc-sep {
+  height: 1px;
+  background: #1e1e1e;
+  margin: 2px 0;
+}
+
+.cm-add-enc-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.cm-add-enc-label {
+  color: #888;
+  min-width: 90px;
+  flex-shrink: 0;
+}
+
+.cm-add-enc-row > label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #888;
+}
+
+.cm-add-enc-row select,
+.cm-add-enc-row input[type="text"],
+.cm-add-enc-row input[type="number"] {
+  background: #050505;
+  border: 1px solid #252525;
+  border-radius: 3px;
+  color: #999;
+  padding: 2px 5px;
+  font-size: 11px;
+  color-scheme: dark;
+}
+.cm-add-enc-row select:focus,
+.cm-add-enc-row input:focus { outline: none; border-color: #3a6a3e; }
+
+.cm-add-enc-short { width: 56px; }
+
+.cm-add-enc-table-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1;
+}
+
+.cm-add-enc-table-input-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cm-add-enc-table-input-row input {
+  flex: 1;
+}
+
+/* Picker type badges (Table / Macro) */
+.cm-enc-picker-type-badge {
+  font-size: 9px;
+  font-weight: bold;
+  padding: 1px 5px;
+  border-radius: 3px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  background: #0e0e20;
+  border: 1px solid #252545;
+  color: #6666aa;
+}
+
+.cm-enc-picker-type-badge--macro {
+  background: #111108;
+  border-color: #3a3a18;
+  color: #888833;
+}
+
+/* ── List entries inside the add/edit dialog ── */
+.cm-add-enc-list-entries {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.cm-add-enc-list-entry {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cm-add-enc-list-entry .cm-add-enc-list-uuid {
+  flex: 1;
+  min-width: 0;
+  background: #050505;
+  border: 1px solid #252525;
+  border-radius: 3px;
+  color: #999;
+  padding: 2px 5px;
+  font-size: 11px;
+}
+.cm-add-enc-list-entry .cm-add-enc-list-uuid:focus { outline: none; border-color: #3a6a3e; }
+
+.cm-add-enc-list-name {
+  font-size: 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 120px;
+  flex-shrink: 0;
+}
+
+.cm-add-enc-list-remove {
+  background: none;
+  border: none;
+  color: #444;
+  cursor: pointer;
+  width: 18px;
+  height: 18px;
+  border-radius: 3px;
+  font-size: 13px;
+  line-height: 1;
+  padding: 0;
+  flex-shrink: 0;
+  transition: color 0.15s;
+}
+.cm-add-enc-list-remove:hover { color: #e07070; }
+
+/* ── GM Table Choice dialog ── */
+.cm-table-choice-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 2px;
+  background: #080808;
+}
+
+.cm-tcd-context {
+  font-size: 11px;
+  color: #777;
+  padding: 4px 6px;
+  background: #0e0e0e;
+  border: 1px solid #1e1e1e;
+  border-radius: 4px;
+}
+
+.cm-tcd-context b { color: #aaa; }
+
+.cm-tcd-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cm-tcd-pick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  background: #0f1f0f;
+  border: 1px solid #2a4a2a;
+  border-radius: 4px;
+  color: #6dbf72;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s, background 0.15s;
+  box-sizing: border-box;
+}
+.cm-tcd-pick:hover { background: #1a3a1a; border-color: #4a7c4e; color: #8ab08e; }
+.cm-tcd-pick .fa-solid { color: #4a8a4e; font-size: 11px; flex-shrink: 0; }
+.cm-tcd-pick-label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cm-tcd-pick.cm-tcd-row--missing { opacity: 0.4; }
+
+/* ── Encounter row edit button ── */
+.cm-enc-edit {
+  background: none;
+  border: none;
+  color: #444;
+  cursor: pointer;
+  width: 20px;
+  height: 20px;
+  border-radius: 3px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  padding: 0;
+  flex-shrink: 0;
+  transition: color 0.15s, background 0.15s;
+}
+.cm-enc-edit:hover { color: #8ab0dd; background: rgba(100,140,200,0.1); }
+
+/* ── Encounter row type badges ── */
+.cm-enc-badge {
+  font-size: 9px;
+  font-weight: bold;
+  padding: 1px 5px;
+  border-radius: 3px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.cm-enc-badge--primary {
+  background: #1a3a1a;
+  border: 1px solid #4a7c4e;
+  color: #6dbf72;
+}
+
+.cm-enc-badge--secondary {
+  background: #1a1a2a;
+  border: 1px solid #3a3a5a;
+  color: #7a7aaa;
+}
+
+.cm-enc-badge--subtable {
+  background: #0d1020;
+  border: 1px solid #4a5a7a;
+  color: #7ab0dd;
 }
 
 /* ── Attribute path row (input + inspect eye button) ── */
@@ -1683,6 +1928,16 @@
   user-select: none;
 }
 .cm-cfg-rest-macro-row { margin-top: 4px; }
+.cm-cfg-stat-font-size-sel {
+  height: 20px;
+  font-size: 11px;
+  padding: 0 2px;
+  background: #1a1a1a;
+  border: 1px solid #333;
+  color: #bbb;
+  border-radius: 3px;
+  cursor: pointer;
+}
 .cm-cfg-field-label {
   font-size: 11px;
   color: #666;
@@ -1748,6 +2003,37 @@
 
 .cm-journal-found { color: #6dbf72; }
 .cm-journal-error { color: #e07070; }
+
+.cm-journal-picker-row {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.cm-journal-picker-row input[type="text"] {
+  flex: 1;
+  min-width: 0;
+}
+
+.cm-journal-pick-btn {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  background: none;
+  border: 1px solid #444;
+  border-radius: 4px;
+  color: #888;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  padding: 0;
+  transition: background 0.12s, color 0.12s;
+}
+.cm-journal-pick-btn:hover         { background: #2a2a2a; color: #ddd; }
+.cm-journal-pick-btn--new          { border-color: #3a5a3a; color: #6a9; }
+.cm-journal-pick-btn--new:hover    { background: #1a3a1a; color: #8bc78e; border-color: #4a7c4e; }
 
 /* ── Status options (Map Config dialog) ── */
 .cm-status-header {
@@ -1920,4 +2206,240 @@
   width: 11px;
   height: 11px;
   margin: 0;
+}
+
+/* ── Tracked field row — new layout with drag handle ── */
+.cm-cfg-field-row {
+  flex-direction: column;
+  gap: 3px;
+}
+
+.cm-cfg-field-drag {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  color: #555;
+  cursor: grab;
+  font-size: 11px;
+  flex-shrink: 0;
+  align-self: flex-start;
+  padding-top: 4px;
+}
+.cm-cfg-field-drag:active { cursor: grabbing; }
+
+.cm-cfg-field-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.cm-cfg-field-top {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: nowrap;
+}
+
+/* Wrap the field-row and drag handle in a flex row */
+.cm-cfg-field-row {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+}
+
+/* Row number label + input */
+.cm-cfg-row-label {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+  font-size: 10px;
+  color: #666;
+  white-space: nowrap;
+}
+.cm-cfg-row-num {
+  width: 32px;
+  height: 22px;
+  background: #1a1a1a;
+  border: 1px solid #3a3a3a;
+  border-radius: 3px;
+  color: #aaa;
+  font-size: 11px;
+  padding: 0 3px;
+  box-sizing: border-box;
+  text-align: center;
+}
+.cm-cfg-row-num:focus { outline: none; border-color: #4a7c4e; }
+
+/* Dragging state */
+.cm-cfg-dragging {
+  opacity: 0.4;
+  border-style: dashed !important;
+}
+
+/* ── Movement Configuration blocks ── */
+.cm-cfg-movement-block {
+  background: #0d0d0d;
+  border: 1px solid #2a2a2a;
+  border-radius: 4px;
+  padding: 6px 8px;
+  margin-bottom: 6px;
+}
+.cm-cfg-movement-block-hdr {
+  font-size: 10px;
+  font-weight: 600;
+  color: #8899bb;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  margin-bottom: 5px;
+}
+/* The derived row inside movement blocks is borderless (already has block border) */
+.cm-cfg-movement-block .cm-cfg-derived-row {
+  background: transparent;
+  border: none;
+  padding: 0;
+  margin-bottom: 4px;
+}
+.cm-cfg-movement-override {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid #222;
+}
+
+/* ── Panel tabs ── */
+.cm-panel-tabs {
+  display: flex;
+  background: #111;
+  border-bottom: 1px solid #333;
+}
+
+.cm-panel-tab {
+  flex: 1;
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  color: #666;
+  cursor: pointer;
+  padding: 7px 4px;
+  font-size: 11px;
+  font-weight: bold;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  transition: color 0.15s, border-color 0.15s;
+}
+.cm-panel-tab:hover { color: #aaa; }
+.cm-panel-tab.active {
+  color: #ccc;
+  border-bottom-color: #4a7c4e;
+}
+
+.cm-panel-tab-body {
+  overflow-y: auto;
+  max-height: calc(90vh - 120px);
+}
+
+/* ── Import / Export tab ── */
+.cm-ie-blurb {
+  padding: 10px 12px;
+  font-size: 11px;
+  color: #888;
+  line-height: 1.5;
+  border-bottom: 1px solid #2a2a2a;
+}
+
+.cm-ie-sections {
+  padding: 6px 0;
+}
+
+.cm-ie-group {
+  margin-bottom: 4px;
+}
+
+.cm-ie-group-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 12px 3px;
+  font-size: 10px;
+  font-weight: bold;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  color: #888;
+  border-bottom: 1px solid #2a2a2a;
+  cursor: pointer;
+  transition: background 0.1s;
+}
+.cm-ie-group-title:hover { background: #1e1e1e; }
+.cm-ie-group-title input[type="checkbox"] {
+  margin: 0;
+  accent-color: #4a7c4e;
+  flex-shrink: 0;
+}
+
+.cm-ie-option {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 12px 4px 16px;
+  font-size: 12px;
+  color: #aaa;
+  cursor: pointer;
+  transition: background 0.1s;
+}
+.cm-ie-option:hover { background: #222; }
+.cm-ie-option input[type="checkbox"] {
+  margin: 0;
+  accent-color: #4a7c4e;
+  flex-shrink: 0;
+}
+
+.cm-ie-clear-row {
+  padding: 6px 12px;
+  border-top: 1px solid #2a2a2a;
+  border-bottom: 1px solid #2a2a2a;
+}
+
+.cm-ie-actions {
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cm-ie-btn {
+  width: 100%;
+  padding: 7px 10px;
+  background: #1a1a2a;
+  border: 1px solid #3a4a70;
+  border-radius: 4px;
+  color: #7090cc;
+  cursor: pointer;
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+.cm-ie-btn:hover {
+  background: #222840;
+  border-color: #5070bb;
+  color: #90b0ee;
+}
+.cm-ie-btn-export {
+  background: #1a2a1a;
+  border-color: #3a6a3a;
+  color: #6a9c6a;
+}
+.cm-ie-btn-export:hover {
+  background: #1e3a1e;
+  border-color: #4a8a4a;
+  color: #8ac88a;
 }

@@ -1,0 +1,40 @@
+/* ============================================================
+   Campaign Overview — Shared State
+   ============================================================ */
+
+export const CO = {
+  panelEl:          null,
+  visible:          false,
+  activeTab:        "sessions",
+  activeSessionId:  null,   // currently selected session ID
+  noteFilter:       "",     // current note filter string
+  _settingHookId:  null,
+  // Party tab hooks
+  party: {
+    timeHookId:       null,
+    actorHookId:      null,
+    settingHookId:    null,
+    tokenHookId:      null,
+    tokenDeleteHookId: null,
+  },
+  // Location tab state
+  loc: {
+    mode:             "party",   // "party" | "hover" | "locked"
+    lockedHex:        null,      // { i, j }
+    hoverHex:         null,      // { i, j }
+    currentHex:       null,      // { i, j } currently displayed
+    activeSubTab:     "journal", // "journal" | "notes"
+    ctrlHeld:         false,
+    partyHexOverride: null,
+    moveHandler:      null,
+    downHandler:      null,
+    keyDown:          null,
+    keyUp:            null,
+    hooks:            null,
+    noteFilter:        "",     // note filter string for hex/exploration notes
+    // Exploration-mode state
+    lockedLocationId:  null,
+    hoverLocationId:   null,
+    currentLocationId: null,
+  },
+};
