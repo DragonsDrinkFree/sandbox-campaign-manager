@@ -824,6 +824,9 @@ function _locationTabHTMLExploration() {
 
         <div class="cm-lv-panel ${pActive ? "" : "cm-lv-hidden"}" data-co-lv-panel="pdf" id="cm-co-lv-pdf-panel">
           <div class="cm-lv-pdf-bar">
+            <button class="cm-lv-pdf-link-btn" id="cm-co-lv-pdf-link" title="Set PDF pages for zone / location">
+              <i class="fa-solid fa-file-pdf"></i> Pages
+            </button>
             <span class="cm-lv-pdf-page-info" id="cm-co-lv-pdf-page-info"></span>
             <div class="cm-lv-pdf-nav-group">
               <button class="cm-lv-pdf-nav" id="cm-co-lv-pdf-prev" title="Previous page">
@@ -944,6 +947,11 @@ function _bindLocEventsExploration(panel) {
     const uuid = _getExplorationJournalUuid(loc?.journalPageId);
     if (!uuid) return;
     fromUuidSync(uuid)?.sheet?.render(true);
+  });
+
+  // PDF pages button
+  panel.querySelector("#cm-co-lv-pdf-link")?.addEventListener("click", () => {
+    _locShowExplorationPdfPagesPopup(panel);
   });
 
   // PDF prev / next
@@ -1107,6 +1115,74 @@ function _locShowPdfPagesPopup(i, j, panel) {
   Hooks.once("renderDialog", (app) => {
     if (app === dlg) app.element?.find("#cm-pdf-pages-input")?.[0]?.select();
   });
+}
+
+function _locShowExplorationPdfPagesPopup(panel) {
+  const locationId = CO.loc.currentLocationId;
+  const zone       = _getZoneForLocation(locationId);
+  const rooms      = canvas.scene?.getFlag(MODULE_ID, "rooms") ?? {};
+  const zones      = canvas.scene?.getFlag(MODULE_ID, "zones") ?? {};
+  const loc        = locationId ? rooms[locationId] : null;
+
+  const existingZone = zone ? (zones[zone.id]?.pdfPages ?? "") : "";
+  const existingLoc  = loc?.pdfPages ?? "";
+
+  const zoneRow = zone
+    ? `<div class="cm-pdf-explo-row">
+        <label>Zone<br><small>${escHtml(zone.name)}</small></label>
+        <input id="cm-pdf-zone-pages" type="text" value="${escHtml(existingZone)}"
+          placeholder="e.g. 55" class="cm-pdf-explo-input">
+       </div>`
+    : `<div class="cm-pdf-explo-row cm-pdf-explo-row--disabled">
+        <label>Zone</label><span class="cm-pdf-explo-none">No zone at this location</span>
+       </div>`;
+
+  const locRow = loc
+    ? `<div class="cm-pdf-explo-row">
+        <label>Location<br><small>${escHtml(loc.name)}</small></label>
+        <input id="cm-pdf-loc-pages" type="text" value="${escHtml(existingLoc)}"
+          placeholder="e.g. 100-101" class="cm-pdf-explo-input">
+       </div>`
+    : `<div class="cm-pdf-explo-row cm-pdf-explo-row--disabled">
+        <label>Location</label><span class="cm-pdf-explo-none">No location at this position</span>
+       </div>`;
+
+  const dlg = new Dialog({
+    title: "Set PDF Pages",
+    content: `
+      <div class="cm-pdf-explo-dialog">
+        <p class="cm-pdf-explo-hint">Page ranges, e.g. <code>55</code> or <code>100-101, 103</code></p>
+        ${zoneRow}
+        ${locRow}
+      </div>`,
+    buttons: {
+      save: {
+        icon: '<i class="fa-solid fa-floppy-disk"></i>', label: "Save",
+        callback: async (jqHtml) => {
+          const el = jqHtml[0] ?? jqHtml;
+          const updates = {};
+
+          if (zone) {
+            const zPages = el.querySelector("#cm-pdf-zone-pages")?.value.trim() ?? "";
+            updates[`flags.${MODULE_ID}.zones.${zone.id}.pdfPages`] = zPages;
+          }
+          if (loc && locationId) {
+            const lPages = el.querySelector("#cm-pdf-loc-pages")?.value.trim() ?? "";
+            updates[`flags.${MODULE_ID}.rooms.${locationId}.pdfPages`] = lPages;
+          }
+
+          if (Object.keys(updates).length) {
+            await canvas.scene?.update(updates);
+            CO.loc.pdfPageIdx  = 0;
+            CO.loc._pdfFrameUrl = null;
+          }
+        },
+      },
+      cancel: { icon: '<i class="fa-solid fa-xmark"></i>', label: "Cancel" },
+    },
+    default: "save",
+  }, { width: 380, classes: ["dialog", "cm-dark-dialog"] });
+  dlg.render(true);
 }
 
 function _locRenderExplorationNotes(panel, mapNotes, zoneNotes, locNotes) {
