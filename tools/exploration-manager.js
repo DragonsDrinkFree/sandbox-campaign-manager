@@ -806,14 +806,27 @@ function _bindEvents(panel) {
 
   // Clear layer
   panel.querySelector("#cm-paint-clear-layer")?.addEventListener("click", () => {
-    const layerLabel = EP.layerType === "zone" ? "Zones" : "Locations";
+    const zoneChecked = EP.layerType === "zone" ? "checked" : "";
+    const locChecked  = EP.layerType === "location" ? "checked" : "";
     new Dialog({
-      title: `Clear ${layerLabel} Layer`,
-      content: `<div class="cm-delete-dialog"><p>Clear <strong>all</strong> paint from the <strong>${layerLabel}</strong> layer? This cannot be undone.</p></div>`,
+      title: "Clear Paint Layer",
+      content: `
+        <div class="cm-delete-dialog">
+          <p>Select which layers to clear. This cannot be undone.</p>
+          <div class="cm-clear-layer-checks">
+            <label><input type="checkbox" id="cm-clear-zones" ${zoneChecked}> Zones</label>
+            <label><input type="checkbox" id="cm-clear-locs" ${locChecked}> Locations</label>
+          </div>
+        </div>`,
       buttons: {
         clear: {
-          icon: '<i class="fa-solid fa-trash"></i>', label: "Clear All",
-          callback: async () => { await clearLayerCells(EP.layerType); },
+          icon: '<i class="fa-solid fa-trash"></i>', label: "Clear",
+          callback: (html) => {
+            const types = [];
+            if (html[0].querySelector("#cm-clear-zones")?.checked) types.push("zone");
+            if (html[0].querySelector("#cm-clear-locs")?.checked)  types.push("location");
+            if (types.length) clearLayerCells(types);
+          },
         },
         cancel: { icon: '<i class="fa-solid fa-xmark"></i>', label: "Cancel" },
       },

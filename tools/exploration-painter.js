@@ -602,14 +602,6 @@ async function _flushSave() {
     const fullZone = _buildLevelMap(rawZone, EP.currentLevel, foundry.utils.deepClone(EP.localZoneCells));
     const fullLoc  = _buildLevelMap(rawLoc,  EP.currentLevel, foundry.utils.deepClone(EP.localLocationCells));
 
-    console.log(
-      `SCM | [Paint Save] scene="${canvas.scene.name}" level="${EP.currentLevel}"` +
-      `\n  EP.localZoneCells:     ${Object.keys(EP.localZoneCells).length} cells` +
-      `\n  EP.localLocationCells: ${Object.keys(EP.localLocationCells).length} cells` +
-      `\n  fullZone levels=[${Object.keys(fullZone).join(",")}]` +
-      `  fullLoc levels=[${Object.keys(fullLoc).join(",")}]`
-    );
-
     // Serialize as JSON strings so Foundry's diff engine replaces flag values
     // atomically rather than deep-merging them.  String primitives are never
     // merged or pruned — erased cells are guaranteed to disappear from the server.
@@ -617,16 +609,6 @@ async function _flushSave() {
       [`flags.${MODULE_ID}.explorationZoneCells`]:     JSON.stringify(fullZone),
       [`flags.${MODULE_ID}.explorationLocationCells`]: JSON.stringify(fullLoc),
     });
-
-    const savedZone = _readFlagMap("explorationZoneCells");
-    const savedLoc  = _readFlagMap("explorationLocationCells");
-    console.log(
-      `SCM | [Paint Save] AFTER update:` +
-      `\n  explorationZoneCells:     levels=[${Object.keys(savedZone).join(",")}]` +
-      `  cellsThisLevel=${Object.keys(savedZone[EP.currentLevel] ?? {}).length}` +
-      `\n  explorationLocationCells: levels=[${Object.keys(savedLoc).join(",")}]` +
-      `  cellsThisLevel=${Object.keys(savedLoc[EP.currentLevel] ?? {}).length}`
-    );
 
     _setDirty(false);
   } finally {
@@ -696,9 +678,10 @@ export async function clearEntityCells(layerType, id) {
   renderExplorationPaint();
 }
 
-export async function clearLayerCells(layerType) {
-  if (layerType === "zone") EP.localZoneCells = {};
-  else                      EP.localLocationCells = {};
+export async function clearLayerCells(layerTypes) {
+  const types = Array.isArray(layerTypes) ? layerTypes : [layerTypes];
+  if (types.includes("zone"))     EP.localZoneCells     = {};
+  if (types.includes("location")) EP.localLocationCells = {};
   clearTimeout(EP._saveTimer);
   EP._saveTimer = null;
   await _flushSave();
