@@ -22,9 +22,10 @@ import {
   migrateEncounterArray,
 } from "./encounter-ui.js";
 
-// ── Paint status indicator ────────────────────────────────────────────────────
+// ── Panel lifecycle hook IDs ──────────────────────────────────────────────────
 
-let _dirtyHookId = null;
+let _dirtyHookId       = null;
+let _canvasReadyHookId = null;
 
 function _updatePaintStatus(panel, dirty) {
   const dot  = panel.querySelector("#cm-em-paint-dot");
@@ -338,6 +339,10 @@ export function closeExplorationManagerUI() {
     Hooks.off("cmEPDirtyChanged", _dirtyHookId);
     _dirtyHookId = null;
   }
+  if (_canvasReadyHookId !== null) {
+    Hooks.off("canvasReady", _canvasReadyHookId);
+    _canvasReadyHookId = null;
+  }
   deactivatePainting();
 }
 
@@ -366,6 +371,16 @@ function _buildPanel() {
   _updatePaintStatus(panel, EP._dirty);
   _dirtyHookId = Hooks.on("cmEPDirtyChanged", (dirty) => {
     _updatePaintStatus(panel, dirty);
+  });
+
+  // Refresh panel content and re-activate painting whenever the scene changes.
+  _canvasReadyHookId = Hooks.on("canvasReady", () => {
+    const p = document.getElementById("cm-exploration-manager");
+    if (!p) return;
+    _refreshAll(p);
+    _syncFromJournal(p);
+    activatePainting();
+    _updatePaintStatus(p, EP._dirty);
   });
 }
 

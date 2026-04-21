@@ -4,6 +4,7 @@
 
 ## Minor
 - Fix for location painting bug.
+- Fiex transition bug for exploration manager.
 
 
 # v0.5.1
