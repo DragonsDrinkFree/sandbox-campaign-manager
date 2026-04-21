@@ -23,6 +23,9 @@ import {
 import {
   renderPartyTab, pmRender, setupPartyHooks, teardownPartyHooks,
 } from "./co-party.js";
+import { getExplorationConfig, getZones, getRooms } from "./exploration-manager.js";
+import { getCurrentLevelCells } from "./exploration-painter.js";
+import { migrateEncounterEntry } from "./encounter-ui.js";
 
 // ── Tab config ────────────────────────────────────────────────────────────────
 
@@ -106,7 +109,17 @@ function _show() {
   const el = _ensurePanel();
   el.style.display = "flex";
   CO.visible = true;
+  _renderTrackerBar(el);
   _render();
+  CO.tracker.updateHookId = Hooks.on("cmTurnTrackerUpdate", (count) => {
+    if (!CO.visible || !CO.panelEl) return;
+    _renderTrackerBar(CO.panelEl, count);
+  });
+  CO.tracker.sceneHookId = Hooks.on("canvasReady", () => {
+    if (!CO.visible || !CO.panelEl) return;
+    _renderTrackerBar(CO.panelEl);
+  });
+
   CO._settingHookId = Hooks.on("updateSetting", (setting) => {
     if (!CO.visible) return;
     if (setting.key === `${MODULE_ID}.activePartyId`) {
@@ -131,6 +144,14 @@ function _hide() {
   if (CO._settingHookId !== null) {
     Hooks.off("updateSetting", CO._settingHookId);
     CO._settingHookId = null;
+  }
+  if (CO.tracker.updateHookId !== null) {
+    Hooks.off("cmTurnTrackerUpdate", CO.tracker.updateHookId);
+    CO.tracker.updateHookId = null;
+  }
+  if (CO.tracker.sceneHookId !== null) {
+    Hooks.off("canvasReady", CO.tracker.sceneHookId);
+    CO.tracker.sceneHookId = null;
   }
   teardownLocListeners();
   teardownPartyHooks();
@@ -179,6 +200,14 @@ function _ensurePanel() {
       <button class="cm-co-time-btn" data-delta="600"    title="+10 minutes">+10m</button>
       <button class="cm-co-time-btn" data-delta="3600"   title="+1 hour">+1h</button>
       <button class="cm-co-time-btn" data-delta="86400"  title="+1 day">+1d</button>
+    </div>
+
+    <!-- ── Turn tracker bar (exploration only) ── -->
+    <div class="cm-co-tracker-bar" id="cm-co-tracker-bar" style="display:none">
+      <button class="cm-co-tracker-reset" id="cm-co-tracker-reset" title="Reset turn tracker">
+        <i class="fa-solid fa-rotate-left"></i>
+      </button>
+      <div class="cm-co-tracker-groups" id="cm-co-tracker-groups"></div>
     </div>
 
     <!-- ── Tab bar ── -->
@@ -230,6 +259,89 @@ function _ensurePanel() {
   return el;
 }
 
+// ── Turn tracker ──────────────────────────────────────────────────────────────
+
+function _isExplorScene() {
+  const ss = canvas.scene?.getFlag(MODULE_ID, "sceneSettings") ?? {};
+  return ss.enabled === true && ss.sceneType === "exploration";
+}
+
+function _getZoneForLocationCO(locationId) {
+  if (!locationId) return null;
+  const locCells  = getCurrentLevelCells("explorationLocationCells");
+  const zoneCells = getCurrentLevelCells("explorationZoneCells");
+  const counts = {};
+  for (const [key, locId] of Object.entries(locCells)) {
+    if (locId !== locationId) continue;
+    const zoneId = zoneCells[key];
+    if (zoneId) counts[zoneId] = (counts[zoneId] ?? 0) + 1;
+  }
+  const entries = Object.entries(counts);
+  if (!entries.length) return null;
+  const zoneId = entries.sort((a, b) => b[1] - a[1])[0][0];
+  const zones  = getZones();
+  return zones[zoneId] ? { id: zoneId, ...zones[zoneId] } : null;
+}
+
+function _getTrackerTurnEncounters() {
+  const cfg   = getExplorationConfig();
+  const locId = CO.loc.currentLocationId;
+  const zone  = _getZoneForLocationCO(locId);
+  const zones = getZones();
+  const rooms = getRooms();
+  const loc   = locId ? rooms[locId] : null;
+
+  const all = [
+    ...(cfg.encounters ?? []),
+    ...(zone ? (zones[zone.id]?.encounters ?? []) : []),
+    ...(loc?.encounters ?? []),
+  ].map(migrateEncounterEntry);
+
+  return all.filter(e => e.eventType === "turn");
+}
+
+// count is passed directly when available to avoid reading a stale world-settings cache.
+function _renderTrackerBar(panel, count) {
+  const bar    = panel.querySelector("#cm-co-tracker-bar");
+  const groups = panel.querySelector("#cm-co-tracker-groups");
+  if (!bar || !groups) return;
+
+  const isExplo = _isExplorScene();
+  bar.style.display = isExplo ? "" : "none";
+  if (!isExplo) return;
+
+  if (count === undefined) count = game.settings.get(MODULE_ID, "turnTrackerCount") ?? 0;
+  const turnEncs = _getTrackerTurnEncounters();
+
+  const highlights = {};
+  for (const enc of turnEncs) {
+    const freq = enc.frequency ?? 1;
+    for (let b = freq; b <= 24; b += freq) {
+      (highlights[b] ??= []).push(enc.uuid ?? "Encounter");
+    }
+  }
+
+  groups.innerHTML = "";
+  for (let g = 0; g < 4; g++) {
+    const grpEl = document.createElement("div");
+    grpEl.className = "cm-co-tracker-group";
+    for (let b = 1; b <= 6; b++) {
+      const boxNum = g * 6 + b;
+      const filled = boxNum <= count;
+      const names  = highlights[boxNum] ?? [];
+      const box    = document.createElement("div");
+      box.className = [
+        "cm-co-tracker-box",
+        filled       ? "cm-co-tracker-box--filled"      : "",
+        names.length ? "cm-co-tracker-box--highlighted" : "",
+      ].join(" ").trim();
+      if (names.length) box.title = names.join("\n");
+      grpEl.appendChild(box);
+    }
+    groups.appendChild(grpEl);
+  }
+}
+
 // ── Bind events ───────────────────────────────────────────────────────────────
 
 function _bindEvents(el) {
@@ -265,6 +377,12 @@ function _bindEvents(el) {
   // Time controls — custom
   el.querySelector("#cm-co-time-custom").addEventListener("click", () => {
     _showCustomTimeDialog();
+  });
+
+  // Turn tracker reset button
+  el.querySelector("#cm-co-tracker-reset").addEventListener("click", () => {
+    game.settings.set(MODULE_ID, "turnTrackerCount", 0);
+    _renderTrackerBar(el, 0);
   });
 }
 

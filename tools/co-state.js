@@ -39,4 +39,9 @@ export const CO = {
     // PDF viewer state
     pdfPageIdx: 0,   // index into the current page list
   },
+  // Turn tracker hooks
+  tracker: {
+    updateHookId: null,   // cmTurnTrackerUpdate hook
+    sceneHookId:  null,   // canvasReady / updateScene hook
+  },
 };

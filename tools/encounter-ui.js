@@ -43,6 +43,7 @@ export function migrateEncounterEntry(enc) {
     keyword:   enc.keyword   ?? "",
     ...(enc.override      !== undefined ? { override:      enc.override }      : {}),
     ...(enc.inheritedFrom !== undefined ? { inheritedFrom: enc.inheritedFrom } : {}),
+    ...(enc.frequency     !== undefined ? { frequency:     enc.frequency }     : {}),
   };
 }
 
@@ -128,6 +129,7 @@ export function makeEncounterRow(enc, opts = {}) {
     detail = _eventTypeLabel(eventType);
     if (enc.die?.trim())       detail += ` · ${escHtml(enc.die)}`;
     if (enc.threshold?.trim()) detail += ` on ${escHtml(enc.threshold)}`;
+    if (eventType === "turn" && (enc.frequency ?? 1) > 1) detail += ` (×${enc.frequency})`;
   }
 
   const editBtn   = `<button class="cm-enc-edit"   type="button" title="${game.i18n.localize("CM.Config.EditEncounterEntry")}"><i class="fa-solid fa-pencil"></i></button>`;
@@ -275,6 +277,12 @@ export function showAddEncounterDialog(opts = {}) {
             value="${initEnc.checkHour ?? 6}" min="0" max="47" class="cm-add-enc-short"
             title="${game.i18n.localize("CM.Config.DailyHourTitle")}">
         </div>
+        <div class="cm-add-enc-row" id="cm-add-enc-freq-row" style="display:none">
+          <label class="cm-add-enc-label">Every N turns</label>
+          <input id="cm-add-enc-frequency" type="number"
+            value="${initEnc.frequency ?? 1}" min="1" class="cm-add-enc-short"
+            title="Roll every Nth turn (1 = every turn, 2 = every 2nd turn, etc.)">
+        </div>
       </div>
       <div id="cm-add-enc-subtable-fields" style="display:none">
         <div class="cm-add-enc-row">
@@ -318,6 +326,7 @@ export function showAddEncounterDialog(opts = {}) {
             threshold: el.querySelector("#cm-add-enc-threshold")?.value.trim()    ?? "",
             checkHour: parseInt(el.querySelector("#cm-add-enc-checkhour")?.value) || 6,
             keyword:   el.querySelector("#cm-add-enc-keyword")?.value.trim()      ?? "",
+            frequency: parseInt(el.querySelector("#cm-add-enc-frequency")?.value) || 1,
             ...(wantPrimary && !isMapLevel ? { override: true } : {}),
           };
 
@@ -352,6 +361,7 @@ export function showAddEncounterDialog(opts = {}) {
       const listAddBtn    = el.querySelector("#cm-add-enc-list-add");
       const rollFields    = el.querySelector("#cm-add-enc-roll-fields");
       const hourRow       = el.querySelector("#cm-add-enc-hour-row");
+      const freqRow       = el.querySelector("#cm-add-enc-freq-row");
       const subFields     = el.querySelector("#cm-add-enc-subtable-fields");
       const uuidInput     = el.querySelector("#cm-add-enc-uuid");
       const resolveSpan   = el.querySelector("#cm-add-enc-resolve");
@@ -416,9 +426,11 @@ export function showAddEncounterDialog(opts = {}) {
 
       function updateEventFields() {
         const isSubtable = eventTypeSel.value === "subtable";
+        const isTurn     = eventTypeSel.value === "turn";
         rollFields.style.display = isSubtable ? "none" : "";
         subFields.style.display  = isSubtable ? "" : "none";
         hourRow.style.display    = eventTypeSel.value === "daily" ? "" : "none";
+        freqRow.style.display    = isTurn ? "" : "none";
       }
 
       function resolveUuid() {

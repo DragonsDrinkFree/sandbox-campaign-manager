@@ -66,6 +66,10 @@ Hooks.once("init", () => {
     range:   { min: 1, max: 60, step: 1 },
   });
 
+  game.settings.register(MODULE_ID, "turnTrackerCount", {
+    scope: "world", config: false, type: Number, default: 0,
+  });
+
   // ── Internal settings (config: false) ────────────────────────────────────────
   game.settings.register(MODULE_ID, "locationViewerActive", {
     scope: "client", config: false, type: Boolean, default: false,

@@ -7,7 +7,21 @@
    Only fires for the GM client.
    ============================================================ */
 
+import { addSessionNote } from "./co-sessions.js";
+
 const CM_EM = { watcher: null };
+
+const _MODULE_ID = "sandbox-campaign-manager";
+
+function _incrementTracker() {
+  let count = (game.settings.get(_MODULE_ID, "turnTrackerCount") ?? 0) + 1;
+  if (count > 24) {
+    addSessionNote({ text: "24 turns completed", tags: ["TRACKER"] }).catch(() => {});
+    count = 0;
+  }
+  game.settings.set(_MODULE_ID, "turnTrackerCount", count);
+  return count;
+}
 
 // ── Threshold parser ──────────────────────────────────────────────────────────
 // ""  / null  → [] (always trigger)
@@ -346,11 +360,21 @@ export function startEncounterWatcher(deps) {
     const token = _groupToken(deps);
     if (!token) return;
 
-    const hoursPerDay    = game.settings.get("sandbox-campaign-manager", "hoursPerDay")    ?? 24;
-    const minutesPerTurn = game.settings.get("sandbox-campaign-manager", "minutesPerTurn") ?? 10;
+    const hoursPerDay    = game.settings.get(_MODULE_ID, "hoursPerDay")    ?? 24;
+    const minutesPerTurn = game.settings.get(_MODULE_ID, "minutesPerTurn") ?? 10;
     const secsPerDay     = hoursPerDay    * 3600;
     const secsPerTurn    = minutesPerTurn * 60;
     const prevTime       = worldTime - delta;
+
+    const turnCrossed  = _crossedTurnTime(prevTime, worldTime, secsPerTurn);
+    const isExploration = deps.getSceneSettings?.()?.sceneType === "exploration";
+
+    // Increment tracker once per turn crossing in exploration mode
+    let trackerCount = null;
+    if (turnCrossed && isExploration) {
+      trackerCount = _incrementTracker();
+      Hooks.callAll("cmTurnTrackerUpdate", trackerCount);
+    }
 
     const result = _resolveForToken(token.document, token.x, token.y, deps);
     if (!result) return;
@@ -365,8 +389,11 @@ export function startEncounterWatcher(deps) {
           await rollEncounterCheck(enc, ctx, resolved.subtables ?? []);
         }
       } else if (ev === "turn") {
-        if (_crossedTurnTime(prevTime, worldTime, secsPerTurn)) {
-          await rollEncounterCheck(enc, ctx, resolved.subtables ?? []);
+        if (trackerCount !== null) {
+          const freq = enc.frequency ?? 1;
+          if (trackerCount % freq === 0) {
+            await rollEncounterCheck(enc, ctx, resolved.subtables ?? []);
+          }
         }
       }
     }

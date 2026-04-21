@@ -569,26 +569,22 @@ async function _flushSave() {
   if (!canvas.scene) return;
   EP._saving = true;
   try {
-    await Promise.all([
-      _saveCellMap("explorationZoneCells",     EP.localZoneCells),
-      _saveCellMap("explorationLocationCells", EP.localLocationCells),
-    ]);
+    // Build both cell maps from existing flags before sending any update.
+    const rawZone = canvas.scene.getFlag(MODULE_ID, "explorationZoneCells")     ?? {};
+    const rawLoc  = canvas.scene.getFlag(MODULE_ID, "explorationLocationCells") ?? {};
+    const fullZone = _buildLevelMap(rawZone, EP.currentLevel, foundry.utils.deepClone(EP.localZoneCells));
+    const fullLoc  = _buildLevelMap(rawLoc,  EP.currentLevel, foundry.utils.deepClone(EP.localLocationCells));
+
+    // One atomic update for both cell maps so they can never race each other.
+    await canvas.scene.update({
+      [`flags.${MODULE_ID}.-=explorationZoneCells`]:     null,
+      [`flags.${MODULE_ID}.explorationZoneCells`]:        fullZone,
+      [`flags.${MODULE_ID}.-=explorationLocationCells`]: null,
+      [`flags.${MODULE_ID}.explorationLocationCells`]:    fullLoc,
+    });
   } finally {
     EP._saving = false;
   }
-}
-
-async function _saveCellMap(flagKey, localMap) {
-  if (!canvas.scene) return;
-  // Merge the current level's flat cell map into the full level-aware flag structure,
-  // then delete+replace the whole flag in one update so Foundry's mergeObject never
-  // leaves stale cells behind.
-  const existing  = canvas.scene.getFlag(MODULE_ID, flagKey) ?? {};
-  const fullMap   = _buildLevelMap(existing, EP.currentLevel, foundry.utils.deepClone(localMap));
-  await canvas.scene.update({
-    [`flags.${MODULE_ID}.-=${flagKey}`]: null,
-    [`flags.${MODULE_ID}.${flagKey}`]:   fullMap,
-  });
 }
 
 // ── Reload from flags (called after external scene update) ────────────────────
