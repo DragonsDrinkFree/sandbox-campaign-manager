@@ -124,6 +124,32 @@
 }
 
 /* ── Map Config button ── */
+/* ── Paint sync status indicator ── */
+.cm-em-paint-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-bottom: 1px solid #1e1e1e;
+  font-size: 11px;
+  color: #666;
+}
+
+.cm-em-paint-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  transition: background 0.2s;
+}
+
+.cm-em-paint-dot--clean { background: #3a8a3a; }
+.cm-em-paint-dot--dirty { background: #c04040; }
+
+.cm-em-paint-status-text {
+  font-style: italic;
+}
+
 .cm-map-config-row {
   padding: 8px 12px;
   border-bottom: 1px solid #2a2a2a;

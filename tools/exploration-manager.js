@@ -22,6 +22,18 @@ import {
   migrateEncounterArray,
 } from "./encounter-ui.js";
 
+// ── Paint status indicator ────────────────────────────────────────────────────
+
+let _dirtyHookId = null;
+
+function _updatePaintStatus(panel, dirty) {
+  const dot  = panel.querySelector("#cm-em-paint-dot");
+  const text = panel.querySelector("#cm-em-paint-status-text");
+  if (!dot || !text) return;
+  dot.className  = `cm-em-paint-dot ${dirty ? "cm-em-paint-dot--dirty" : "cm-em-paint-dot--clean"}`;
+  text.textContent = dirty ? "Unsaved changes" : "Synced";
+}
+
 // ── Scene flag helpers ─────────────────────────────────────────────────────────
 
 function _getFlag(key, def) {
@@ -322,6 +334,10 @@ export function toggleExplorationManagerUI() {
 
 export function closeExplorationManagerUI() {
   document.getElementById("cm-exploration-manager")?.remove();
+  if (_dirtyHookId !== null) {
+    Hooks.off("cmEPDirtyChanged", _dirtyHookId);
+    _dirtyHookId = null;
+  }
   deactivatePainting();
 }
 
@@ -345,6 +361,12 @@ function _buildPanel() {
   _refreshAll(panel);
   _syncFromJournal(panel);  // async — updates after any new journal pages are found
   activatePainting();
+
+  // Show current dirty state and keep indicator live.
+  _updatePaintStatus(panel, EP._dirty);
+  _dirtyHookId = Hooks.on("cmEPDirtyChanged", (dirty) => {
+    _updatePaintStatus(panel, dirty);
+  });
 }
 
 // ── HTML ──────────────────────────────────────────────────────────────────────
@@ -380,6 +402,12 @@ function _panelHTML() {
 
 function _configureTabHTML() {
   return `
+    <!-- ── Paint sync status ── -->
+    <div class="cm-em-paint-status" id="cm-em-paint-status">
+      <span class="cm-em-paint-dot cm-em-paint-dot--clean" id="cm-em-paint-dot"></span>
+      <span class="cm-em-paint-status-text" id="cm-em-paint-status-text">Synced</span>
+    </div>
+
     <!-- ── Map Config ── -->
     <div class="cm-map-config-row">
       <button id="cm-em-map-config-btn" class="cm-map-config-btn">

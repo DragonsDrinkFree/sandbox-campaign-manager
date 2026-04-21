@@ -67,6 +67,7 @@ export const EP = {
   // Save state
   _saveTimer: null,
   _saving:    false,
+  _dirty:     false,   // true while there are unsaved paint changes
 
   // Stored handlers for cleanup
   _onPointerDown:    null,
@@ -80,6 +81,21 @@ export const EP = {
 
 function _getZones()     { return canvas.scene?.getFlag(MODULE_ID, "zones")     ?? {}; }
 function _getLocations() { return canvas.scene?.getFlag(MODULE_ID, "rooms")     ?? {}; }
+
+/**
+ * Read a cell-map flag (explorationZoneCells / explorationLocationCells).
+ * Cell maps are serialized as JSON strings so Foundry's diff engine replaces
+ * them atomically (primitives are never merged).  Legacy object-format flags
+ * are accepted and will be re-serialized as strings on the next save.
+ */
+function _readFlagMap(flagKey) {
+  const val = canvas.scene?.getFlag(MODULE_ID, flagKey);
+  if (!val) return {};
+  if (typeof val === "string") {
+    try { return JSON.parse(val); } catch { return {}; }
+  }
+  return val; // legacy object — accepted as-is, re-saved as string on next flush
+}
 
 // ── Level-aware cell map helpers ───────────────────────────────────────────────
 
@@ -125,7 +141,13 @@ function _buildLevelMap(existingFlag, levelKey, levelCells) {
   } else {
     base = foundry.utils.deepClone(existingFlag);
   }
-  base[levelKey] = levelCells;
+  // Omit the level key entirely when there are no cells — avoids storing empty
+  // objects that V13's _diffObject prunes, which would silently drop the update.
+  if (Object.keys(levelCells).length > 0) {
+    base[levelKey] = levelCells;
+  } else {
+    delete base[levelKey];
+  }
   return base;
 }
 
@@ -150,10 +172,8 @@ export function initExplorationPainter() {
 
   // Determine which level we're on and load only that level's cells.
   EP.currentLevel = _currentLevelKey();
-  const rawZone = canvas.scene?.getFlag(MODULE_ID, "explorationZoneCells")     ?? {};
-  const rawLoc  = canvas.scene?.getFlag(MODULE_ID, "explorationLocationCells") ?? {};
-  EP.localZoneCells     = _extractLevelCells(rawZone, EP.currentLevel);
-  EP.localLocationCells = _extractLevelCells(rawLoc,  EP.currentLevel);
+  EP.localZoneCells     = _extractLevelCells(_readFlagMap("explorationZoneCells"),     EP.currentLevel);
+  EP.localLocationCells = _extractLevelCells(_readFlagMap("explorationLocationCells"), EP.currentLevel);
 
   EP.zonesGfx.visible     = EP.zonesVisible;
   EP.locationsGfx.visible = EP.locationsVisible;
@@ -560,7 +580,14 @@ function _drawShapeGhost(start, end) {
 
 // ── Save ──────────────────────────────────────────────────────────────────────
 
+function _setDirty(dirty) {
+  if (EP._dirty === dirty) return;
+  EP._dirty = dirty;
+  Hooks.callAll("cmEPDirtyChanged", dirty);
+}
+
 function _scheduleSave() {
+  _setDirty(true);
   clearTimeout(EP._saveTimer);
   EP._saveTimer = setTimeout(_flushSave, SAVE_DELAY);
 }
@@ -568,20 +595,40 @@ function _scheduleSave() {
 async function _flushSave() {
   if (!canvas.scene) return;
   EP._saving = true;
+  _setDirty(true);
   try {
-    // Build both cell maps from existing flags before sending any update.
-    const rawZone = canvas.scene.getFlag(MODULE_ID, "explorationZoneCells")     ?? {};
-    const rawLoc  = canvas.scene.getFlag(MODULE_ID, "explorationLocationCells") ?? {};
+    const rawZone  = _readFlagMap("explorationZoneCells");
+    const rawLoc   = _readFlagMap("explorationLocationCells");
     const fullZone = _buildLevelMap(rawZone, EP.currentLevel, foundry.utils.deepClone(EP.localZoneCells));
     const fullLoc  = _buildLevelMap(rawLoc,  EP.currentLevel, foundry.utils.deepClone(EP.localLocationCells));
 
-    // One atomic update for both cell maps so they can never race each other.
+    console.log(
+      `SCM | [Paint Save] scene="${canvas.scene.name}" level="${EP.currentLevel}"` +
+      `\n  EP.localZoneCells:     ${Object.keys(EP.localZoneCells).length} cells` +
+      `\n  EP.localLocationCells: ${Object.keys(EP.localLocationCells).length} cells` +
+      `\n  fullZone levels=[${Object.keys(fullZone).join(",")}]` +
+      `  fullLoc levels=[${Object.keys(fullLoc).join(",")}]`
+    );
+
+    // Serialize as JSON strings so Foundry's diff engine replaces flag values
+    // atomically rather than deep-merging them.  String primitives are never
+    // merged or pruned — erased cells are guaranteed to disappear from the server.
     await canvas.scene.update({
-      [`flags.${MODULE_ID}.-=explorationZoneCells`]:     null,
-      [`flags.${MODULE_ID}.explorationZoneCells`]:        fullZone,
-      [`flags.${MODULE_ID}.-=explorationLocationCells`]: null,
-      [`flags.${MODULE_ID}.explorationLocationCells`]:    fullLoc,
+      [`flags.${MODULE_ID}.explorationZoneCells`]:     JSON.stringify(fullZone),
+      [`flags.${MODULE_ID}.explorationLocationCells`]: JSON.stringify(fullLoc),
     });
+
+    const savedZone = _readFlagMap("explorationZoneCells");
+    const savedLoc  = _readFlagMap("explorationLocationCells");
+    console.log(
+      `SCM | [Paint Save] AFTER update:` +
+      `\n  explorationZoneCells:     levels=[${Object.keys(savedZone).join(",")}]` +
+      `  cellsThisLevel=${Object.keys(savedZone[EP.currentLevel] ?? {}).length}` +
+      `\n  explorationLocationCells: levels=[${Object.keys(savedLoc).join(",")}]` +
+      `  cellsThisLevel=${Object.keys(savedLoc[EP.currentLevel] ?? {}).length}`
+    );
+
+    _setDirty(false);
   } finally {
     EP._saving = false;
   }
@@ -590,13 +637,12 @@ async function _flushSave() {
 // ── Reload from flags (called after external scene update) ────────────────────
 
 export function reloadExplorationPaintFromFlags() {
-  if (EP.isPainting || EP._saving) return; // don't stomp live paint or our own save echo
-  clearTimeout(EP._saveTimer);   // cancel any pending save — we're replacing local state
+  if (EP.isPainting || EP._saving || EP._dirty) return; // don't stomp live paint, pending save, or unsaved changes
+  clearTimeout(EP._saveTimer);
   EP._saveTimer = null;
-  const rawZone = canvas.scene?.getFlag(MODULE_ID, "explorationZoneCells")     ?? {};
-  const rawLoc  = canvas.scene?.getFlag(MODULE_ID, "explorationLocationCells") ?? {};
-  EP.localZoneCells     = _extractLevelCells(rawZone, EP.currentLevel);
-  EP.localLocationCells = _extractLevelCells(rawLoc,  EP.currentLevel);
+  EP.localZoneCells     = _extractLevelCells(_readFlagMap("explorationZoneCells"),     EP.currentLevel);
+  EP.localLocationCells = _extractLevelCells(_readFlagMap("explorationLocationCells"), EP.currentLevel);
+  _setDirty(false);
   renderExplorationPaint();
 }
 
@@ -608,8 +654,7 @@ export function reloadExplorationPaintFromFlags() {
  * this instead of reading the flag directly to stay level-aware.
  */
 export function getCurrentLevelCells(flagKey) {
-  const fullMap = canvas.scene?.getFlag(MODULE_ID, flagKey) ?? {};
-  return _extractLevelCells(fullMap, EP.currentLevel);
+  return _extractLevelCells(_readFlagMap(flagKey), EP.currentLevel);
 }
 
 /**
@@ -642,22 +687,21 @@ export function setLocationsVisible(v) {
 // ── Clear ─────────────────────────────────────────────────────────────────────
 
 export async function clearEntityCells(layerType, id) {
-  const isZone   = layerType === "zone";
-  const flagKey  = isZone ? "explorationZoneCells" : "explorationLocationCells";
-  const localMap = isZone ? EP.localZoneCells : EP.localLocationCells;
+  const localMap = layerType === "zone" ? EP.localZoneCells : EP.localLocationCells;
   const toDelete = Object.keys(localMap).filter(k => localMap[k] === id);
   for (const k of toDelete) delete localMap[k];
-  await _saveCellMap(flagKey, localMap);
+  clearTimeout(EP._saveTimer);
+  EP._saveTimer = null;
+  await _flushSave();
   renderExplorationPaint();
 }
 
 export async function clearLayerCells(layerType) {
-  const isZone  = layerType === "zone";
-  const flagKey = isZone ? "explorationZoneCells" : "explorationLocationCells";
-  if (isZone) EP.localZoneCells = {};
-  else        EP.localLocationCells = {};
-  // Clear only the current level's cells, preserving other levels' data.
-  await _saveCellMap(flagKey, {});
+  if (layerType === "zone") EP.localZoneCells = {};
+  else                      EP.localLocationCells = {};
+  clearTimeout(EP._saveTimer);
+  EP._saveTimer = null;
+  await _flushSave();
   renderExplorationPaint();
 }
 
