@@ -175,8 +175,7 @@ export function initExplorationPainter() {
   EP.localZoneCells     = _extractLevelCells(_readFlagMap("explorationZoneCells"),     EP.currentLevel);
   EP.localLocationCells = _extractLevelCells(_readFlagMap("explorationLocationCells"), EP.currentLevel);
 
-  EP.zonesGfx.visible     = EP.zonesVisible;
-  EP.locationsGfx.visible = EP.locationsVisible;
+  refreshPaintVisibility();
 }
 
 export function destroyExplorationPainter() {
@@ -654,16 +653,33 @@ export function getEntityAtPoint(x, y) {
 }
 
 
-// ── Visibility toggles ────────────────────────────────────────────────────────
+// ── Visibility ────────────────────────────────────────────────────────────────
+
+/**
+ * Apply the correct PIXI visibility for the current user.
+ * GMs see layers according to their own EP.zonesVisible / EP.locationsVisible toggles.
+ * Non-GMs see the overlay only when the GM has enabled the "visible to players" scene flag.
+ */
+export function refreshPaintVisibility() {
+  if (!EP.zonesGfx || !EP.locationsGfx) return;
+  if (game.user.isGM) {
+    EP.zonesGfx.visible     = EP.zonesVisible;
+    EP.locationsGfx.visible = EP.locationsVisible;
+  } else {
+    const show = canvas.scene?.getFlag(MODULE_ID, "explorationPaintVisibleToPlayers") ?? false;
+    EP.zonesGfx.visible     = show;
+    EP.locationsGfx.visible = show;
+  }
+}
 
 export function setZonesVisible(v) {
   EP.zonesVisible = v;
-  if (EP.zonesGfx) EP.zonesGfx.visible = v;
+  if (game.user.isGM && EP.zonesGfx) EP.zonesGfx.visible = v;
 }
 
 export function setLocationsVisible(v) {
   EP.locationsVisible = v;
-  if (EP.locationsGfx) EP.locationsGfx.visible = v;
+  if (game.user.isGM && EP.locationsGfx) EP.locationsGfx.visible = v;
 }
 
 // ── Clear ─────────────────────────────────────────────────────────────────────

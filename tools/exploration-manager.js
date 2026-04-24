@@ -381,6 +381,13 @@ function _buildPanel() {
     _syncFromJournal(p);
     activatePainting();
     _updatePaintStatus(p, EP._dirty);
+    // Sync the player-vis button to the new scene's flag value.
+    const pvBtn = p.querySelector("#cm-em-players-vis");
+    if (pvBtn) {
+      const on = canvas.scene?.getFlag(MODULE_ID, "explorationPaintVisibleToPlayers") ?? false;
+      pvBtn.classList.toggle("active", on);
+      pvBtn.title = on ? "Hide overlay from players" : "Show overlay to players (currently hidden)";
+    }
   });
 }
 
@@ -396,6 +403,9 @@ function _panelHTML() {
         </button>
         <button id="cm-em-locs-vis" class="active" title="Toggle location layer visibility">
           <i class="fa-solid fa-location-dot"></i>
+        </button>
+        <button id="cm-em-players-vis" title="Show overlay to players (currently hidden)">
+          <i class="fa-solid fa-eye"></i>
         </button>
         <button id="cm-em-close" title="Close"><i class="fa-solid fa-xmark"></i></button>
       </div>
@@ -642,6 +652,24 @@ function _bindEvents(panel) {
     setLocationsVisible(EP.locationsVisible);
     this.classList.toggle("active", EP.locationsVisible);
   });
+
+  // Player overlay visibility toggle
+  const playersVisBtn = panel.querySelector("#cm-em-players-vis");
+  const _syncPlayersVisBtn = (btn) => {
+    const on = canvas.scene?.getFlag(MODULE_ID, "explorationPaintVisibleToPlayers") ?? false;
+    btn.classList.toggle("active", on);
+    btn.title = on ? "Hide overlay from players" : "Show overlay to players (currently hidden)";
+  };
+  if (playersVisBtn) {
+    _syncPlayersVisBtn(playersVisBtn);
+    playersVisBtn.addEventListener("click", async function() {
+      const cur = canvas.scene?.getFlag(MODULE_ID, "explorationPaintVisibleToPlayers") ?? false;
+      await canvas.scene.setFlag(MODULE_ID, "explorationPaintVisibleToPlayers", !cur);
+      // updateScene fires on all clients and calls refreshPaintVisibility() there;
+      // sync the button immediately for the GM without waiting.
+      _syncPlayersVisBtn(this);
+    });
+  }
 
   // Map Config
   panel.querySelector("#cm-em-map-config-btn").addEventListener("click", () => _openMapConfig(panel));

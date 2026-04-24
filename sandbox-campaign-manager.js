@@ -18,7 +18,7 @@ import {
 import {
   initExplorationPainter, destroyExplorationPainter,
   renderExplorationPaint, reloadExplorationPaintFromFlags,
-  getEntityAtPoint,
+  refreshPaintVisibility, getEntityAtPoint,
 } from "./tools/exploration-painter.js";
 import {
   MODULE_ID,
@@ -331,6 +331,9 @@ Hooks.on("updateScene", (scene, changes) => {
   const mf = changes.flags[MODULE_ID];
   if (mf.explorationZoneCells !== undefined || mf.explorationLocationCells !== undefined) {
     reloadExplorationPaintFromFlags();
+  }
+  if (mf.explorationPaintVisibleToPlayers !== undefined) {
+    refreshPaintVisibility();
   }
   if (changes.flags[MODULE_ID].sceneSettings !== undefined) {
     const mmEnabled = _isOverlandScene();
