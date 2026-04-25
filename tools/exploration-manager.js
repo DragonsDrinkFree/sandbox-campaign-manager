@@ -14,6 +14,26 @@ import {
   setZonesVisible, setLocationsVisible,
   clearEntityCells, clearLayerCells,
 } from "./exploration-painter.js";
+import {
+  makeEncounterRow,
+  showAddEncounterDialog,
+  readEncounterRows,
+  migrateEncounterEntry,
+  migrateEncounterArray,
+} from "./encounter-ui.js";
+
+// ── Panel lifecycle hook IDs ──────────────────────────────────────────────────
+
+let _dirtyHookId       = null;
+let _canvasReadyHookId = null;
+
+function _updatePaintStatus(panel, dirty) {
+  const dot  = panel.querySelector("#cm-em-paint-dot");
+  const text = panel.querySelector("#cm-em-paint-status-text");
+  if (!dot || !text) return;
+  dot.className  = `cm-em-paint-dot ${dirty ? "cm-em-paint-dot--dirty" : "cm-em-paint-dot--clean"}`;
+  text.textContent = dirty ? "Unsaved changes" : "Synced";
+}
 
 // ── Scene flag helpers ─────────────────────────────────────────────────────────
 
@@ -68,26 +88,28 @@ async function _saveExplConfig(cfg) { return _setFlag("explorationConfig", cfg);
 
 // ── Encounter resolution helpers ───────────────────────────────────────────────
 
-/** Returns the first primary encounter entry from an encounters array, or null. */
+/** Migrate + tag every entry with the level it came from. */
+function _encsFrom(cfg, level) {
+  const arr = migrateEncounterArray(cfg?.encounters ?? []);
+  return arr.map(e => ({ ...e, inheritedFrom: e.inheritedFrom ?? level, frequency: e.eventType }));
+}
+
 function _findPrimary(encounters = []) {
-  return encounters.find(e => e.primary === true || e.type === "primary") ?? null;
+  return encounters.find(e => e.primary === true) ?? null;
 }
 
-/** Resolves the inherited primary encounter for a zone (from map level). */
 export function getZoneInheritedPrimary(zoneId) {
-  const mapPrimary = _findPrimary(getExplorationConfig().encounters ?? []);
-  return mapPrimary ?? null;
+  return _findPrimary(_encsFrom(getExplorationConfig(), "Map")) ?? null;
 }
 
-/** Resolves the inherited primary encounter for a location (zone → map). */
 export function getRoomInheritedPrimary(zoneId, roomId) {
-  const zone = getZones()[zoneId];
+  const zone = zoneId ? getZones()[zoneId] : null;
   if (zone) {
-    const zonePrimary = _findPrimary(zone.encounters ?? []);
-    if (zonePrimary) return { primary: zonePrimary, from: zone.name };
+    const zp = _findPrimary(_encsFrom(zone, zone.name ?? "Zone"));
+    if (zp) return { primary: zp, from: zone.name ?? "Zone" };
   }
-  const mapPrimary = _findPrimary(getExplorationConfig().encounters ?? []);
-  if (mapPrimary) return { primary: mapPrimary, from: "Map" };
+  const mp = _findPrimary(_encsFrom(getExplorationConfig(), "Map"));
+  if (mp) return { primary: mp, from: "Map" };
   return null;
 }
 
@@ -96,36 +118,23 @@ export function getRoomInheritedPrimary(zoneId, roomId) {
  * Precedence: Location primary → Zone primary → Map primary.
  */
 export function getResolvedExplorationConfig(zoneId, roomId) {
-  const mapCfg  = getExplorationConfig();
-  const zone    = zoneId ? getZones()[zoneId] : null;
-  const room    = roomId ? getRooms()[roomId] : null;
+  const mapCfg = getExplorationConfig();
+  const zone   = zoneId ? getZones()[zoneId] : null;
+  const room   = roomId ? getRooms()[roomId] : null;
 
-  let primary = _findPrimary(mapCfg.encounters ?? []);
-  if (zone) {
-    const zp = _findPrimary(zone.encounters ?? []);
-    if (zp) primary = zp;
-  }
-  if (room) {
-    const rp = _findPrimary(room.encounters ?? []);
-    if (rp) primary = rp;
-  }
+  const mapEncs  = _encsFrom(mapCfg, "Map");
+  const zoneEncs = zone ? _encsFrom(zone, zone.name ?? "Zone") : [];
+  const roomEncs = room ? _encsFrom(room, room.name ?? "Location") : [];
 
-  const _isSecondary = (e) =>
-    e.primary !== true && e.type !== "primary" &&
-    e.eventType !== "subtable" && e.type !== "subTable";
-  const _isSubtable = (e) =>
-    e.eventType === "subtable" || e.type === "subTable";
+  let primary = _findPrimary(mapEncs);
+  const zp = _findPrimary(zoneEncs); if (zp) primary = zp;
+  const rp = _findPrimary(roomEncs); if (rp) primary = rp;
 
-  const secondaries = [
-    ...(mapCfg.encounters ?? []).filter(_isSecondary),
-    ...((zone?.encounters ?? []).filter(_isSecondary)),
-    ...((room?.encounters ?? []).filter(_isSecondary)),
-  ];
-  const subtables = [
-    ...(mapCfg.encounters ?? []).filter(_isSubtable),
-    ...((zone?.encounters ?? []).filter(_isSubtable)),
-    ...((room?.encounters ?? []).filter(_isSubtable)),
-  ];
+  const isSubtable  = e => e.eventType === "subtable";
+  const isSecondary = e => e.primary !== true && e.eventType !== "subtable";
+
+  const secondaries = [...mapEncs, ...zoneEncs, ...roomEncs].filter(isSecondary);
+  const subtables   = [...mapEncs, ...zoneEncs, ...roomEncs].filter(isSubtable);
 
   return { primary, secondaries, subtables };
 }
@@ -326,6 +335,14 @@ export function toggleExplorationManagerUI() {
 
 export function closeExplorationManagerUI() {
   document.getElementById("cm-exploration-manager")?.remove();
+  if (_dirtyHookId !== null) {
+    Hooks.off("cmEPDirtyChanged", _dirtyHookId);
+    _dirtyHookId = null;
+  }
+  if (_canvasReadyHookId !== null) {
+    Hooks.off("canvasReady", _canvasReadyHookId);
+    _canvasReadyHookId = null;
+  }
   deactivatePainting();
 }
 
@@ -349,6 +366,29 @@ function _buildPanel() {
   _refreshAll(panel);
   _syncFromJournal(panel);  // async — updates after any new journal pages are found
   activatePainting();
+
+  // Show current dirty state and keep indicator live.
+  _updatePaintStatus(panel, EP._dirty);
+  _dirtyHookId = Hooks.on("cmEPDirtyChanged", (dirty) => {
+    _updatePaintStatus(panel, dirty);
+  });
+
+  // Refresh panel content and re-activate painting whenever the scene changes.
+  _canvasReadyHookId = Hooks.on("canvasReady", () => {
+    const p = document.getElementById("cm-exploration-manager");
+    if (!p) return;
+    _refreshAll(p);
+    _syncFromJournal(p);
+    activatePainting();
+    _updatePaintStatus(p, EP._dirty);
+    // Sync the player-vis button to the new scene's flag value.
+    const pvBtn = p.querySelector("#cm-em-players-vis");
+    if (pvBtn) {
+      const on = canvas.scene?.getFlag(MODULE_ID, "explorationPaintVisibleToPlayers") ?? false;
+      pvBtn.classList.toggle("active", on);
+      pvBtn.title = on ? "Hide overlay from players" : "Show overlay to players (currently hidden)";
+    }
+  });
 }
 
 // ── HTML ──────────────────────────────────────────────────────────────────────
@@ -363,6 +403,9 @@ function _panelHTML() {
         </button>
         <button id="cm-em-locs-vis" class="active" title="Toggle location layer visibility">
           <i class="fa-solid fa-location-dot"></i>
+        </button>
+        <button id="cm-em-players-vis" title="Show overlay to players (currently hidden)">
+          <i class="fa-solid fa-eye"></i>
         </button>
         <button id="cm-em-close" title="Close"><i class="fa-solid fa-xmark"></i></button>
       </div>
@@ -384,6 +427,12 @@ function _panelHTML() {
 
 function _configureTabHTML() {
   return `
+    <!-- ── Paint sync status ── -->
+    <div class="cm-em-paint-status" id="cm-em-paint-status">
+      <span class="cm-em-paint-dot cm-em-paint-dot--clean" id="cm-em-paint-dot"></span>
+      <span class="cm-em-paint-status-text" id="cm-em-paint-status-text">Synced</span>
+    </div>
+
     <!-- ── Map Config ── -->
     <div class="cm-map-config-row">
       <button id="cm-em-map-config-btn" class="cm-map-config-btn">
@@ -604,6 +653,24 @@ function _bindEvents(panel) {
     this.classList.toggle("active", EP.locationsVisible);
   });
 
+  // Player overlay visibility toggle
+  const playersVisBtn = panel.querySelector("#cm-em-players-vis");
+  const _syncPlayersVisBtn = (btn) => {
+    const on = canvas.scene?.getFlag(MODULE_ID, "explorationPaintVisibleToPlayers") ?? false;
+    btn.classList.toggle("active", on);
+    btn.title = on ? "Hide overlay from players" : "Show overlay to players (currently hidden)";
+  };
+  if (playersVisBtn) {
+    _syncPlayersVisBtn(playersVisBtn);
+    playersVisBtn.addEventListener("click", async function() {
+      const cur = canvas.scene?.getFlag(MODULE_ID, "explorationPaintVisibleToPlayers") ?? false;
+      await canvas.scene.setFlag(MODULE_ID, "explorationPaintVisibleToPlayers", !cur);
+      // updateScene fires on all clients and calls refreshPaintVisibility() there;
+      // sync the button immediately for the GM without waiting.
+      _syncPlayersVisBtn(this);
+    });
+  }
+
   // Map Config
   panel.querySelector("#cm-em-map-config-btn").addEventListener("click", () => _openMapConfig(panel));
 
@@ -754,7 +821,7 @@ function _bindEvents(panel) {
         if (tool === "brush") EP.brushShape = btn.dataset.shape ?? "round";
       }
       panel.querySelector("#cm-paint-brush-row").style.display =
-        (!EP.erasing && EP.tool === "brush") ? "" : "none";
+        (EP.tool === "brush") ? "" : "none";
     });
   });
 
@@ -782,14 +849,27 @@ function _bindEvents(panel) {
 
   // Clear layer
   panel.querySelector("#cm-paint-clear-layer")?.addEventListener("click", () => {
-    const layerLabel = EP.layerType === "zone" ? "Zones" : "Locations";
+    const zoneChecked = EP.layerType === "zone" ? "checked" : "";
+    const locChecked  = EP.layerType === "location" ? "checked" : "";
     new Dialog({
-      title: `Clear ${layerLabel} Layer`,
-      content: `<div class="cm-delete-dialog"><p>Clear <strong>all</strong> paint from the <strong>${layerLabel}</strong> layer? This cannot be undone.</p></div>`,
+      title: "Clear Paint Layer",
+      content: `
+        <div class="cm-delete-dialog">
+          <p>Select which layers to clear. This cannot be undone.</p>
+          <div class="cm-clear-layer-checks">
+            <label><input type="checkbox" id="cm-clear-zones" ${zoneChecked}> Zones</label>
+            <label><input type="checkbox" id="cm-clear-locs" ${locChecked}> Locations</label>
+          </div>
+        </div>`,
       buttons: {
         clear: {
-          icon: '<i class="fa-solid fa-trash"></i>', label: "Clear All",
-          callback: async () => { await clearLayerCells(EP.layerType); },
+          icon: '<i class="fa-solid fa-trash"></i>', label: "Clear",
+          callback: (html) => {
+            const types = [];
+            if (html[0].querySelector("#cm-clear-zones")?.checked) types.push("zone");
+            if (html[0].querySelector("#cm-clear-locs")?.checked)  types.push("location");
+            if (types.length) clearLayerCells(types);
+          },
         },
         cancel: { icon: '<i class="fa-solid fa-xmark"></i>', label: "Cancel" },
       },
@@ -922,12 +1002,35 @@ function _openMapConfig(panel) {
           </div>
         </div>
 
+        <!-- ── PDF Source ── -->
+        <div class="cm-config-section-title">PDF Source</div>
+        <div class="cm-config-row">
+          <label>PDF File</label>
+          <div class="cm-pdf-src-group">
+            <input id="em-cfg-pdf-src" type="text" placeholder="path/to/sourcebook.pdf"
+              value="${escHtml(cfg.pdfSrc ?? "")}">
+            <button id="em-cfg-pdf-browse" class="cm-journal-pick-btn" type="button" title="Browse files">
+              <i class="fa-solid fa-folder-open"></i>
+            </button>
+            <button id="em-cfg-pdf-preview" class="cm-journal-pick-btn" type="button" title="Preview page 1">
+              <i class="fa-solid fa-eye"></i>
+            </button>
+          </div>
+        </div>
+        <div class="cm-config-row">
+          <label>
+            <input type="checkbox" id="em-cfg-pdf-offset-enabled" ${cfg.pdfOffsetEnabled ? "checked" : ""}>
+            Page Offset
+          </label>
+          <input id="em-cfg-pdf-offset" type="number" value="${cfg.pdfOffset ?? 0}"
+            class="cm-pdf-offset-input" ${cfg.pdfOffsetEnabled ? "" : "disabled"}
+            title="Added to logical page numbers to get the PDF page.">
+        </div>
+
         <!-- ── Encounter Tables ── -->
         <div class="cm-config-section-title">${game.i18n.localize("CM.Config.EncounterTables")}</div>
         <div class="cm-encounter-section">
-          <div id="em-cfg-enc-list" class="cm-enc-list">
-            ${(cfg.encounters ?? []).map((enc, i) => _encounterRowHTML(enc, "map", i)).join("")}
-          </div>
+          <div id="em-cfg-enc-list" class="cm-enc-list"></div>
           <button id="em-cfg-enc-add" type="button" class="cm-enc-add-btn">
             <i class="fa-solid fa-plus"></i> ${game.i18n.localize("CM.Config.AddEncounterEntry")}
           </button>
@@ -941,7 +1044,11 @@ function _openMapConfig(panel) {
           const uuid = el.querySelector("#em-cfg-journal-uuid")?.value.trim();
           const updated = foundry.utils.deepClone(cfg);
           if (uuid) updated.journalId = uuid; else delete updated.journalId;
-          updated.encounters = _readEncounterRows(el, "#em-cfg-enc-list", "map");
+          const pdfSrc = el.querySelector("#em-cfg-pdf-src")?.value.trim() ?? "";
+          if (pdfSrc) updated.pdfSrc = pdfSrc; else delete updated.pdfSrc;
+          updated.pdfOffsetEnabled = el.querySelector("#em-cfg-pdf-offset-enabled")?.checked ?? false;
+          updated.pdfOffset = parseInt(el.querySelector("#em-cfg-pdf-offset")?.value) || 0;
+          updated.encounters = readEncounterRows(el.querySelector("#em-cfg-enc-list"));
           await _saveExplConfig(updated);
           // Re-sync now that journal may have changed
           const panelEl = document.getElementById("cm-exploration-manager");
@@ -985,7 +1092,28 @@ function _openMapConfig(panel) {
         _promptCreateJournal((journal) => { jUuid.value = journal.uuid; _resolveJ(); });
       });
 
-      _bindEncounterSection(el, "#em-cfg-enc-list", "map", "#em-cfg-enc-add");
+      // ── PDF source controls ─────────────────────────────────────────────
+      const pdfSrcInput    = el.querySelector("#em-cfg-pdf-src");
+      const pdfOffsetCb    = el.querySelector("#em-cfg-pdf-offset-enabled");
+      const pdfOffsetInput = el.querySelector("#em-cfg-pdf-offset");
+
+      el.querySelector("#em-cfg-pdf-browse")?.addEventListener("click", () => {
+        new FilePicker({ type: "any", callback: (path) => { if (pdfSrcInput) pdfSrcInput.value = path; } }).render(true);
+      });
+
+      el.querySelector("#em-cfg-pdf-preview")?.addEventListener("click", () => {
+        const src = pdfSrcInput?.value.trim();
+        if (!src) { ui.notifications.warn("No PDF file set."); return; }
+        const offset = (pdfOffsetCb?.checked ? parseInt(pdfOffsetInput?.value) || 0 : 0);
+        const absFile = src.startsWith("http") ? src : `${location.origin}/${src.replace(/^\//, "")}`;
+        window.open(`/scripts/pdfjs/web/viewer.html?file=${encodeURIComponent(absFile)}#page=${Math.max(1, 1 + offset)}`, "_blank");
+      });
+
+      pdfOffsetCb?.addEventListener("change", () => {
+        if (pdfOffsetInput) pdfOffsetInput.disabled = !pdfOffsetCb.checked;
+      });
+
+      _wireEncounterSection(el, "#em-cfg-enc-list", "#em-cfg-enc-add", cfg.encounters ?? []);
       Hooks.off("renderDialog", hookId);
     }
   });
@@ -993,134 +1121,21 @@ function _openMapConfig(panel) {
 
 // ── Encounter table helpers ───────────────────────────────────────────────────
 
-const _ENC_TRIGGERS = [
-  { value: "enter", label: "Enter" },
-  { value: "leave", label: "Leave" },
-  { value: "turn",  label: "Per Turn" },
-  { value: "daily", label: "Daily" },
-];
-
-function _encounterRowHTML(enc = {}, level = "map", idx = 0) {
-  const type    = enc.type ?? "secondary";
-  const trigger = enc.trigger ?? "enter";
-
-  const typeOpts = [
-    { v: "primary",   l: game.i18n.localize("CM.Config.TypePrimary") },
-    { v: "subTable",  l: game.i18n.localize("CM.Config.TypeSubTable") },
-    { v: "secondary", l: game.i18n.localize("CM.Config.TypeSecondary") },
-  ].map(o => `<option value="${o.v}" ${type === o.v ? "selected" : ""}>${o.l}</option>`).join("");
-
-  const triggerOpts = _ENC_TRIGGERS
-    .map(t => `<option value="${t.value}" ${trigger === t.value ? "selected" : ""}>${t.label}</option>`)
-    .join("");
-
-  const isSubTable    = type === "subTable";
-  const showDailyHour = trigger === "daily";
-
-  if (isSubTable) {
-    return `<div class="cm-enc-row" data-idx="${idx}">
-      <select class="cm-enc-type">${typeOpts}</select>
-      <input class="cm-enc-uuid" type="text" value="${escHtml(enc.uuid ?? "")}"
-        placeholder="${game.i18n.localize("CM.Config.UuidPlaceholder")}">
-      <input class="cm-enc-keyword" type="text" value="${escHtml(enc.keyword ?? "")}"
-        placeholder="${game.i18n.localize("CM.Config.Keyword")}"
-        title="${game.i18n.localize("CM.Config.KeywordTitle")}">
-      <button class="cm-enc-delete" type="button">×</button>
-    </div>`;
-  }
-
-  return `<div class="cm-enc-row" data-idx="${idx}">
-    <select class="cm-enc-type">${typeOpts}</select>
-    <input class="cm-enc-uuid" type="text" value="${escHtml(enc.uuid ?? "")}"
-      placeholder="${game.i18n.localize("CM.Config.UuidPlaceholder")}">
-    <select class="cm-enc-trigger">${triggerOpts}</select>
-    <input class="cm-enc-die" type="text" value="${escHtml(enc.die ?? "")}"
-      placeholder="${game.i18n.localize("CM.Config.EncounterDiePlaceholder")}"
-      title="${game.i18n.localize("CM.Config.EncounterDieTitle")}">
-    <input class="cm-enc-threshold" type="text" value="${escHtml(enc.threshold ?? "")}"
-      placeholder="${game.i18n.localize("CM.Config.EncounterOnPlaceholder")}"
-      title="${game.i18n.localize("CM.Config.EncounterOnTitle")}">
-    <input class="cm-enc-checkhour" type="number" value="${enc.checkHour ?? 0}" min="0" max="47"
-      title="${game.i18n.localize("CM.Config.DailyHourTitle")}"
-      style="${showDailyHour ? "" : "display:none"}">
-    <button class="cm-enc-delete" type="button">×</button>
-  </div>`;
-}
-
-function _bindEncounterSection(el, listSel, level, addBtnSel) {
-  const list   = el.querySelector(listSel);
+// Populates the list from existing encounter data and wires the Add button.
+// Always allows the "Per Turn" event type — exploration maps only.
+function _wireEncounterSection(el, listSel, addBtnSel, existingEncs = []) {
+  const listEl = el.querySelector(listSel);
   const addBtn = el.querySelector(addBtnSel);
-  if (!list) return;
+  if (!listEl) return;
 
-  const _rebindRows = () => {
-    list.querySelectorAll(".cm-enc-row").forEach(row => {
-      row.querySelector(".cm-enc-delete")?.addEventListener("click", () => { row.remove(); });
+  const rowOpts = { listEl, isMapLevel: true, allowPerTurn: true };
 
-      row.querySelector(".cm-enc-type")?.addEventListener("change", (e) => {
-        const enc  = _readEncounterRow(row);
-        enc.type   = e.target.value;
-        const tmp  = document.createElement("div");
-        tmp.innerHTML = _encounterRowHTML(enc, level);
-        const newRow  = tmp.firstElementChild;
-        row.replaceWith(newRow);
-        _rebindRows();
-      });
-
-      row.querySelector(".cm-enc-trigger")?.addEventListener("change", (e) => {
-        const hourInput = row.querySelector(".cm-enc-checkhour");
-        if (hourInput) hourInput.style.display = e.target.value === "daily" ? "" : "none";
-      });
-
-      const uuidInput = row.querySelector(".cm-enc-uuid");
-      if (uuidInput) {
-        uuidInput.addEventListener("dragover",  e => { e.preventDefault(); uuidInput.classList.add("drag-over"); });
-        uuidInput.addEventListener("dragleave", () => uuidInput.classList.remove("drag-over"));
-        uuidInput.addEventListener("drop", (e) => {
-          e.preventDefault(); uuidInput.classList.remove("drag-over");
-          const data = TextEditor.getDragEventData(e);
-          if (data?.uuid) uuidInput.value = data.uuid;
-        });
-      }
-    });
-  };
-
-  _rebindRows();
-
-  addBtn?.addEventListener("click", () => {
-    const idx = list.querySelectorAll(".cm-enc-row").length;
-    const tmp = document.createElement("div");
-    tmp.innerHTML = _encounterRowHTML({ type: "secondary", trigger: "enter" }, level, idx);
-    list.appendChild(tmp.firstElementChild);
-    _rebindRows();
-  });
-}
-
-function _readEncounterRow(row) {
-  const type = row.querySelector(".cm-enc-type")?.value ?? "secondary";
-  const uuid = row.querySelector(".cm-enc-uuid")?.value.trim() ?? "";
-  if (type === "subTable") {
-    return { type, uuid, keyword: row.querySelector(".cm-enc-keyword")?.value.trim() ?? "" };
+  listEl.innerHTML = "";
+  for (const enc of migrateEncounterArray(existingEncs)) {
+    listEl.appendChild(makeEncounterRow(enc, rowOpts));
   }
-  const trigger = row.querySelector(".cm-enc-trigger")?.value ?? "enter";
-  return {
-    type,
-    uuid,
-    trigger,
-    die:       row.querySelector(".cm-enc-die")?.value.trim()                   ?? "",
-    threshold: row.querySelector(".cm-enc-threshold")?.value.trim()             ?? "",
-    checkHour: parseInt(row.querySelector(".cm-enc-checkhour")?.value ?? "0") || 0,
-  };
-}
 
-function _readEncounterRows(el, listSel, level) {
-  const list = el.querySelector(listSel);
-  if (!list) return [];
-  return [...list.querySelectorAll(".cm-enc-row")]
-    .map(row => _readEncounterRow(row))
-    .filter(enc => {
-      if (enc.type === "subTable") return !!(enc.uuid && enc.keyword);
-      return !!(enc.uuid || enc.die);
-    });
+  addBtn?.addEventListener("click", () => showAddEncounterDialog(rowOpts));
 }
 
 // ── Zone CRUD ─────────────────────────────────────────────────────────────────
@@ -1129,7 +1144,7 @@ function _editZone(panel, id) {
   const zones = foundry.utils.deepClone(getZones());
   const z = zones[id]; if (!z) return;
 
-  const mapPrimary = _findPrimary(getExplorationConfig().encounters ?? []);
+  const mapPrimary = _findPrimary(_encsFrom(getExplorationConfig(), "Map"));
   const inheritHtml = mapPrimary
     ? `<div class="cm-enc-inherited">
         <span class="cm-enc-inherited-label">${game.i18n.localize("CM.Config.InheritedFrom").replace("{from}", "Map")}:</span>
@@ -1159,13 +1174,16 @@ function _editZone(panel, id) {
           <input id="em-zone-color" type="color" value="${z.color ?? "#6688aa"}">
         </div>
         ${journalLinkHtml}
+        <div class="cm-config-row">
+          <label>PDF Pages</label>
+          <input id="em-zone-pdf-pages" type="text" placeholder="e.g. 41-43, 56"
+            value="${escHtml(z.pdfPages ?? "")}" style="flex:1">
+        </div>
 
         <div class="cm-config-section-title">${game.i18n.localize("CM.Config.EncounterTables")}</div>
         <div class="cm-encounter-section">
           ${inheritHtml}
-          <div id="em-zone-enc-list" class="cm-enc-list">
-            ${(z.encounters ?? []).map((enc, i) => _encounterRowHTML(enc, "zone", i)).join("")}
-          </div>
+          <div id="em-zone-enc-list" class="cm-enc-list"></div>
           <button id="em-zone-enc-add" type="button" class="cm-enc-add-btn">
             <i class="fa-solid fa-plus"></i> ${game.i18n.localize("CM.Config.AddEncounterEntry")}
           </button>
@@ -1179,7 +1197,8 @@ function _editZone(panel, id) {
           const newName = el.querySelector("#em-zone-name")?.value.trim() || z.name;
           zones[id].name       = newName;
           zones[id].color      = el.querySelector("#em-zone-color")?.value;
-          zones[id].encounters = _readEncounterRows(el, "#em-zone-enc-list", "zone");
+          zones[id].pdfPages   = el.querySelector("#em-zone-pdf-pages")?.value.trim() || "";
+          zones[id].encounters = readEncounterRows(el.querySelector("#em-zone-enc-list"));
           await _saveZones(zones);
 
           // Rename the journal page if name changed
@@ -1202,7 +1221,7 @@ function _editZone(panel, id) {
     if (app === dlg) {
       const el = document.querySelector(".cm-config-dialog-app .cm-config-dialog");
       if (el) {
-        _bindEncounterSection(el, "#em-zone-enc-list", "zone", "#em-zone-enc-add");
+        _wireEncounterSection(el, "#em-zone-enc-list", "#em-zone-enc-add", z.encounters ?? []);
         el.querySelector("#em-zone-open-page")?.addEventListener("click", () => _openJournalPage(z.journalPageId));
       }
       Hooks.off("renderDialog", hookId);
@@ -1252,11 +1271,14 @@ function _editRoom(panel, id) {
   const rooms = foundry.utils.deepClone(getRooms());
   const r = rooms[id]; if (!r) return;
 
-  const mapPrimary = _findPrimary(getExplorationConfig().encounters ?? []);
-  const inheritHtml = mapPrimary
+  const inherited = getRoomInheritedPrimary(r.zoneId, id);
+  const inheritLabel = inherited
+    ? game.i18n.localize("CM.Config.InheritedFrom").replace("{from}", inherited.from)
+    : null;
+  const inheritHtml = inherited
     ? `<div class="cm-enc-inherited">
-        <span class="cm-enc-inherited-label">${game.i18n.localize("CM.Config.InheritedFrom").replace("{from}", "Map")}:</span>
-        <span class="cm-enc-inherited-uuid">${escHtml(mapPrimary.uuid || game.i18n.localize("CM.Config.NoInheritedPrimary"))}</span>
+        <span class="cm-enc-inherited-label">${inheritLabel}:</span>
+        <span class="cm-enc-inherited-uuid">${escHtml(inherited.primary.uuid || game.i18n.localize("CM.Config.NoInheritedPrimary"))}</span>
        </div>`
     : `<div class="cm-enc-inherited cm-enc-inherited--none">${game.i18n.localize("CM.Config.NoInheritedPrimary")}</div>`;
 
@@ -1282,13 +1304,16 @@ function _editRoom(panel, id) {
           <input id="em-room-color" type="color" value="${r.color ?? "#aa8866"}">
         </div>
         ${journalLinkHtml}
+        <div class="cm-config-row">
+          <label>PDF Pages</label>
+          <input id="em-room-pdf-pages" type="text" placeholder="e.g. 100-101"
+            value="${escHtml(r.pdfPages ?? "")}" style="flex:1">
+        </div>
 
         <div class="cm-config-section-title">${game.i18n.localize("CM.Config.EncounterTables")}</div>
         <div class="cm-encounter-section">
           ${inheritHtml}
-          <div id="em-room-enc-list" class="cm-enc-list">
-            ${(r.encounters ?? []).map((enc, i) => _encounterRowHTML(enc, "room", i)).join("")}
-          </div>
+          <div id="em-room-enc-list" class="cm-enc-list"></div>
           <button id="em-room-enc-add" type="button" class="cm-enc-add-btn">
             <i class="fa-solid fa-plus"></i> ${game.i18n.localize("CM.Config.AddEncounterEntry")}
           </button>
@@ -1302,7 +1327,8 @@ function _editRoom(panel, id) {
           const newName = el.querySelector("#em-room-name")?.value.trim() || r.name;
           rooms[id].name       = newName;
           rooms[id].color      = el.querySelector("#em-room-color")?.value;
-          rooms[id].encounters = _readEncounterRows(el, "#em-room-enc-list", "room");
+          rooms[id].pdfPages   = el.querySelector("#em-room-pdf-pages")?.value.trim() || "";
+          rooms[id].encounters = readEncounterRows(el.querySelector("#em-room-enc-list"));
           await _saveRooms(rooms);
 
           // Rename the journal page if name changed
@@ -1325,7 +1351,7 @@ function _editRoom(panel, id) {
     if (app === dlg) {
       const el = document.querySelector(".cm-config-dialog-app .cm-config-dialog");
       if (el) {
-        _bindEncounterSection(el, "#em-room-enc-list", "room", "#em-room-enc-add");
+        _wireEncounterSection(el, "#em-room-enc-list", "#em-room-enc-add", r.encounters ?? []);
         el.querySelector("#em-room-open-page")?.addEventListener("click", () => _openJournalPage(r.journalPageId));
       }
       Hooks.off("renderDialog", hookId);
@@ -1373,10 +1399,27 @@ async function _deleteRoom(panel, id) {
 
 function _resolveJournal(uuid, resolveEl) {
   if (!resolveEl) return;
-  if (!uuid) { resolveEl.textContent = ""; resolveEl.className = "cm-journal-resolve"; return; }
+  if (!uuid) { resolveEl.innerHTML = ""; resolveEl.className = "cm-journal-resolve"; return; }
   const doc = safeFromUuid(uuid);
-  resolveEl.textContent = doc?.name ? `✓ ${doc.name}` : "Journal not found";
-  resolveEl.className   = `cm-journal-resolve ${doc ? "cm-journal-found" : "cm-journal-error"}`;
+  if (!doc) {
+    resolveEl.textContent = "Journal not found";
+    resolveEl.className   = "cm-journal-resolve cm-journal-error";
+    return;
+  }
+  const cats     = doc.categories ?? [];
+  const hasZones = cats.some(c => c.name === "Zones");
+  const hasLocs  = cats.some(c => c.name === "Locations");
+  const missing  = [!hasZones && "Zones", !hasLocs && "Locations"].filter(Boolean);
+
+  let html = `<span class="cm-journal-found">✓ ${escHtml(doc.name)}</span>`;
+  if (missing.length) {
+    html += `<span class="cm-journal-cat-warn">
+      <i class="fa-solid fa-triangle-exclamation"></i>
+      Categories not set: <strong>${missing.join(", ")}</strong> — zone/location details may not be detected
+    </span>`;
+  }
+  resolveEl.innerHTML = html;
+  resolveEl.className = "cm-journal-resolve";
 }
 
 // ── Journal Picker ────────────────────────────────────────────────────────────

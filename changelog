@@ -1,3 +1,29 @@
+# v0.5.3
+
+## minor
+- Fixed bug with players seeing exploration grid.
+# v0.5.2
+
+## Major
+
+## Minor
+- Fix for location painting bug.
+- Fiex transition bug for exploration manager.
+
+
+# v0.5.1
+## Major
+- Added PDF viewing support to locations
+- Turn Tracker initial setup
+## Minor
+- Unified Encounter logic
+- Added Eraser brush Size
+- Fixed bug where encounters triggered per token.
+- Added warning when Location/Zone catagories not set.
+- PDF touchups
+- bug fixes for location painting.
+
+
 # v0.5.0
 
 ## Major

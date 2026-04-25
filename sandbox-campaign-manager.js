@@ -11,10 +11,14 @@ import { toggleMapManagerUI, refreshPanelLists, closeMapManagerUI,
 import { getActiveParty, getActivePartyId, getParties, saveParties, getPartyConfig } from "./tools/party-manager.js";
 import { startEncounterWatcher }                          from "./tools/encounter-manager.js";
 import { runMigrationsIfNeeded }                          from "./tools/migrations.js";
-import { toggleExplorationManagerUI, closeExplorationManagerUI } from "./tools/exploration-manager.js";
+import {
+  toggleExplorationManagerUI, closeExplorationManagerUI,
+  getResolvedExplorationConfig, getZones, getRooms,
+} from "./tools/exploration-manager.js";
 import {
   initExplorationPainter, destroyExplorationPainter,
   renderExplorationPaint, reloadExplorationPaintFromFlags,
+  refreshPaintVisibility, getEntityAtPoint,
 } from "./tools/exploration-painter.js";
 import {
   MODULE_ID,
@@ -60,6 +64,10 @@ Hooks.once("init", () => {
     type:    Number,
     default: 10,
     range:   { min: 1, max: 60, step: 1 },
+  });
+
+  game.settings.register(MODULE_ID, "turnTrackerCount", {
+    scope: "world", config: false, type: Number, default: 0,
   });
 
   // ── Internal settings (config: false) ────────────────────────────────────────
@@ -263,7 +271,15 @@ Hooks.once("ready", async () => {
   await runMigrationsIfNeeded();
   _prevActivePartyId = getActivePartyId();
   if (_isOverlandScene()) { game.settings.set(MODULE_ID, "trackerActive", true); _startTracker(); }
-  startEncounterWatcher({ getResolvedConfig });
+  startEncounterWatcher({
+    getResolvedConfig,
+    getResolvedExplorationConfig,
+    getSceneSettings,
+    getEntityAtPoint,
+    getZones,
+    getRooms,
+    getActiveParty,
+  });
 });
 
 // ── Canvas hooks ──────────────────────────────────────────────────────────────
@@ -315,6 +331,9 @@ Hooks.on("updateScene", (scene, changes) => {
   const mf = changes.flags[MODULE_ID];
   if (mf.explorationZoneCells !== undefined || mf.explorationLocationCells !== undefined) {
     reloadExplorationPaintFromFlags();
+  }
+  if (mf.explorationPaintVisibleToPlayers !== undefined) {
+    refreshPaintVisibility();
   }
   if (changes.flags[MODULE_ID].sceneSettings !== undefined) {
     const mmEnabled = _isOverlandScene();

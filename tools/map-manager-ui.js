@@ -19,6 +19,13 @@ import {
   getMapStatusOptions,
 } from "./map-manager.js";
 import { escHtml, makeDraggable, safeFromUuid } from "./utils.js";
+import {
+  makeEncounterRow,
+  showAddEncounterDialog,
+  readEncounterRows,
+  migrateEncounterEntry,
+  migrateEncounterArray,
+} from "./encounter-ui.js";
 
 // ── Open / close ──────────────────────────────────────────────────────────────
 
@@ -733,41 +740,18 @@ async function _editRegion(id, panel) {
 //   Sub-Table: keyword matching, additive from all levels
 //   Secondary: independent, additive from all levels
 
-// Read row data out of a .cm-enc-row element
-function _readRowData(row) {
-  try { return JSON.parse(row.dataset.enc ?? "{}"); } catch { return {}; }
-}
-
 function _showConfigDialog(title, name, color, data = {}, parentChain = [], currentLabel = null) {
   const tags       = data.tags ?? [];
   const hasName    = name !== null && name !== undefined;
   const isMapLevel = !currentLabel;
   const isHexLevel = !hasName && !!currentLabel;
 
-  // Migration: old type/frequency fields → new primary/eventType/tableType shape
-  function _migrateEncEntry(enc) {
-    if ("primary" in enc && "eventType" in enc) return enc;  // already new shape
-    const isPrimary  = enc.type === "primary";
-    const isSubtable = enc.type === "subtable" || enc.type === "subTable";
-    return {
-      primary:   isPrimary,
-      tableType: "single",
-      eventType: isSubtable ? "subtable" : (enc.frequency ?? "daily"),
-      uuid:      enc.uuid      ?? "",
-      die:       enc.die       ?? "",
-      threshold: enc.threshold ?? "",
-      checkHour: enc.checkHour ?? 6,
-      keyword:   enc.keyword   ?? "",
-      ...(enc.override !== undefined ? { override: enc.override } : {}),
-    };
-  }
-
-  // Migration: old encounter:{} → encounters:[{...}], then migrate each entry
+  // Unwrap encounters from config (handles legacy encounter:{} wrapper), then migrate each
   function _localGetEncounters(cfg) {
     if (!cfg) return [];
-    if (Array.isArray(cfg.encounters)) return cfg.encounters.map(_migrateEncEntry);
+    if (Array.isArray(cfg.encounters)) return migrateEncounterArray(cfg.encounters);
     const e = cfg.encounter;
-    if (e && (e.uuid || e.die || e.threshold)) return [_migrateEncEntry({ type: "primary", ...e })];
+    if (e && (e.uuid || e.die || e.threshold)) return [migrateEncounterEntry({ type: "primary", ...e })];
     return [];
   }
 
@@ -853,6 +837,29 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
         </div>
         <span id="dlg-hex-journal-name" class="cm-journal-resolve"></span>
       </div>
+    </div>
+    <div class="cm-config-section-title">PDF Source</div>
+    <div class="cm-config-row">
+      <label>PDF File</label>
+      <div class="cm-pdf-src-group">
+        <input id="dlg-pdf-src" type="text" placeholder="path/to/sourcebook.pdf"
+          value="${escHtml(data.pdfSrc ?? '')}">
+        <button id="dlg-pdf-src-browse" class="cm-journal-pick-btn" type="button" title="Browse files">
+          <i class="fa-solid fa-folder-open"></i>
+        </button>
+        <button id="dlg-pdf-preview" class="cm-journal-pick-btn" type="button" title="Preview page 1">
+          <i class="fa-solid fa-eye"></i>
+        </button>
+      </div>
+    </div>
+    <div class="cm-config-row">
+      <label>
+        <input type="checkbox" id="dlg-pdf-offset-enabled" ${data.pdfOffsetEnabled ? "checked" : ""}>
+        Page Offset
+      </label>
+      <input id="dlg-pdf-offset" type="number" value="${data.pdfOffset ?? 0}"
+        class="cm-pdf-offset-input" ${data.pdfOffsetEnabled ? "" : "disabled"}
+        title="Added to logical page numbers to get the PDF page. E.g. if PDF page 5 = book page 1, set offset to 4.">
     </div>` : "";
 
   const fogSection = isMapLevel ? `
@@ -1055,13 +1062,10 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
               .map(c => c.dataset.tag).filter(Boolean);
             const overrideChecked = isMapLevel
               ? true : (el.querySelector("#dlg-enc-override")?.checked ?? false);
-            const encounters = [...el.querySelectorAll("#dlg-enc-list .cm-enc-row")]
-              .map(row => _readRowData(row))
+            const encounters = readEncounterRows(el.querySelector("#dlg-enc-list"))
               .filter(enc => {
-                // Drop primary rows if override is off at non-map levels
                 if (!isMapLevel && !overrideChecked && enc.primary === true) return false;
-                if (enc.eventType === "subtable") return !!(enc.uuid && enc.keyword);
-                return !!(enc.uuid || enc.die);
+                return true;
               })
               .map(enc => {
                 if (!isMapLevel && enc.primary === true) return { ...enc, override: true };
@@ -1072,6 +1076,10 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
               const journalUuid = el.querySelector("#dlg-hex-journal-uuid")?.value.trim();
               if (journalUuid) result.data.hexJournalId = journalUuid;
               else delete result.data.hexJournalId;
+              const pdfSrc = el.querySelector("#dlg-pdf-src")?.value.trim() ?? "";
+              if (pdfSrc) result.data.pdfSrc = pdfSrc; else delete result.data.pdfSrc;
+              result.data.pdfOffsetEnabled = el.querySelector("#dlg-pdf-offset-enabled")?.checked ?? false;
+              result.data.pdfOffset = parseInt(el.querySelector("#dlg-pdf-offset")?.value) || 0;
               const statusRows = [...el.querySelectorAll("#dlg-status-list .cm-status-row")];
               const statusOpts = statusRows.map((r, idx) => {
                 const opt = {
@@ -1175,7 +1183,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
         function renderInheritedPrimary() {
           if (!ipEl) return;
           if (inheritedPrimary) {
-            const freq = inheritedPrimary.frequency ?? "daily";
+            const freq = inheritedPrimary.eventType ?? inheritedPrimary.frequency ?? "daily";
             const det  = [inheritedPrimary.die, inheritedPrimary.threshold].filter(Boolean).join(" / ");
             ipEl.innerHTML = `<div class="cm-enc-inherited-row">
               <span class="cm-enc-inherited-label">${game.i18n.format("CM.Config.InheritedFrom", {from: escHtml(inheritedPrimary.inheritedFrom)})}</span>
@@ -1186,366 +1194,17 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
           }
         }
 
-        // ── Encounter row factory ────────────────────────────────────────────
-        function makeRow(enc) {
-          const isPrimary  = enc.primary   === true;
-          const tableType  = enc.tableType ?? "single";
-          const eventType  = enc.eventType ?? "daily";
-          const isSubtable = eventType === "subtable";
-          const isListType = tableType === "list" && !isSubtable;
+        // ── Encounter row factory (delegates to shared module) ────────────────
+        const _rowOpts = { listEl, isMapLevel, allowPerTurn: false };
 
-          const row = document.createElement("div");
-          row.className       = "cm-enc-row";
-          row.dataset.enc     = JSON.stringify(enc);
-          row.dataset.primary = isPrimary ? "true" : "false";
-
-          // Badge
-          let badgeClass, badgeLabel;
-          if (isSubtable)    { badgeClass = "cm-enc-badge--subtable";  badgeLabel = game.i18n.localize("CM.Config.BadgeSubTable"); }
-          else if (isPrimary){ badgeClass = "cm-enc-badge--primary";   badgeLabel = game.i18n.localize("CM.Config.BadgePrimary"); }
-          else               { badgeClass = "cm-enc-badge--secondary"; badgeLabel = game.i18n.localize("CM.Config.BadgeSecondary"); }
-
-          // Name summary
-          let nameSummary;
-          if (isListType) {
-            const uuids = Array.isArray(enc.uuids) ? enc.uuids : [];
-            nameSummary = `${uuids.length} table${uuids.length !== 1 ? "s" : ""}`;
-          } else {
-            const d = enc.uuid
-              ? (fromUuidSync?.(enc.uuid) ?? game.tables?.get(enc.uuid) ?? game.macros?.get(enc.uuid) ?? null)
-              : null;
-            nameSummary = d
-              ? escHtml(d.name)
-              : (enc.uuid ? `<span class="cm-enc-row-unknown">${escHtml(enc.uuid)}</span>` : `<span class="cm-enc-row-empty">—</span>`);
-          }
-
-          // Detail summary
-          let detail;
-          if (isSubtable) {
-            detail = `keyword: <em class="cm-enc-row-keyword">${escHtml(enc.keyword ?? "—")}</em>`;
-          } else {
-            const triggerLabels = {
-              daily:    game.i18n.localize("CM.Config.TriggerDaily"),
-              entering: game.i18n.localize("CM.Config.TriggerEnter"),
-              leaving:  game.i18n.localize("CM.Config.TriggerLeave"),
-            };
-            detail = triggerLabels[eventType] ?? eventType;
-            if (enc.die?.trim())       detail += ` · ${escHtml(enc.die)}`;
-            if (enc.threshold?.trim()) detail += ` on ${escHtml(enc.threshold)}`;
-          }
-
-          const editBtn   = `<button class="cm-enc-edit"   type="button" title="${game.i18n.localize("CM.Config.EditEncounterEntry")}"><i class="fa-solid fa-pencil"></i></button>`;
-          const deleteBtn = `<button class="cm-enc-delete" type="button" title="${game.i18n.localize("CM.Config.Cancel")}">×</button>`;
-
-          row.innerHTML = `
-            <span class="cm-enc-badge ${badgeClass}">${badgeLabel}</span>
-            <span class="cm-enc-row-name">${nameSummary}</span>
-            <span class="cm-enc-row-detail">${detail}</span>
-            ${editBtn}${deleteBtn}`;
-
-          row.querySelector(".cm-enc-edit").addEventListener("click", () => {
-            _showAddEncounterDialog({
-              enc:        _readRowData(row),
-              excludeRow: row,
-              onSave:     (updated) => row.replaceWith(makeRow(updated)),
-            });
-          });
-          row.querySelector(".cm-enc-delete").addEventListener("click", () => row.remove());
-          return row;
-        }
-
-        // ── Add / Edit Encounter dialog ──────────────────────────────────────
-        // opts: { enc, onSave, excludeRow } for edit mode; omit for add mode
-        function _showAddEncounterDialog(opts = {}) {
-          const editMode  = !!opts.enc;
-          const initEnc   = opts.enc ?? {};
-          const onSave    = opts.onSave ?? null;   // (enc) => void, edit mode only
-          const excludeRow = opts.excludeRow ?? null;
-
-          const hasPrimary = () =>
-            [...(listEl?.querySelectorAll(".cm-enc-row") ?? [])]
-              .filter(r => r !== excludeRow)
-              .some(r => r.dataset.primary === "true");
-
-          const initIsPrimary = initEnc.primary === true;
-          const primBlocked   = !initIsPrimary && hasPrimary();
-          const primDisabled  = primBlocked ? "disabled" : "";
-          const primTitle     = primBlocked ? ` title="${game.i18n.localize("CM.Config.OnlyOnePrimary")}"` : "";
-          const primChecked   = initIsPrimary ? "checked" : "";
-
-          const initEv  = initEnc.eventType ?? "daily";
-          const initTT  = initEnc.tableType  ?? "single";
-          const evSel   = (v) => (val) => val === v ? "selected" : "";
-
-          const initUuids = Array.isArray(initEnc.uuids) ? initEnc.uuids : [];
-
-          const content = `
-            <div class="cm-add-enc-dialog">
-              <div class="cm-add-enc-row">
-                <label>
-                  <input type="checkbox" id="cm-add-enc-primary" ${primChecked} ${primDisabled}${primTitle}>
-                  ${game.i18n.localize("CM.Config.AddEncounterPrimary")}
-                </label>
-              </div>
-              <div class="cm-add-enc-sep"></div>
-              <div class="cm-add-enc-row">
-                <label class="cm-add-enc-label">${game.i18n.localize("CM.Config.AddEncounterTableType")}</label>
-                <select id="cm-add-enc-tabletype">
-                  <option value="single" ${evSel(initTT)("single")}>${game.i18n.localize("CM.Config.TableTypeSingle")}</option>
-                  <option value="list"   ${evSel(initTT)("list")}>${game.i18n.localize("CM.Config.TableTypeList")}</option>
-                </select>
-              </div>
-              <!-- Single table picker -->
-              <div id="cm-add-enc-single-section" class="cm-add-enc-row">
-                <label class="cm-add-enc-label">${game.i18n.localize("CM.Config.AddEncounterTable")}</label>
-                <div class="cm-add-enc-table-group">
-                  <div class="cm-add-enc-table-input-row">
-                    <input id="cm-add-enc-uuid" type="text"
-                      value="${escHtml(initEnc.uuid ?? "")}"
-                      placeholder="${game.i18n.localize("CM.Config.UuidPlaceholder")}">
-                    <button id="cm-add-enc-browse" class="cm-journal-pick-btn" type="button"
-                      title="${game.i18n.localize("CM.Config.BrowseTables")}">
-                      <i class="fa-solid fa-magnifying-glass"></i>
-                    </button>
-                  </div>
-                  <span id="cm-add-enc-resolve" class="cm-journal-resolve"></span>
-                </div>
-              </div>
-              <!-- List table picker -->
-              <div id="cm-add-enc-list-section" style="display:none">
-                <div class="cm-add-enc-row">
-                  <label class="cm-add-enc-label">${game.i18n.localize("CM.Config.AddEncounterTable")}</label>
-                  <button id="cm-add-enc-list-add" class="cm-journal-pick-btn" type="button"
-                    title="${game.i18n.localize("CM.Config.BrowseTables")}">
-                    <i class="fa-solid fa-plus"></i>
-                  </button>
-                </div>
-                <div id="cm-add-enc-list-entries" class="cm-add-enc-list-entries"></div>
-              </div>
-              <div class="cm-add-enc-sep"></div>
-              <div class="cm-add-enc-row">
-                <label class="cm-add-enc-label">${game.i18n.localize("CM.Config.AddEncounterEventType")}</label>
-                <select id="cm-add-enc-eventtype">
-                  <option value="daily"    ${evSel(initEv)("daily")}   >${game.i18n.localize("CM.Config.TriggerDaily")}</option>
-                  <option value="entering" ${evSel(initEv)("entering")}>${game.i18n.localize("CM.Config.TriggerEnter")}</option>
-                  <option value="leaving"  ${evSel(initEv)("leaving")} >${game.i18n.localize("CM.Config.TriggerLeave")}</option>
-                  <option value="subtable" ${evSel(initEv)("subtable")}>${game.i18n.localize("CM.Config.EventTypeSubTable")}</option>
-                </select>
-              </div>
-              <div class="cm-add-enc-sep"></div>
-              <div id="cm-add-enc-roll-fields">
-                <div class="cm-add-enc-row">
-                  <label class="cm-add-enc-label">${game.i18n.localize("CM.Config.EncounterDie")}</label>
-                  <input id="cm-add-enc-die" type="text"
-                    value="${escHtml(initEnc.die ?? "1d6")}" placeholder="1d6" class="cm-add-enc-short">
-                </div>
-                <div class="cm-add-enc-row">
-                  <label class="cm-add-enc-label">${game.i18n.localize("CM.Config.EncounterOn")}</label>
-                  <input id="cm-add-enc-threshold" type="text"
-                    value="${escHtml(initEnc.threshold ?? "")}" placeholder="1,2" class="cm-add-enc-short"
-                    title="${game.i18n.localize("CM.Config.EncounterOnTitle")}">
-                </div>
-                <div class="cm-add-enc-row" id="cm-add-enc-hour-row">
-                  <label class="cm-add-enc-label">${game.i18n.localize("CM.Config.DailyHour")}</label>
-                  <input id="cm-add-enc-checkhour" type="number"
-                    value="${initEnc.checkHour ?? 6}" min="0" max="47" class="cm-add-enc-short"
-                    title="${game.i18n.localize("CM.Config.DailyHourTitle")}">
-                </div>
-              </div>
-              <div id="cm-add-enc-subtable-fields" style="display:none">
-                <div class="cm-add-enc-row">
-                  <label class="cm-add-enc-label">${game.i18n.localize("CM.Config.Keyword")}</label>
-                  <input id="cm-add-enc-keyword" type="text"
-                    value="${escHtml(initEnc.keyword ?? "")}"
-                    placeholder="${game.i18n.localize("CM.Config.Keyword")}"
-                    title="${game.i18n.localize("CM.Config.KeywordTitle")}">
-                </div>
-              </div>
-            </div>`;
-
-          const dialogTitle = editMode
-            ? game.i18n.localize("CM.Config.EditEncounterEntry")
-            : game.i18n.localize("CM.Config.AddEncounterEntry");
-
-          new Dialog({
-            title: dialogTitle,
-            content,
-            width: 400,
-            buttons: {
-              save: {
-                icon:  '<i class="fa-solid fa-check"></i>',
-                label: game.i18n.localize("CM.Config.Save"),
-                callback: (html) => {
-                  const el          = html[0] ?? html;
-                  const wantPrimary = el.querySelector("#cm-add-enc-primary")?.checked   ?? false;
-                  const tableType   = el.querySelector("#cm-add-enc-tabletype")?.value   ?? "single";
-                  const eventType   = el.querySelector("#cm-add-enc-eventtype")?.value   ?? "daily";
-
-                  if (wantPrimary && hasPrimary()) {
-                    ui.notifications.error(game.i18n.localize("CM.Config.OnlyOnePrimary"));
-                    return;
-                  }
-
-                  const base = {
-                    primary:   wantPrimary,
-                    tableType,
-                    eventType,
-                    die:       el.querySelector("#cm-add-enc-die")?.value.trim()          ?? "1d6",
-                    threshold: el.querySelector("#cm-add-enc-threshold")?.value.trim()    ?? "",
-                    checkHour: parseInt(el.querySelector("#cm-add-enc-checkhour")?.value) || 6,
-                    keyword:   el.querySelector("#cm-add-enc-keyword")?.value.trim()      ?? "",
-                    ...(wantPrimary && !isMapLevel ? { override: true } : {}),
-                  };
-
-                  if (tableType === "list") {
-                    base.uuids = [...el.querySelectorAll(".cm-add-enc-list-uuid")]
-                      .map(i => i.value.trim()).filter(Boolean);
-                  } else {
-                    base.uuid = el.querySelector("#cm-add-enc-uuid")?.value.trim() ?? "";
-                  }
-
-                  if (editMode && onSave) {
-                    onSave(base);
-                  } else {
-                    listEl?.appendChild(makeRow(base));
-                  }
-                },
-              },
-              cancel: {
-                icon:  '<i class="fa-solid fa-times"></i>',
-                label: game.i18n.localize("CM.Config.Cancel"),
-              },
-            },
-            default: "save",
-            render: (html) => {
-              const el            = html[0] ?? html;
-              const tableTypeSel  = el.querySelector("#cm-add-enc-tabletype");
-              const eventTypeSel  = el.querySelector("#cm-add-enc-eventtype");
-              const singleSection = el.querySelector("#cm-add-enc-single-section");
-              const listSection   = el.querySelector("#cm-add-enc-list-section");
-              const listEntries   = el.querySelector("#cm-add-enc-list-entries");
-              const listAddBtn    = el.querySelector("#cm-add-enc-list-add");
-              const rollFields    = el.querySelector("#cm-add-enc-roll-fields");
-              const hourRow       = el.querySelector("#cm-add-enc-hour-row");
-              const subFields     = el.querySelector("#cm-add-enc-subtable-fields");
-              const uuidInput     = el.querySelector("#cm-add-enc-uuid");
-              const resolveSpan   = el.querySelector("#cm-add-enc-resolve");
-              const browseBtn     = el.querySelector("#cm-add-enc-browse");
-
-              // ── List entry helper ─────────────────────────────────────────
-              function makeListEntry(uuid = "") {
-                const doc  = uuid ? (fromUuidSync?.(uuid) ?? game.tables?.get(uuid) ?? game.macros?.get(uuid) ?? null) : null;
-                const name = doc ? doc.name : (uuid || "");
-                const icon = doc?.documentName === "Macro" ? "fa-terminal" : "fa-dice-d20";
-
-                const row = document.createElement("div");
-                row.className = "cm-add-enc-list-entry";
-                row.innerHTML = `
-                  <input class="cm-add-enc-list-uuid" type="text" value="${escHtml(uuid)}"
-                    placeholder="${game.i18n.localize("CM.Config.UuidPlaceholder")}">
-                  <button class="cm-journal-pick-btn cm-add-enc-list-browse" type="button"
-                    title="${game.i18n.localize("CM.Config.BrowseTables")}">
-                    <i class="fa-solid fa-magnifying-glass"></i>
-                  </button>
-                  <span class="cm-add-enc-list-name cm-journal-resolve ${doc ? "cm-journal-found" : (uuid ? "cm-journal-error" : "")}">
-                    ${doc ? `<i class="fa-solid ${icon}"></i> ${escHtml(name)}` : (uuid ? game.i18n.localize("CM.Config.HexJournalNotFound") : "")}
-                  </span>
-                  <button class="cm-add-enc-list-remove" type="button" title="Remove">×</button>`;
-
-                const uuidEl    = row.querySelector(".cm-add-enc-list-uuid");
-                const nameEl    = row.querySelector(".cm-add-enc-list-name");
-                const browseEl  = row.querySelector(".cm-add-enc-list-browse");
-                const removeEl  = row.querySelector(".cm-add-enc-list-remove");
-
-                function resolveEntry() {
-                  const v   = uuidEl.value.trim();
-                  const d   = v ? (fromUuidSync?.(v) ?? game.tables?.get(v) ?? game.macros?.get(v) ?? null) : null;
-                  const ico = d?.documentName === "Macro" ? "fa-terminal" : "fa-dice-d20";
-                  if (!v)   { nameEl.innerHTML = ""; nameEl.className = "cm-add-enc-list-name cm-journal-resolve"; return; }
-                  if (d)    { nameEl.innerHTML = `<i class="fa-solid ${ico}"></i> ${escHtml(d.name)}`; nameEl.className = "cm-add-enc-list-name cm-journal-resolve cm-journal-found"; }
-                  else      { nameEl.textContent = game.i18n.localize("CM.Config.HexJournalNotFound"); nameEl.className = "cm-add-enc-list-name cm-journal-resolve cm-journal-error"; }
-                }
-
-                uuidEl.addEventListener("input", resolveEntry);
-                browseEl.addEventListener("click", (e) => {
-                  e.stopPropagation();
-                  _openEncounterTablePicker(e.currentTarget, (doc) => { uuidEl.value = doc.uuid; resolveEntry(); });
-                });
-                uuidEl.addEventListener("drop", (e) => {
-                  e.preventDefault();
-                  try { const data = JSON.parse(e.dataTransfer?.getData("text/plain") ?? "{}"); if (data.uuid) { uuidEl.value = data.uuid; resolveEntry(); } } catch { /* ignore */ }
-                });
-                uuidEl.addEventListener("dragover", (e) => e.preventDefault());
-                removeEl.addEventListener("click", () => row.remove());
-                return row;
-              }
-
-              // ── Table type switching ──────────────────────────────────────
-              function updateTableType() {
-                const isList = tableTypeSel.value === "list";
-                singleSection.style.display = isList ? "none" : "";
-                listSection.style.display   = isList ? "" : "none";
-                // Sub Table event type not meaningful for list; hide it
-                const subOpt = eventTypeSel.querySelector("option[value='subtable']");
-                if (subOpt) subOpt.disabled = isList;
-                if (isList && eventTypeSel.value === "subtable") eventTypeSel.value = "daily";
-                updateEventFields();
-              }
-
-              function updateEventFields() {
-                const isSubtable = eventTypeSel.value === "subtable";
-                rollFields.style.display = isSubtable ? "none" : "";
-                subFields.style.display  = isSubtable ? "" : "none";
-                hourRow.style.display    = eventTypeSel.value === "daily" ? "" : "none";
-              }
-
-              function resolveUuid() {
-                const v = uuidInput.value.trim();
-                if (!v) { resolveSpan.textContent = ""; resolveSpan.className = "cm-journal-resolve"; return; }
-                const doc = fromUuidSync?.(v) ?? game.tables?.get(v) ?? game.macros?.get(v) ?? null;
-                if (doc) {
-                  const icon = doc.documentName === "Macro" ? "fa-terminal" : "fa-dice-d20";
-                  resolveSpan.innerHTML = `<i class="fa-solid ${icon}"></i> ${escHtml(doc.name)}`;
-                  resolveSpan.className = "cm-journal-resolve cm-journal-found";
-                } else {
-                  resolveSpan.textContent = game.i18n.localize("CM.Config.HexJournalNotFound");
-                  resolveSpan.className   = "cm-journal-resolve cm-journal-error";
-                }
-              }
-
-              tableTypeSel.addEventListener("change", updateTableType);
-              eventTypeSel.addEventListener("change", updateEventFields);
-              uuidInput.addEventListener("input", resolveUuid);
-
-              browseBtn.addEventListener("click", (e) => {
-                e.stopPropagation();
-                _openEncounterTablePicker(e.currentTarget, (doc) => { uuidInput.value = doc.uuid; resolveUuid(); });
-              });
-              uuidInput.addEventListener("drop", (e) => {
-                e.preventDefault();
-                try { const data = JSON.parse(e.dataTransfer?.getData("text/plain") ?? "{}"); if (data.uuid) { uuidInput.value = data.uuid; resolveUuid(); } } catch { /* ignore */ }
-              });
-              uuidInput.addEventListener("dragover", (e) => e.preventDefault());
-
-              listAddBtn.addEventListener("click", () => listEntries.appendChild(makeListEntry()));
-
-              // Populate existing list entries if editing
-              for (const u of initUuids) listEntries.appendChild(makeListEntry(u));
-
-              updateTableType();
-              resolveUuid();
-            },
-          }).render(true);
-        }
 
         // ── Populate initial list ────────────────────────────────────────────
         function populateList(isOverrideChecked) {
           if (!listEl) return;
           listEl.innerHTML = "";
           for (const enc of thisEncounters) {
-            // Hide primary rows when override is off at non-map levels
             if (enc.primary === true && !isMapLevel && !isOverrideChecked) continue;
-            listEl.appendChild(makeRow(enc));
+            listEl.appendChild(makeEncounterRow(enc, _rowOpts));
           }
         }
 
@@ -1563,7 +1222,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
           }
         });
 
-        addBtn?.addEventListener("click", () => _showAddEncounterDialog());
+        addBtn?.addEventListener("click", () => showAddEncounterDialog(_rowOpts));
 
         // ── Tag events ───────────────────────────────────────────────────────
         el.querySelector("#dlg-tag-add")?.addEventListener("click", () => {
@@ -1632,6 +1291,28 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
             },
             default: "create",
           }, { width: 320, classes: ["cm-config-dialog-app"] }).render(true);
+        });
+
+        // ── PDF source controls ───────────────────────────────────────────────
+        const pdfSrcInput      = el.querySelector("#dlg-pdf-src");
+        const pdfOffsetCb      = el.querySelector("#dlg-pdf-offset-enabled");
+        const pdfOffsetInput   = el.querySelector("#dlg-pdf-offset");
+
+        el.querySelector("#dlg-pdf-src-browse")?.addEventListener("click", () => {
+          new FilePicker({ type: "any", callback: (path) => { if (pdfSrcInput) pdfSrcInput.value = path; } }).render(true);
+        });
+
+        el.querySelector("#dlg-pdf-preview")?.addEventListener("click", () => {
+          const src = pdfSrcInput?.value.trim();
+          if (!src) { ui.notifications.warn("No PDF file set."); return; }
+          const offset = (pdfOffsetCb?.checked ? parseInt(pdfOffsetInput?.value) || 0 : 0);
+          const absFile = src.startsWith("http") ? src : `${location.origin}/${src.replace(/^\//, "")}`;
+          const url = `/scripts/pdfjs/web/viewer.html?file=${encodeURIComponent(absFile)}#page=${Math.max(1, 1 + offset)}`;
+          window.open(url, "_blank");
+        });
+
+        pdfOffsetCb?.addEventListener("change", () => {
+          if (pdfOffsetInput) pdfOffsetInput.disabled = !pdfOffsetCb.checked;
         });
 
         // ── Status options CRUD + drag-to-reorder ────────────────────────────
@@ -2095,90 +1776,6 @@ function _openHexJournalPicker(anchorEl, onSelect) {
   });
 }
 
-// ── Encounter Table/Macro Picker ──────────────────────────────────────────────
-
-function _openEncounterTablePicker(anchorEl, onSelect) {
-  const PICKER_ID = "cm-mm-enc-table-picker";
-  const existing  = document.getElementById(PICKER_ID);
-  if (existing) existing.remove();
-
-  const rect   = anchorEl.getBoundingClientRect();
-  const picker = document.createElement("div");
-  picker.id        = PICKER_ID;
-  picker.className = "cm-em-journal-picker";
-  picker.style.left    = `${rect.left}px`;
-  picker.style.top     = `${rect.bottom + 4}px`;
-  picker.style.zIndex  = "10200";
-  picker.style.width   = "320px";
-
-  const tables = [...(game.tables?.contents ?? [])].sort((a, b) => a.name.localeCompare(b.name));
-  const macros = [...(game.macros?.contents ?? [])].sort((a, b) => a.name.localeCompare(b.name));
-
-  const tableRows = tables.map(t => `
-    <div class="cm-em-picker-row" data-uuid="${escHtml(t.uuid)}" data-name="${escHtml(t.name)}">
-      <span class="cm-em-picker-name">
-        <i class="fa-solid fa-dice-d20" style="margin-right:5px;opacity:0.5;"></i>${escHtml(t.name)}
-      </span>
-      <span class="cm-enc-picker-type-badge">Table</span>
-      <button class="cm-em-picker-link-btn" title="Select"><i class="fa-solid fa-plus"></i></button>
-    </div>`).join("");
-
-  const macroRows = macros.map(m => `
-    <div class="cm-em-picker-row" data-uuid="${escHtml(m.uuid)}" data-name="${escHtml(m.name)}">
-      <span class="cm-em-picker-name">
-        <i class="fa-solid fa-terminal" style="margin-right:5px;opacity:0.5;"></i>${escHtml(m.name)}
-      </span>
-      <span class="cm-enc-picker-type-badge cm-enc-picker-type-badge--macro">Macro</span>
-      <button class="cm-em-picker-link-btn" title="Select"><i class="fa-solid fa-plus"></i></button>
-    </div>`).join("");
-
-  const allEmpty = !tables.length && !macros.length;
-
-  picker.innerHTML = `
-    <div class="cm-em-picker-header"><i class="fa-solid fa-dice-d20"></i> Select Table or Macro</div>
-    <div class="cm-em-picker-filter-row">
-      <input id="cm-mm-etp-filter" class="cm-em-picker-filter" type="text" placeholder="Search by name or UUID…">
-    </div>
-    <div class="cm-em-picker-list" id="cm-mm-etp-list">
-      ${allEmpty ? `<div class="cm-em-picker-empty">No tables or macros found.</div>` : tableRows + macroRows}
-    </div>`;
-
-  document.body.appendChild(picker);
-
-  const filterInput = picker.querySelector("#cm-mm-etp-filter");
-  filterInput.focus();
-  filterInput.addEventListener("input", (e) => {
-    const q = e.target.value.toLowerCase();
-    picker.querySelectorAll(".cm-em-picker-row").forEach(row => {
-      const nameMatch = row.dataset.name.toLowerCase().includes(q);
-      const uuidMatch = row.dataset.uuid.toLowerCase().includes(q);
-      row.style.display = (nameMatch || uuidMatch) ? "" : "none";
-    });
-  });
-
-  picker.querySelector("#cm-mm-etp-list").addEventListener("click", (e) => {
-    const btn = e.target.closest(".cm-em-picker-link-btn");
-    if (!btn) return;
-    const row = btn.closest(".cm-em-picker-row");
-    if (!row) return;
-    const doc = fromUuidSync?.(row.dataset.uuid)
-      ?? game.tables?.get(row.dataset.uuid)
-      ?? game.macros?.get(row.dataset.uuid)
-      ?? null;
-    if (doc) onSelect(doc);
-    picker.remove();
-  });
-
-  requestAnimationFrame(() => {
-    if (!picker.isConnected) return;
-    document.addEventListener("mousedown", function _outside(e) {
-      if (!picker.contains(e.target)) {
-        picker.remove();
-        document.removeEventListener("mousedown", _outside, true);
-      }
-    }, true);
-  });
-}
 
 // _makeDraggable → imported from utils.js as makeDraggable
 

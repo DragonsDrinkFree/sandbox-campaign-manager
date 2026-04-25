@@ -131,3 +131,38 @@ export function enterToSave(textarea, onSave) {
     }
   });
 }
+
+/**
+ * Parse a page range string like "41-43, 53" into a sorted, deduped array.
+ * Accepts: "41", "41,56", "41-43", "41-43, 53, 60-62"
+ */
+export function parsePdfPages(str) {
+  if (!str?.trim()) return [];
+  const pages = new Set();
+  for (const part of str.split(",")) {
+    const p = part.trim();
+    if (!p) continue;
+    if (p.includes("-")) {
+      const [a, b] = p.split("-").map(s => parseInt(s.trim()));
+      if (!isNaN(a) && !isNaN(b) && b >= a) {
+        for (let i = a; i <= b; i++) pages.add(i);
+      }
+    } else {
+      const n = parseInt(p);
+      if (!isNaN(n) && n > 0) pages.add(n);
+    }
+  }
+  return [...pages].sort((a, b) => a - b);
+}
+
+/**
+ * Build the URL for Foundry's bundled PDF.js viewer at a given page.
+ * pdfOffset: added to the logical page number to get the physical PDF page.
+ */
+export function pdfViewerUrl(pdfSrc, logicalPage, pdfOffset = 0) {
+  const physPage = Math.max(1, logicalPage + pdfOffset);
+  // PDF.js resolves `file=` relative to its own dir (/scripts/pdfjs/web/),
+  // so we must pass an absolute URL or the asset won't load.
+  const absFile = pdfSrc.startsWith("http") ? pdfSrc : `${location.origin}/${pdfSrc.replace(/^\//, "")}`;
+  return `/scripts/pdfjs/web/viewer.html?file=${encodeURIComponent(absFile)}#page=${physPage}`;
+}

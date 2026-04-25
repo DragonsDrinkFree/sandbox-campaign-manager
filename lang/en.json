@@ -107,6 +107,7 @@
       "TriggerEnter": "Enter Hex",
       "TriggerLeave": "Leave Hex",
       "TriggerDaily": "Daily",
+      "TriggerPerTurn": "Per Turn",
       "UuidLabel": "Table/Macro UUID",
       "UuidPlaceholder": "Table or Macro UUID (drag to link)",
       "Keyword": "Keyword",

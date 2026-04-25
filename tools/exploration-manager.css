@@ -460,6 +460,18 @@
   color: #eee;
 }
 
+.cm-clear-layer-checks {
+  display: flex;
+  gap: 16px;
+}
+.cm-clear-layer-checks label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #ccc;
+  cursor: pointer;
+}
+
 .cm-delete-page-label {
   display: flex;
   align-items: center;
