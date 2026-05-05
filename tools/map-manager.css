@@ -1041,8 +1041,7 @@
   background: #111 !important;
   border-bottom: 1px solid #333 !important;
 }
-.cm-config-dialog-app footer,
-.cm-config-dialog-app .dialog-buttons {
+.cm-config-dialog-app footer.form-footer {
   background: #111 !important;
   border-top: 1px solid #333 !important;
   padding: 8px 12px !important;
@@ -1050,21 +1049,21 @@
   bottom: 0 !important;
   z-index: 10 !important;
 }
-.cm-config-dialog-app .dialog-buttons button {
+.cm-config-dialog-app .form-footer button {
   background: #222 !important;
   border: 1px solid #444 !important;
   color: #ccc !important;
   border-radius: 4px !important;
 }
-.cm-config-dialog-app .dialog-buttons button:hover {
+.cm-config-dialog-app .form-footer button:hover {
   background: #333 !important;
   color: #fff !important;
 }
-.cm-config-dialog-app .dialog-buttons button.default {
+.cm-config-dialog-app .form-footer button[autofocus] {
   border-color: #4a7c4e !important;
   color: #6dbf72 !important;
 }
-.cm-config-dialog-app .dialog-buttons button.default:hover {
+.cm-config-dialog-app .form-footer button[autofocus]:hover {
   background: #1a3a1a !important;
 }
 

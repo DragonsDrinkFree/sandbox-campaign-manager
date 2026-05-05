@@ -804,12 +804,12 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
   const hexNameRow = isHexLevel ? `
     <div class="cm-config-row cm-config-row--auto-label"><label>${game.i18n.localize("CM.Config.HexName")}</label>
       <div class="cm-hex-link-display">
-        <button class="cm-hex-link-btn" id="dlg-hex-link-btn" title="Link hex journal page">
+        <button type="button" class="cm-hex-link-btn" id="dlg-hex-link-btn" title="Link hex journal page">
           <i class="fa-solid fa-link"></i>
         </button>
         <div class="cm-hex-page-display${!_initPageLabel ? " cm-hex-page-unlinked" : ""}">
           <span id="dlg-hex-name-display">${escHtml(_initPageLabel ?? "No page linked")}</span>
-          <button class="cm-hex-open-btn" id="dlg-hex-open-btn" title="Open journal page"${!data.journalPageUuid ? ' style="display:none"' : ''}>
+          <button type="button" class="cm-hex-open-btn" id="dlg-hex-open-btn" title="Open journal page"${!data.journalPageUuid ? ' style="display:none"' : ''}>
             <i class="fa-solid fa-arrow-up-right-from-square"></i>
           </button>
         </div>
@@ -820,7 +820,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
     <div class="cm-config-section-title">${game.i18n.localize("CM.Config.Tags")}</div>
     ${inheritedTags ? `<div class="cm-tag-list cm-inherited-tags">${inheritedTags}</div>` : ""}
     <div class="cm-tag-list" id="dlg-tag-list">
-      ${tags.map(t => `<span class="cm-tag-chip" data-tag="${escHtml(t)}">${escHtml(t)}<button class="cm-tag-remove" data-tag="${escHtml(t)}">×</button></span>`).join("")}
+      ${tags.map(t => `<span class="cm-tag-chip" data-tag="${escHtml(t)}">${escHtml(t)}<button type="button" class="cm-tag-remove" data-tag="${escHtml(t)}">×</button></span>`).join("")}
     </div>
     <div class="cm-tag-row">
       <input id="dlg-tag-input" type="text" placeholder="${game.i18n.localize("CM.Config.TagPlaceholder")}">
@@ -1016,8 +1016,8 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
   const content = isMapLevel
     ? `<div class="cm-config-dialog">
     <div class="cm-config-tabs">
-      <button class="cm-config-tab active" data-tab="basic">Basic</button>
-      <button class="cm-config-tab" data-tab="fog">Fog Overlay</button>
+      <button type="button" class="cm-config-tab active" data-tab="basic">Basic</button>
+      <button type="button" class="cm-config-tab" data-tab="fog">Fog Overlay</button>
     </div>
     <div class="cm-config-tab-panel" data-panel="basic">
       ${basicSettingsSection}
@@ -1241,7 +1241,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
           const chip = document.createElement("span");
           chip.className   = "cm-tag-chip";
           chip.dataset.tag = tag;
-          chip.innerHTML   = `${escHtml(tag)}<button class="cm-tag-remove" data-tag="${escHtml(tag)}">×</button>`;
+          chip.innerHTML   = `${escHtml(tag)}<button type="button" class="cm-tag-remove" data-tag="${escHtml(tag)}">×</button>`;
           chip.querySelector(".cm-tag-remove").addEventListener("click", () => chip.remove());
           list.appendChild(chip);
           inp.value = "";
