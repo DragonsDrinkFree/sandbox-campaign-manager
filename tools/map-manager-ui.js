@@ -1054,19 +1054,19 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
     </div>
   </div>`;
 
-  return new Promise((resolve) => {
-    const dlg = new Dialog({
-      title,
-      content,
-      width: 728,
-      height: 620,
-      resizable: true,
-      buttons: {
-        save: {
-          icon:  '<i class="fa-solid fa-check"></i>',
-          label: game.i18n.localize("CM.Config.Save"),
-          callback: (html) => {
-            const el = html[0] ?? html;
+  return foundry.applications.api.DialogV2.wait({
+    classes: ["cm-config-dialog-app"],
+    window:   { title, resizable: true },
+    position: { width: 728, height: 620 },
+    content,
+    buttons: [
+      {
+        action: "save",
+        icon:   '<i class="fa-solid fa-check"></i>',
+        label:  game.i18n.localize("CM.Config.Save"),
+        default: true,
+        callback: (event, button, dialog) => {
+            const el = dialog.element;
             const tList = [...el.querySelectorAll("#dlg-tag-list .cm-tag-chip")]
               .map(c => c.dataset.tag).filter(Boolean);
             const overrideChecked = isMapLevel
@@ -1124,20 +1124,19 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
               result.data.name = hexLinkState.name ?? "";
               if (hexLinkState.journalPageUuid !== null) result.data.journalPageUuid = hexLinkState.journalPageUuid;
             }
-            resolve(result);
+            return result;
           },
         },
-        cancel: {
+        {
+          action: "cancel",
           icon:     '<i class="fa-solid fa-times"></i>',
           label:    game.i18n.localize("CM.Config.Cancel"),
-          callback: () => resolve(null),
+          callback: () => null,
         },
-      },
-      default: "save",
-      close:   () => resolve(null),
-      render:  (html) => {
-        const el = html[0] ?? html;
-        el.closest?.(".app.dialog")?.classList.add("cm-config-dialog-app");
+      ],
+      rejectClose: false,
+      render: (html) => {
+        const el = html;
 
         // ── Tab switching ────────────────────────────────────────────────────
         el.querySelectorAll(".cm-config-tab").forEach(tab => {
@@ -1277,8 +1276,10 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
         });
 
         el.querySelector("#dlg-hex-journal-new")?.addEventListener("click", () => {
-          new Dialog({
-            title: "Create New Journal",
+          foundry.applications.api.DialogV2.wait({
+            classes: ["cm-config-dialog-app"],
+            window:   { title: "Create New Journal" },
+            position: { width: 320 },
             content: `
               <div class="cm-em-edit-form">
                 <div class="cm-em-edit-row">
@@ -1286,20 +1287,26 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
                   <input id="dlg-new-jname" type="text" placeholder="My Journal…">
                 </div>
               </div>`,
-            buttons: {
-              create: {
+            buttons: [
+              {
+                action: "create",
                 icon: '<i class="fa-solid fa-plus"></i>', label: "Create",
-                callback: async (jqHtml) => {
-                  const name = (jqHtml[0] ?? jqHtml).querySelector("#dlg-new-jname").value.trim();
+                default: true,
+                callback: async (event, button, dialog) => {
+                  const name = dialog.element.querySelector("#dlg-new-jname")?.value.trim();
                   if (!name) return;
                   const journal = await JournalEntry.create({ name, ownership: { default: 0 } });
                   if (journal) { journalInput.value = journal.id; resolveJournalName(); }
                 },
               },
-              cancel: { icon: '<i class="fa-solid fa-xmark"></i>', label: "Cancel" },
-            },
-            default: "create",
-          }, { width: 320, classes: ["cm-config-dialog-app"] }).render(true);
+              {
+                action: "cancel",
+                icon: '<i class="fa-solid fa-xmark"></i>', label: "Cancel",
+                callback: () => null,
+              },
+            ],
+            rejectClose: false,
+          });
         });
 
         // ── PDF source controls ───────────────────────────────────────────────
@@ -1497,8 +1504,6 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
           });
         }
       },
-    });
-    dlg.render(true);
   });
 }
 
