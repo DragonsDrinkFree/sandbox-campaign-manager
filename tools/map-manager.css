@@ -456,7 +456,7 @@
 /* ── Cell hover tooltip (inspect mode) ── */
 #cm-cell-tooltip {
   position: fixed;
-  z-index: 10001;
+  z-index: 1;
   background: rgba(15, 15, 15, 0.88);
   border: 1px solid #444;
   border-radius: 5px;

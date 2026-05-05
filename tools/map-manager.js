@@ -724,14 +724,16 @@ export function startPainting() {
   };
 
   const view = canvas.app.view;
+  const onLeave = () => { _hideHoverTooltip(); clearCursorPreview(); };
   // Register pointerdown at document level (capture phase) so it fires BEFORE Foundry's
   // canvas-level listeners. stopImmediatePropagation() in the handler then prevents
   // Foundry's rubber-band drag-select from ever starting.
   document.addEventListener("pointerdown", onDown, { capture: true });
   view.addEventListener("pointermove", onMove);
+  view.addEventListener("pointerleave", onLeave);
   // Listen on window so pointerup outside the canvas still ends the stroke
   window.addEventListener("pointerup", onUp);
-  MM._paintHandlers = { onDown, onMove, onUp };
+  MM._paintHandlers = { onDown, onMove, onUp, onLeave };
 }
 
 export function stopPainting() {
@@ -746,6 +748,7 @@ export function stopPainting() {
     const view = canvas.app?.view;
     document.removeEventListener("pointerdown", h.onDown, { capture: true });
     view?.removeEventListener("pointermove", h.onMove);
+    view?.removeEventListener("pointerleave", h.onLeave);
     window.removeEventListener("pointerup",  h.onUp);
     MM._paintHandlers = null;
   }
