@@ -1135,8 +1135,8 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
         },
       ],
       rejectClose: false,
-      render: (html) => {
-        const el = html;
+      render: (event, dialog) => {
+        const el = dialog.element;
 
         // ── Tab switching ────────────────────────────────────────────────────
         el.querySelectorAll(".cm-config-tab").forEach(tab => {
