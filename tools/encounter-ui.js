@@ -5,7 +5,10 @@
    (exploration-manager.js) config dialogs.
    ============================================================ */
 
-import { escHtml } from "./utils.js";
+import { escHtml, showInfoPopup } from "./utils.js";
+
+const _infoBadge = (id) =>
+  `<button type="button" class="cm-info-badge" id="${id}" title="Help"><i class="fa-solid fa-circle-info"></i></button>`;
 
 // ── Migration ─────────────────────────────────────────────────────────────────
 // Accepts any historical shape and returns the current schema.
@@ -206,11 +209,12 @@ export function showAddEncounterDialog(opts = {}) {
 
   const content = `
     <div class="cm-add-enc-dialog">
-      <div class="cm-add-enc-row">
+      <div class="cm-add-enc-row" style="display:flex;align-items:center;gap:6px">
         <label>
           <input type="checkbox" id="cm-add-enc-primary" ${primChecked} ${primDisabled}${primTitle}>
           ${game.i18n.localize("CM.Config.AddEncounterPrimary")}
         </label>
+        ${_infoBadge("cm-add-enc-info-btn")}
       </div>
       <div class="cm-add-enc-sep"></div>
       <div class="cm-add-enc-row">
@@ -467,6 +471,39 @@ export function showAddEncounterDialog(opts = {}) {
 
       updateTableType();
       resolveUuid();
+
+      el.querySelector("#cm-add-enc-info-btn")?.addEventListener("click", (e) => {
+        e.stopPropagation();
+        showInfoPopup(e.currentTarget, `
+          <p><strong>Add Encounter Entry</strong></p>
+          <ul>
+            <li><strong>Primary Table</strong> — Marks whether this table acts as a primary table. Only one primary table will be rolled, but it can be overridden at each sub-level. Use a primary table as your main encounter table that may get changed at a more specific point (Map → Terrain → Region → Hex). If a primary is defined at each level, only the most specific one will trigger.</li>
+            <li><strong>Secondary Tables</strong> — All tables not marked Primary are considered secondary. <strong>ALL</strong> secondary tables will trigger when their events happen. Use secondary tables when you need multiple different events to happen: getting lost, special encounters, food spoiling.</li>
+          </ul>
+          <div class="cm-info-sep"></div>
+          <ul>
+            <li><strong>Table Type</strong> — Single / List.
+              <ul>
+                <li><strong>Single</strong> — Designate a single table or Macro to be triggered when an event occurs.</li>
+                <li><strong>List</strong> — Designate multiple tables / macros to be triggered when an event occurs. The GM will be prompted to select which table / macro to trigger when the event happens. Useful when a different table is rolled depending on circumstance, such as whether the party is travelling on a road or through the wild.</li>
+              </ul>
+            </li>
+            <li><strong>Event Type</strong> — Determines when an encounter check will be rolled.
+              <ul>
+                <li><strong>Daily</strong> — Every day at the "Daily Check Hour".</li>
+                <li><strong>Enter Hex</strong> — Whenever the party token enters a hex.</li>
+                <li><strong>Leave Hex</strong> — Whenever the party token leaves a hex.</li>
+                <li><strong>Sub Table</strong> — A special table. Sub tables only trigger when another table has a text entry that matches their <em>Keyword</em>. E.g. an encounter table with an entry called "rare" plus a sub table with the "rare" keyword: when "rare" is rolled, the encounter check registers the keyword and automatically rolls the sub table for "rare". Helpful for location-based sub tables — set up a primary with a generic terrain/region entry, then set up sub tables tied to specific terrain or region, so "forest" rolls a forest encounter and "mountains" rolls a mountain encounter.</li>
+              </ul>
+            </li>
+          </ul>
+          <div class="cm-info-sep"></div>
+          <ul>
+            <li><strong>Encounter Die</strong> — The dice (1d6, 1d10, 1d20…) rolled to check for an encounter. Pairs with "Encounter On".</li>
+            <li><strong>Encounter On</strong> — The result(s) that signify when to roll the listed table / macro.</li>
+          </ul>
+          <p><em>Example:</em> Event Type Daily, Encounter Die 1d6, Encounter On 1,2, Daily Check Hour 6 — every morning when the world clock hits 06:00 a d6 is rolled; on a 1 or 2, the table / macro fires.</p>`);
+      });
     },
   }).render(true);
 }
