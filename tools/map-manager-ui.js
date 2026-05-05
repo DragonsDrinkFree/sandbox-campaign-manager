@@ -797,13 +797,22 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
     journalPageUuid: data.journalPageUuid ?? null,
   } : null;
 
+  const _initPageLabel = isHexLevel && data.journalPageUuid
+    ? (safeFromUuid(data.journalPageUuid)?.name ?? data.name ?? null)
+    : null;
+
   const hexNameRow = isHexLevel ? `
-    <div class="cm-config-row"><label>${game.i18n.localize("CM.Config.HexName")}</label>
+    <div class="cm-config-row cm-config-row--auto-label"><label>${game.i18n.localize("CM.Config.HexName")}</label>
       <div class="cm-hex-link-display">
         <button class="cm-hex-link-btn" id="dlg-hex-link-btn" title="Link hex journal page">
           <i class="fa-solid fa-link"></i>
         </button>
-        <span id="dlg-hex-name-display" class="cm-hex-name-disp${!data.name ? " cm-hex-name-unknown" : ""}">${escHtml(data.name ?? "Unknown")}</span>
+        <div class="cm-hex-page-display${!_initPageLabel ? " cm-hex-page-unlinked" : ""}">
+          <span id="dlg-hex-name-display">${escHtml(_initPageLabel ?? "No page linked")}</span>
+          <button class="cm-hex-open-btn" id="dlg-hex-open-btn" title="Open journal page"${!data.journalPageUuid ? ' style="display:none"' : ''}>
+            <i class="fa-solid fa-arrow-up-right-from-square"></i>
+          </button>
+        </div>
       </div>
     </div>` : "";
 
@@ -1464,14 +1473,26 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
 
         // ── Hex journal link button ──────────────────────────────────────────
         if (isHexLevel) {
-          const linkBtn = el.querySelector("#dlg-hex-link-btn");
-          const namDisp = el.querySelector("#dlg-hex-name-display");
+          const linkBtn  = el.querySelector("#dlg-hex-link-btn");
+          const namSpan  = el.querySelector("#dlg-hex-name-display");
+          const dispDiv  = namSpan?.closest(".cm-hex-page-display");
+          const openBtn  = el.querySelector("#dlg-hex-open-btn");
+
+          openBtn?.addEventListener("click", () => {
+            const page = hexLinkState.journalPageUuid
+              ? safeFromUuid(hexLinkState.journalPageUuid) : null;
+            if (page) page.parent?.sheet?.render(true);
+          });
+
           linkBtn?.addEventListener("click", () => {
             _showDlgHexPicker(linkBtn, (linked) => {
               hexLinkState.name            = linked.name;
               hexLinkState.journalPageUuid = linked.journalPageUuid;
-              namDisp.textContent = linked.name ?? "Unknown";
-              namDisp.className   = "cm-hex-name-disp" + (linked.name ? "" : " cm-hex-name-unknown");
+              const page  = linked.journalPageUuid ? safeFromUuid(linked.journalPageUuid) : null;
+              const label = page?.name ?? linked.name ?? null;
+              if (namSpan) namSpan.textContent = label ?? "No page linked";
+              dispDiv?.classList.toggle("cm-hex-page-unlinked", !label);
+              if (openBtn) openBtn.style.display = linked.journalPageUuid ? "" : "none";
             });
           });
         }
@@ -1525,6 +1546,7 @@ function _showDlgHexPicker(anchorBtn, onSelect) {
       </button>
     </div>
     <div class="cm-lv-picker-create-row" id="cm-dlg-picker-create-row" style="display:none">
+      <input class="cm-lv-picker-new-input cm-lv-picker-new-num" id="cm-dlg-picker-new-num" placeholder="Hex #" type="text" autocomplete="off">
       <input class="cm-lv-picker-new-input" id="cm-dlg-picker-new-name" placeholder="Hex Name" type="text" autocomplete="off">
       <button class="cm-lv-picker-new-confirm" id="cm-dlg-picker-new-confirm" title="Create page">
         <i class="fa-solid fa-check"></i>
