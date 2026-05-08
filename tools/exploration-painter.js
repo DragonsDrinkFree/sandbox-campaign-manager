@@ -682,6 +682,15 @@ export function setLocationsVisible(v) {
   if (game.user.isGM && EP.locationsGfx) EP.locationsGfx.visible = v;
 }
 
+/** Restore GM overlay visibility from scene flags (called on canvasReady). */
+export function restoreGmVisibility() {
+  if (!game.user.isGM) return;
+  EP.zonesVisible     = canvas.scene?.getFlag(MODULE_ID, "explorationGmZonesVisible")     ?? true;
+  EP.locationsVisible = canvas.scene?.getFlag(MODULE_ID, "explorationGmLocationsVisible") ?? true;
+  if (EP.zonesGfx)     EP.zonesGfx.visible     = EP.zonesVisible;
+  if (EP.locationsGfx) EP.locationsGfx.visible = EP.locationsVisible;
+}
+
 // ── Clear ─────────────────────────────────────────────────────────────────────
 
 export async function clearEntityCells(layerType, id) {

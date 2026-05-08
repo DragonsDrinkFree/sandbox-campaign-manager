@@ -381,8 +381,12 @@ function _buildPanel() {
     _syncFromJournal(p);
     activatePainting();
     _updatePaintStatus(p, EP._dirty);
-    // Sync the player-vis button to the new scene's flag value.
+    // Sync all header visibility buttons to the new scene's saved state.
+    const zBtn  = p.querySelector("#cm-em-zones-vis");
+    const lBtn  = p.querySelector("#cm-em-locs-vis");
     const pvBtn = p.querySelector("#cm-em-players-vis");
+    if (zBtn)  zBtn.classList.toggle("active",  EP.zonesVisible);
+    if (lBtn)  lBtn.classList.toggle("active",  EP.locationsVisible);
     if (pvBtn) {
       const on = canvas.scene?.getFlag(MODULE_ID, "explorationPaintVisibleToPlayers") ?? false;
       pvBtn.classList.toggle("active", on);
@@ -394,14 +398,16 @@ function _buildPanel() {
 // ── HTML ──────────────────────────────────────────────────────────────────────
 
 function _panelHTML() {
+  const zonesOn = EP.zonesVisible;
+  const locsOn  = EP.locationsVisible;
   return `
     <div class="cm-panel-header">
       <span><i class="fa-solid fa-dungeon"></i> Exploration Manager</span>
       <div class="cm-header-actions">
-        <button id="cm-em-zones-vis" class="active" title="Toggle zone layer visibility">
+        <button id="cm-em-zones-vis" class="${zonesOn ? "active" : ""}" title="Toggle zone layer visibility">
           <i class="fa-solid fa-layer-group"></i>
         </button>
-        <button id="cm-em-locs-vis" class="active" title="Toggle location layer visibility">
+        <button id="cm-em-locs-vis" class="${locsOn ? "active" : ""}" title="Toggle location layer visibility">
           <i class="fa-solid fa-location-dot"></i>
         </button>
         <button id="cm-em-players-vis" title="Show overlay to players (currently hidden)">
@@ -646,11 +652,13 @@ function _bindEvents(panel) {
     EP.zonesVisible = !EP.zonesVisible;
     setZonesVisible(EP.zonesVisible);
     this.classList.toggle("active", EP.zonesVisible);
+    canvas.scene?.setFlag(MODULE_ID, "explorationGmZonesVisible", EP.zonesVisible);
   });
   panel.querySelector("#cm-em-locs-vis")?.addEventListener("click", function() {
     EP.locationsVisible = !EP.locationsVisible;
     setLocationsVisible(EP.locationsVisible);
     this.classList.toggle("active", EP.locationsVisible);
+    canvas.scene?.setFlag(MODULE_ID, "explorationGmLocationsVisible", EP.locationsVisible);
   });
 
   // Player overlay visibility toggle

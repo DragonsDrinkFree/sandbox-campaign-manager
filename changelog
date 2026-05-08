@@ -1,3 +1,16 @@
+# v0.5.5
+
+## Minor
+- PDF window Fixes Updated for new Foundry Version.
+- Fixed issue where exploration map overlay status wasn't being remembered. 
+
+# v0.5.4
+
+## Minor
+- Fixed error with Selecting hex journal assignment from Map Manager
+- Various CSS Fixes.
+- Introduced Informational Help Buttons to help onboard new users.
+
 # v0.5.3
 
 ## minor

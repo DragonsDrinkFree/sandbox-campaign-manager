@@ -151,12 +151,15 @@
 }
 
 .cm-map-config-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   padding: 8px 12px;
   border-bottom: 1px solid #2a2a2a;
 }
 
 .cm-map-config-btn {
-  width: 100%;
+  flex: 1;
   padding: 7px 12px;
   background: #1a1f2e;
   border: 1px solid #3a4a70;
@@ -453,7 +456,7 @@
 /* ── Cell hover tooltip (inspect mode) ── */
 #cm-cell-tooltip {
   position: fixed;
-  z-index: 10001;
+  z-index: 1;
   background: rgba(15, 15, 15, 0.88);
   border: 1px solid #444;
   border-radius: 5px;
@@ -1041,8 +1044,7 @@
   background: #111 !important;
   border-bottom: 1px solid #333 !important;
 }
-.cm-config-dialog-app footer,
-.cm-config-dialog-app .dialog-buttons {
+.cm-config-dialog-app footer.form-footer {
   background: #111 !important;
   border-top: 1px solid #333 !important;
   padding: 8px 12px !important;
@@ -1050,21 +1052,21 @@
   bottom: 0 !important;
   z-index: 10 !important;
 }
-.cm-config-dialog-app .dialog-buttons button {
+.cm-config-dialog-app .form-footer button {
   background: #222 !important;
   border: 1px solid #444 !important;
   color: #ccc !important;
   border-radius: 4px !important;
 }
-.cm-config-dialog-app .dialog-buttons button:hover {
+.cm-config-dialog-app .form-footer button:hover {
   background: #333 !important;
   color: #fff !important;
 }
-.cm-config-dialog-app .dialog-buttons button.default {
+.cm-config-dialog-app .form-footer button[autofocus] {
   border-color: #4a7c4e !important;
   color: #6dbf72 !important;
 }
-.cm-config-dialog-app .dialog-buttons button.default:hover {
+.cm-config-dialog-app .form-footer button[autofocus]:hover {
   background: #1a3a1a !important;
 }
 
@@ -1214,52 +1216,71 @@
 }
 
 /* ── Hex link display in config dialog ── */
+.cm-config-row--auto-label { grid-template-columns: max-content 1fr; }
+
 .cm-hex-link-display {
   display: flex;
   align-items: center;
   gap: 5px;
   min-width: 0;
+  width: 100%;
 }
 
 .cm-hex-link-btn {
   background: none;
+  border: 1px solid #3a3a3a;
+  border-radius: 3px;
+  color: #666;
+  cursor: pointer;
+  font-size: 11px;
+  padding: 3px 5px;
+  line-height: 1;
+  flex-shrink: 0;
+  width: auto !important;  /* override Foundry dialog button { width: 100% } */
+  transition: color 0.15s, border-color 0.15s;
+}
+.cm-hex-link-btn:hover { color: #7ab0dd; border-color: #4a6a8a; }
+
+/* Read-only display field showing the linked journal page name */
+.cm-hex-page-display {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: #0f0f0f;
+  border: 1px solid #333;
+  border-radius: 4px;
+  padding: 3px 6px;
+  font-size: 12px;
+  color: #ccc;
+  overflow: hidden;
+}
+.cm-hex-page-display span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cm-hex-page-unlinked span {
+  color: #555;
+  font-style: italic;
+}
+
+.cm-hex-open-btn {
+  background: none;
   border: none;
   color: #555;
   cursor: pointer;
-  font-size: 12px;
-  padding: 0 2px;
-  flex-shrink: 0;
+  font-size: 10px;
+  padding: 1px 2px;
   line-height: 1;
+  flex-shrink: 0;
+  width: auto !important;  /* override Foundry dialog button { width: 100% } */
   transition: color 0.15s;
 }
-.cm-hex-link-btn:hover { color: #7ab0dd; }
-
-.cm-hex-num-disp {
-  color: #7ab0dd;
-  flex-shrink: 0;
-  font-size: 12px;
-}
-
-.cm-hex-sep {
-  color: #444;
-  flex-shrink: 0;
-  font-size: 12px;
-}
-
-.cm-hex-name-disp {
-  color: #ddd;
-  font-weight: 600;
-  font-size: 12px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-}
-
-.cm-hex-name-unknown {
-  color: #888;
-  font-style: italic;
-}
+.cm-hex-open-btn:hover { color: #7ab0dd; }
 
 .cm-config-row label {
   font-size: 12px;
@@ -1278,6 +1299,74 @@
   width: 100%;
   color-scheme: dark;
 }
+
+/* ── Info badge ── */
+.cm-info-badge {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  width: 15px !important;
+  min-width: 15px !important;
+  max-width: 15px !important;
+  height: 15px !important;
+  min-height: 15px !important;
+  max-height: 15px !important;
+  border-radius: 50% !important;
+  border: 1px solid #7a6020 !important;
+  background: #1a1500 !important;
+  color: #c8a030 !important;
+  box-shadow: none !important;
+  outline: none !important;
+  font-size: 9px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 !important;
+  margin: 0;
+  flex-shrink: 0;
+  vertical-align: middle;
+  transition: background 0.12s, border-color 0.12s, color 0.12s;
+}
+.cm-info-badge:hover {
+  background: #2a2000 !important;
+  border-color: #c8a030 !important;
+  color: #e8c050 !important;
+  box-shadow: none !important;
+}
+.cm-info-badge:focus,
+.cm-info-badge:focus-visible {
+  outline: none !important;
+  box-shadow: 0 0 0 2px rgba(200, 160, 48, 0.35) !important;
+}
+
+/* ── Info popup ── */
+.cm-info-popup {
+  position: fixed;
+  z-index: 20000;
+  background: #141420;
+  border: 1px solid #3a4a70;
+  border-radius: 6px;
+  padding: 10px 12px;
+  font-size: 11px;
+  color: #ccc;
+  line-height: 1.5;
+  box-shadow: 0 4px 16px rgba(0,0,0,0.7);
+  pointer-events: auto;
+  max-height: calc(100vh - 24px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.cm-info-popup::-webkit-scrollbar              { width: 8px; }
+.cm-info-popup::-webkit-scrollbar-track        { background: #0c0c14; }
+.cm-info-popup::-webkit-scrollbar-thumb        { background: #3a4a70; border-radius: 4px; }
+.cm-info-popup::-webkit-scrollbar-thumb:hover  { background: #5a6a90; }
+.cm-info-popup p  { margin: 0 0 5px; }
+.cm-info-popup ul { margin: 0 0 5px; padding-left: 14px; }
+.cm-info-popup li { margin-bottom: 2px; }
+.cm-info-popup ul ul { margin: 3px 0 4px; padding-left: 14px; color: #b8b8b8; }
+.cm-info-popup ul ul ul { color: #a0a0a0; }
+.cm-info-popup strong { color: #eee; }
+.cm-info-popup em { color: #c8a060; font-style: italic; }
+.cm-info-popup .cm-info-sep { border-top: 1px solid #2a3a50; margin: 7px 0; }
 
 .cm-config-row input[type="text"]:focus,
 .cm-config-row input[type="number"]:focus,

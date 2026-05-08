@@ -238,8 +238,10 @@
 }
 .cm-lv-picker-new-input:focus { border-color: #4a7c4e; }
 .cm-lv-picker-new-input::placeholder { color: #444; }
-#cm-lv-picker-new-num  { width: 60px; flex-shrink: 0; }
-#cm-lv-picker-new-name { flex: 1; min-width: 0; }
+#cm-lv-picker-new-num,
+#cm-dlg-picker-new-num  { width: 60px; flex-shrink: 0; }
+#cm-lv-picker-new-name,
+#cm-dlg-picker-new-name { flex: 1; min-width: 0; }
 
 .cm-lv-picker-new-confirm {
   background: #1a3a1a;

@@ -18,7 +18,7 @@ import {
   DEFAULT_STATUS_OPTIONS,
   getMapStatusOptions,
 } from "./map-manager.js";
-import { escHtml, makeDraggable, safeFromUuid } from "./utils.js";
+import { escHtml, makeDraggable, safeFromUuid, showInfoPopup, closeInfoPopup } from "./utils.js";
 import {
   makeEncounterRow,
   showAddEncounterDialog,
@@ -26,6 +26,9 @@ import {
   migrateEncounterEntry,
   migrateEncounterArray,
 } from "./encounter-ui.js";
+
+const _infoBadge = (id) =>
+  `<button type="button" class="cm-info-badge" id="${id}" title="Help"><i class="fa-solid fa-circle-info"></i></button>`;
 
 // ── Open / close ──────────────────────────────────────────────────────────────
 
@@ -138,6 +141,7 @@ function _panelHTML() {
     <button id="cm-map-config" class="cm-map-config-btn">
       <i class="fa-solid fa-gear"></i> ${game.i18n.localize("CM.MapManager.MapConfig")}
     </button>
+    ${_infoBadge("cm-panel-info-btn")}
   </div>
 
   <div class="cm-section-label">Paint Fog Status</div>
@@ -294,7 +298,31 @@ function _bindEvents(panel) {
 
   // Close
   panel.querySelector("#cm-close-mm").addEventListener("click", () => {
+    closeInfoPopup();
     panel.remove(); stopPainting(); destroyHoverTooltip();
+  });
+
+  panel.querySelector("#cm-panel-info-btn")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    showInfoPopup(e.currentTarget, `
+      <p><strong>Overland Map Manager</strong></p>
+      <ul>
+        <li><strong>Toggles</strong> — Toggles for Terrain, Region, and Fog overlays, separately for GM and Player. Determine whether each overlay is viewable. By default Terrain/Region overlays are disabled for players; Fog is assumed on if enabled in Map Config → Fog.</li>
+        <li><strong>Map Config</strong> — Open for additional details. Configures basic settings for your hex crawl.</li>
+        <li><strong>Paint Fog Status</strong> — Rapidly change the status of hexes (Hidden / Discovered / Revealed / Explored) using the hex paint brush.</li>
+        <li><strong>Terrain Types</strong> — Create different terrain, and edit them to set movement costs and individual encounter tables.</li>
+        <li><strong>Regions</strong> — Create different regions, and edit them to set movement costs. Regions are designed as informational borders.</li>
+        <li><strong>Brush Size</strong> — How many hexes you paint with a selected Status, Terrain, or Region.</li>
+        <li><strong>Mode</strong>
+          <ul>
+            <li><strong>Paint</strong> — Paint a selected Status / Terrain / Region over the hex map.</li>
+            <li><strong>Erase</strong> — Erase Terrain / Region / Status.</li>
+            <li><strong>Configure</strong> — Click a specific hex to configure single-hex settings.</li>
+          </ul>
+        </li>
+        <li><strong>Hard Borders</strong> — When checked, painted Terrain / Regions will not overwrite existing hexes; they paint around them.</li>
+        <li><strong>Clear All</strong> — Opens a dialog to select one or more things to clear from the map (Terrain, Regions, Hex configs). Does not instantly clear your map.</li>
+      </ul>`);
   });
 
   // Visibility toggles
@@ -785,7 +813,8 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
   ).join("");
 
   const nameRow = hasName ? `
-    <div class="cm-config-row"><label>${game.i18n.localize("CM.Config.Name")}</label>
+    <div class="cm-config-row">
+      <label>${game.i18n.localize("CM.Config.Name")} ${_infoBadge("dlg-cfg-info-btn")}</label>
       <input id="dlg-cfg-name" type="text" value="${escHtml(name)}">
     </div>
     <div class="cm-config-row"><label>${game.i18n.localize("CM.Config.Color")}</label>
@@ -797,13 +826,23 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
     journalPageUuid: data.journalPageUuid ?? null,
   } : null;
 
+  const _initPageLabel = isHexLevel && data.journalPageUuid
+    ? (safeFromUuid(data.journalPageUuid)?.name ?? data.name ?? null)
+    : null;
+
   const hexNameRow = isHexLevel ? `
-    <div class="cm-config-row"><label>${game.i18n.localize("CM.Config.HexName")}</label>
+    <div class="cm-config-row cm-config-row--auto-label"><label>${game.i18n.localize("CM.Config.HexName")}</label>
       <div class="cm-hex-link-display">
-        <button class="cm-hex-link-btn" id="dlg-hex-link-btn" title="Link hex journal page">
+        <button type="button" class="cm-hex-link-btn" id="dlg-hex-link-btn" title="Link hex journal page">
           <i class="fa-solid fa-link"></i>
         </button>
-        <span id="dlg-hex-name-display" class="cm-hex-name-disp${!data.name ? " cm-hex-name-unknown" : ""}">${escHtml(data.name ?? "Unknown")}</span>
+        <div class="cm-hex-page-display${!_initPageLabel ? " cm-hex-page-unlinked" : ""}">
+          <span id="dlg-hex-name-display">${escHtml(_initPageLabel ?? "No page linked")}</span>
+          <button type="button" class="cm-hex-open-btn" id="dlg-hex-open-btn" title="Open journal page"${!data.journalPageUuid ? ' style="display:none"' : ''}>
+            <i class="fa-solid fa-arrow-up-right-from-square"></i>
+          </button>
+        </div>
+        ${_infoBadge("dlg-hex-info-btn")}
       </div>
     </div>` : "";
 
@@ -811,7 +850,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
     <div class="cm-config-section-title">${game.i18n.localize("CM.Config.Tags")}</div>
     ${inheritedTags ? `<div class="cm-tag-list cm-inherited-tags">${inheritedTags}</div>` : ""}
     <div class="cm-tag-list" id="dlg-tag-list">
-      ${tags.map(t => `<span class="cm-tag-chip" data-tag="${escHtml(t)}">${escHtml(t)}<button class="cm-tag-remove" data-tag="${escHtml(t)}">×</button></span>`).join("")}
+      ${tags.map(t => `<span class="cm-tag-chip" data-tag="${escHtml(t)}">${escHtml(t)}<button type="button" class="cm-tag-remove" data-tag="${escHtml(t)}">×</button></span>`).join("")}
     </div>
     <div class="cm-tag-row">
       <input id="dlg-tag-input" type="text" placeholder="${game.i18n.localize("CM.Config.TagPlaceholder")}">
@@ -819,7 +858,9 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
     </div>`;
 
   const basicSettingsSection = isMapLevel ? `
-    <div class="cm-config-section-title">${game.i18n.localize("CM.Config.BasicSettings")}</div>
+    <div class="cm-config-section-title">
+      ${game.i18n.localize("CM.Config.BasicSettings")} ${_infoBadge("dlg-basic-info-btn")}
+    </div>
   ` : "";
 
   const journalSection = isMapLevel ? `
@@ -863,7 +904,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
     </div>` : "";
 
   const fogSection = isMapLevel ? `
-    <div class="cm-config-section-title">Fog of War</div>
+    <div class="cm-config-section-title">Fog of War ${_infoBadge("dlg-fog-info-btn")}</div>
     <div class="cm-config-row">
       <label>Enable Fog of War</label>
       <input type="checkbox" id="dlg-fog-enabled" ${data.fogEnabled ? "checked" : ""}>
@@ -1007,8 +1048,8 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
   const content = isMapLevel
     ? `<div class="cm-config-dialog">
     <div class="cm-config-tabs">
-      <button class="cm-config-tab active" data-tab="basic">Basic</button>
-      <button class="cm-config-tab" data-tab="fog">Fog Overlay</button>
+      <button type="button" class="cm-config-tab active" data-tab="basic">Basic</button>
+      <button type="button" class="cm-config-tab" data-tab="fog">Fog Overlay</button>
     </div>
     <div class="cm-config-tab-panel" data-panel="basic">
       ${basicSettingsSection}
@@ -1045,19 +1086,19 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
     </div>
   </div>`;
 
-  return new Promise((resolve) => {
-    const dlg = new Dialog({
-      title,
-      content,
-      width: 728,
-      height: 620,
-      resizable: true,
-      buttons: {
-        save: {
-          icon:  '<i class="fa-solid fa-check"></i>',
-          label: game.i18n.localize("CM.Config.Save"),
-          callback: (html) => {
-            const el = html[0] ?? html;
+  return foundry.applications.api.DialogV2.wait({
+    classes: ["cm-config-dialog-app"],
+    window:   { title, resizable: true },
+    position: { width: 728, height: 620 },
+    content,
+    buttons: [
+      {
+        action: "save",
+        icon:   '<i class="fa-solid fa-check"></i>',
+        label:  game.i18n.localize("CM.Config.Save"),
+        default: true,
+        callback: (event, button, dialog) => {
+            const el = dialog.element;
             const tList = [...el.querySelectorAll("#dlg-tag-list .cm-tag-chip")]
               .map(c => c.dataset.tag).filter(Boolean);
             const overrideChecked = isMapLevel
@@ -1115,20 +1156,19 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
               result.data.name = hexLinkState.name ?? "";
               if (hexLinkState.journalPageUuid !== null) result.data.journalPageUuid = hexLinkState.journalPageUuid;
             }
-            resolve(result);
+            return result;
           },
         },
-        cancel: {
+        {
+          action: "cancel",
           icon:     '<i class="fa-solid fa-times"></i>',
           label:    game.i18n.localize("CM.Config.Cancel"),
-          callback: () => resolve(null),
+          callback: () => null,
         },
-      },
-      default: "save",
-      close:   () => resolve(null),
-      render:  (html) => {
-        const el = html[0] ?? html;
-        el.closest?.(".app.dialog")?.classList.add("cm-config-dialog-app");
+      ],
+      rejectClose: false,
+      render: (event, dialog) => {
+        const el = dialog.element;
 
         // ── Tab switching ────────────────────────────────────────────────────
         el.querySelectorAll(".cm-config-tab").forEach(tab => {
@@ -1233,7 +1273,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
           const chip = document.createElement("span");
           chip.className   = "cm-tag-chip";
           chip.dataset.tag = tag;
-          chip.innerHTML   = `${escHtml(tag)}<button class="cm-tag-remove" data-tag="${escHtml(tag)}">×</button>`;
+          chip.innerHTML   = `${escHtml(tag)}<button type="button" class="cm-tag-remove" data-tag="${escHtml(tag)}">×</button>`;
           chip.querySelector(".cm-tag-remove").addEventListener("click", () => chip.remove());
           list.appendChild(chip);
           inp.value = "";
@@ -1268,8 +1308,10 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
         });
 
         el.querySelector("#dlg-hex-journal-new")?.addEventListener("click", () => {
-          new Dialog({
-            title: "Create New Journal",
+          foundry.applications.api.DialogV2.wait({
+            classes: ["cm-config-dialog-app"],
+            window:   { title: "Create New Journal" },
+            position: { width: 320 },
             content: `
               <div class="cm-em-edit-form">
                 <div class="cm-em-edit-row">
@@ -1277,20 +1319,26 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
                   <input id="dlg-new-jname" type="text" placeholder="My Journal…">
                 </div>
               </div>`,
-            buttons: {
-              create: {
+            buttons: [
+              {
+                action: "create",
                 icon: '<i class="fa-solid fa-plus"></i>', label: "Create",
-                callback: async (jqHtml) => {
-                  const name = (jqHtml[0] ?? jqHtml).querySelector("#dlg-new-jname").value.trim();
+                default: true,
+                callback: async (event, button, dialog) => {
+                  const name = dialog.element.querySelector("#dlg-new-jname")?.value.trim();
                   if (!name) return;
                   const journal = await JournalEntry.create({ name, ownership: { default: 0 } });
                   if (journal) { journalInput.value = journal.id; resolveJournalName(); }
                 },
               },
-              cancel: { icon: '<i class="fa-solid fa-xmark"></i>', label: "Cancel" },
-            },
-            default: "create",
-          }, { width: 320, classes: ["cm-config-dialog-app"] }).render(true);
+              {
+                action: "cancel",
+                icon: '<i class="fa-solid fa-xmark"></i>', label: "Cancel",
+                callback: () => null,
+              },
+            ],
+            rejectClose: false,
+          });
         });
 
         // ── PDF source controls ───────────────────────────────────────────────
@@ -1464,20 +1512,107 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
 
         // ── Hex journal link button ──────────────────────────────────────────
         if (isHexLevel) {
-          const linkBtn = el.querySelector("#dlg-hex-link-btn");
-          const namDisp = el.querySelector("#dlg-hex-name-display");
+          const linkBtn  = el.querySelector("#dlg-hex-link-btn");
+          const namSpan  = el.querySelector("#dlg-hex-name-display");
+          const dispDiv  = namSpan?.closest(".cm-hex-page-display");
+          const openBtn  = el.querySelector("#dlg-hex-open-btn");
+
+          openBtn?.addEventListener("click", () => {
+            const page = hexLinkState.journalPageUuid
+              ? safeFromUuid(hexLinkState.journalPageUuid) : null;
+            if (page) page.parent?.sheet?.render(true);
+          });
+
           linkBtn?.addEventListener("click", () => {
             _showDlgHexPicker(linkBtn, (linked) => {
               hexLinkState.name            = linked.name;
               hexLinkState.journalPageUuid = linked.journalPageUuid;
-              namDisp.textContent = linked.name ?? "Unknown";
-              namDisp.className   = "cm-hex-name-disp" + (linked.name ? "" : " cm-hex-name-unknown");
+              const page  = linked.journalPageUuid ? safeFromUuid(linked.journalPageUuid) : null;
+              const label = page?.name ?? linked.name ?? null;
+              if (namSpan) namSpan.textContent = label ?? "No page linked";
+              dispDiv?.classList.toggle("cm-hex-page-unlinked", !label);
+              if (openBtn) openBtn.style.display = linked.journalPageUuid ? "" : "none";
             });
           });
         }
+
+        // ── Info badge bindings ────────────────────────────────────────────────
+        const _INFO = {
+          "dlg-basic-info-btn": `
+            <p><strong>Basic Settings</strong></p>
+            <ul>
+              <li><strong>Journal UUID</strong> — Select a journal to act as the information source for the various hex locations on this map.</li>
+              <li><strong>PDF File</strong> — A secondary information source for hex locations.</li>
+              <li><strong>Tags</strong> — Informational only.</li>
+              <li><strong>Encounter Tables</strong> — Define encounter tables at the Map level. These can be overridden at more specific levels (Map → Terrain → Region → Hex).</li>
+            </ul>`,
+          "dlg-fog-info-btn": `
+            <p><strong>Fog Overlay</strong></p>
+            <ul>
+              <li><strong>Enable Fog of War</strong> — Whether an overlay hides the map from the players.</li>
+              <li><strong>GM Opacity</strong> — How much of the overlay is visible to the GM and how much is transparent.</li>
+              <li><strong>Overlay Type</strong> — Color / Image.
+                <ul>
+                  <li>Determines whether the fog overlay is a flat color or an image selected by the GM (usually a blank copy of the map).</li>
+                </ul>
+              </li>
+              <li><strong>Location Status</strong> — A list of statuses individual hexes might have, and their order of priority.
+                <ul>
+                  <li><em>Note:</em> the order of the status types is important. Automatic state changes will not override a status that is further down the list. So Hidden → Discovered → Visited → Explored (or a custom variation) is important in determining how statuses are applied from the vision mode.</li>
+                  <li><strong>Fog Checkbox</strong> — Whether hexes with this status have the fog overlay.</li>
+                </ul>
+              </li>
+              <li><strong>Vision Mode</strong> — Manual / Auto: Basic / Auto: Terrain.
+                <ul>
+                  <li><strong>Manual</strong> — All Location statuses must be set by the GM. Moving the token around the map does not modify Location Status.</li>
+                  <li><strong>Auto: Basic</strong> — Simple vision.
+                    <ul>
+                      <li><strong>Vision Distance</strong> — How many hexes are revealed as the token moves around the map.</li>
+                      <li><strong>Vision Status Change</strong> — Which status to set hexes revealed by the token's vision to.</li>
+                      <li><strong>Entered Cell Status</strong> — What status to set a hex to when a token enters it for the first time.</li>
+                    </ul>
+                  </li>
+                  <li><strong>Auto: Terrain</strong> — A more advanced vision mode. Vision and restrictions are set by the specific terrain the token enters.</li>
+                </ul>
+              </li>
+            </ul>`,
+          "dlg-cfg-info-btn": currentLabel === "Terrain" ? `
+            <p><strong>Configure Terrain Information</strong></p>
+            <ul>
+              <li><strong>Name</strong> — Name of the terrain (Grass, Hills, Meadow…).</li>
+              <li><strong>Color</strong> — Color used as an overlay on the map when the terrain overlay is enabled.</li>
+              <li><strong>Movement Cost</strong> — How much of the party's movement is consumed to <strong>ENTER</strong> the hex.</li>
+              <li><strong>Overland Vision</strong> — These settings only matter when Vision Mode "Auto: Terrain" is selected in Map Config → Fog.
+                <ul>
+                  <li><strong>Vision Distance</strong> — How many hexes are revealed when a party token enters a new hex.</li>
+                  <li><strong>Obstruction Tier</strong> — Catch-all vision blocker. When a token enters a new hex, they reveal additional hexes up to their vision distance, but any hexes with a higher obstruction tier than the current one block vision. <em>E.g.</em> Plains (vision 6, obstruction 0) cannot see past Forest (obstruction 1), but a Mountain (vision 6, obstruction 6) can see over that same forest.</li>
+                </ul>
+              </li>
+              <li><strong>Tags</strong> — Informational only. Use to add flavor or notes.</li>
+              <li><strong>Encounter Tables</strong> — See the "Add Encounter Entry" badge for details.</li>
+            </ul>` : `
+            <p><strong>Configure Region Information</strong></p>
+            <p>Regions are primarily organisational in nature and can be used for drawing political borders (The Great Kingdom), creating named areas (The Southern Forest), or any other grouped idea that might not be specifically tied to a terrain type.</p>
+            <ul>
+              <li><strong>Name</strong> — Name of the region (The Great Wood, The Kingdom of Elk, Camelot…).</li>
+              <li><strong>Color</strong> — Color used as an outline of the hexes within the region, when the region overlay is enabled.</li>
+              <li><strong>Encounter Tables</strong> — See the "Add Encounter Entry" badge for details.</li>
+            </ul>`,
+          "dlg-hex-info-btn": `
+            <p><strong>Hex Configuration</strong></p>
+            <ul>
+              <li><strong>Hex Name / Link</strong> — Click to search your Hex Journal for a location page. (The Hex Journal is set in the Map Config section of the manager.)</li>
+              <li><strong>Tags</strong> — Informational only. Use to add flavor or notes.</li>
+              <li><strong>Encounter Tables</strong> — See the "Add Encounter Entry" badge for details.</li>
+            </ul>`,
+        };
+        for (const [id, html] of Object.entries(_INFO)) {
+          el.querySelector(`#${id}`)?.addEventListener("click", (e) => {
+            e.stopPropagation();
+            showInfoPopup(e.currentTarget, html);
+          });
+        }
       },
-    });
-    dlg.render(true);
   });
 }
 
@@ -1525,6 +1660,7 @@ function _showDlgHexPicker(anchorBtn, onSelect) {
       </button>
     </div>
     <div class="cm-lv-picker-create-row" id="cm-dlg-picker-create-row" style="display:none">
+      <input class="cm-lv-picker-new-input cm-lv-picker-new-num" id="cm-dlg-picker-new-num" placeholder="Hex #" type="text" autocomplete="off">
       <input class="cm-lv-picker-new-input" id="cm-dlg-picker-new-name" placeholder="Hex Name" type="text" autocomplete="off">
       <button class="cm-lv-picker-new-confirm" id="cm-dlg-picker-new-confirm" title="Create page">
         <i class="fa-solid fa-check"></i>

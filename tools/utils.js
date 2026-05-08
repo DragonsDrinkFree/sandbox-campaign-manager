@@ -155,14 +155,74 @@ export function parsePdfPages(str) {
   return [...pages].sort((a, b) => a - b);
 }
 
+// ── Info popup ───────────────────────────────────────────────────────────────
+
+let _infoPopAnchor = null;
+
+export function showInfoPopup(anchorEl, htmlContent) {
+  const alreadyOpen = _infoPopAnchor === anchorEl;
+  closeInfoPopup();
+  if (alreadyOpen) return;
+
+  const pop = document.createElement("div");
+  pop.className = "cm-info-popup";
+  pop.innerHTML = htmlContent;
+  document.body.appendChild(pop);
+  _infoPopAnchor = anchorEl;
+
+  const rect   = anchorEl.getBoundingClientRect();
+  const W      = 280;
+  const margin = 12;
+  const left   = Math.min(Math.max(8, rect.left), window.innerWidth - W - 8);
+  pop.style.cssText = `left:${left}px;top:0;width:${W}px;visibility:hidden`;
+
+  const belowSpace = window.innerHeight - rect.bottom - margin;
+  const aboveSpace = rect.top - margin;
+  const popH       = pop.offsetHeight;
+  let top;
+  if (popH + 6 <= belowSpace)       top = rect.bottom + 6;
+  else if (popH + 6 <= aboveSpace)  top = rect.top - popH - 6;
+  else if (belowSpace >= aboveSpace) {
+    top = rect.bottom + 6;
+    pop.style.maxHeight = `${belowSpace - 6}px`;
+  } else {
+    pop.style.maxHeight = `${aboveSpace - 6}px`;
+    top = margin;
+  }
+  pop.style.top = `${Math.max(margin, top)}px`;
+  pop.style.visibility = "";
+
+  setTimeout(() => document.addEventListener("mousedown", _onInfoOutside, { capture: true }), 0);
+}
+
+function _onInfoOutside(e) {
+  const pop = document.querySelector(".cm-info-popup");
+  if (!pop || pop.contains(e.target) || e.target === _infoPopAnchor) {
+    if (pop) document.addEventListener("mousedown", _onInfoOutside, { once: true, capture: true });
+    return;
+  }
+  closeInfoPopup();
+}
+
+export function closeInfoPopup() {
+  document.querySelector(".cm-info-popup")?.remove();
+  document.removeEventListener("mousedown", _onInfoOutside, { capture: true });
+  _infoPopAnchor = null;
+}
+
 /**
- * Build the URL for Foundry's bundled PDF.js viewer at a given page.
+ * Build the URL for displaying a PDF at a given page.
+ * Uses the PDF file directly (browser native viewer) rather than the PDF.js
+ * viewer, because Foundry V14 forces viewer.html to Content-Type: text/plain
+ * which prevents script execution and shows raw HTML source in the iframe.
  * pdfOffset: added to the logical page number to get the physical PDF page.
  */
 export function pdfViewerUrl(pdfSrc, logicalPage, pdfOffset = 0) {
   const physPage = Math.max(1, logicalPage + pdfOffset);
-  // PDF.js resolves `file=` relative to its own dir (/scripts/pdfjs/web/),
-  // so we must pass an absolute URL or the asset won't load.
   const absFile = pdfSrc.startsWith("http") ? pdfSrc : `${location.origin}/${pdfSrc.replace(/^\//, "")}`;
-  return `/scripts/pdfjs/web/viewer.html?file=${encodeURIComponent(absFile)}#page=${physPage}`;
+  // ?page=N makes each page URL unique so the browser does a full iframe reload
+  // (hash-only changes are treated as same-document navigation and ignored by
+  // the native PDF viewer). #page=N tells the PDF viewer which page to open.
+  // express.static ignores query strings when serving static files.
+  return `${absFile}?page=${physPage}#page=${physPage}`;
 }
