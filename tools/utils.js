@@ -211,13 +211,18 @@ export function closeInfoPopup() {
 }
 
 /**
- * Build the URL for Foundry's bundled PDF.js viewer at a given page.
+ * Build the URL for displaying a PDF at a given page.
+ * Uses the PDF file directly (browser native viewer) rather than the PDF.js
+ * viewer, because Foundry V14 forces viewer.html to Content-Type: text/plain
+ * which prevents script execution and shows raw HTML source in the iframe.
  * pdfOffset: added to the logical page number to get the physical PDF page.
  */
 export function pdfViewerUrl(pdfSrc, logicalPage, pdfOffset = 0) {
   const physPage = Math.max(1, logicalPage + pdfOffset);
-  // PDF.js resolves `file=` relative to its own dir (/scripts/pdfjs/web/),
-  // so we must pass an absolute URL or the asset won't load.
   const absFile = pdfSrc.startsWith("http") ? pdfSrc : `${location.origin}/${pdfSrc.replace(/^\//, "")}`;
-  return `/scripts/pdfjs/web/viewer.html?file=${encodeURIComponent(absFile)}#page=${physPage}`;
+  // ?page=N makes each page URL unique so the browser does a full iframe reload
+  // (hash-only changes are treated as same-document navigation and ignored by
+  // the native PDF viewer). #page=N tells the PDF viewer which page to open.
+  // express.static ignores query strings when serving static files.
+  return `${absFile}?page=${physPage}#page=${physPage}`;
 }

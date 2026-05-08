@@ -1074,9 +1074,19 @@ function _locRenderPdf(panel, pdfInfo) {
   const idx = Math.min(Math.max(0, CO.loc.pdfPageIdx), pages.length - 1);
   CO.loc.pdfPageIdx = idx;
 
-  // Only load the iframe when the URL actually changes (location change or explicit nav)
+  // Only load when the URL actually changes (location change or explicit nav).
+  // Replace the iframe element rather than mutating src — Electron's sandboxed
+  // renderer can block in-place navigation on an already-loaded PDF frame,
+  // while a fresh element always navigates cleanly.
   const url = pdfViewerUrl(pdfSrc, pages[idx], pdfOffset);
-  if (frame && CO.loc._pdfFrameUrl !== url) { CO.loc._pdfFrameUrl = url; frame.src = url; }
+  if (frame && CO.loc._pdfFrameUrl !== url) {
+    CO.loc._pdfFrameUrl = url;
+    const fresh = document.createElement("iframe");
+    fresh.className = frame.className;
+    fresh.id        = frame.id;
+    fresh.src       = url;
+    frame.replaceWith(fresh);
+  }
 
   if (infoEl)  infoEl.textContent = `p.${pages[idx]}  (${idx + 1} / ${pages.length})`;
   if (prevBtn) prevBtn.disabled   = idx <= 0;
