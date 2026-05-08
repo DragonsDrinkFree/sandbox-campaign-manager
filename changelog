@@ -2,6 +2,7 @@
 
 ## Minor
 - PDF window Fixes Updated for new Foundry Version.
+- Fixed issue where exploration map overlay status wasn't being remembered. 
 
 # v0.5.4
 

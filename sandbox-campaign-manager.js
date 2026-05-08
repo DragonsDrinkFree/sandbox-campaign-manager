@@ -18,7 +18,7 @@ import {
 import {
   initExplorationPainter, destroyExplorationPainter,
   renderExplorationPaint, reloadExplorationPaintFromFlags,
-  refreshPaintVisibility, getEntityAtPoint,
+  refreshPaintVisibility, restoreGmVisibility, getEntityAtPoint,
 } from "./tools/exploration-painter.js";
 import {
   MODULE_ID,
@@ -290,6 +290,7 @@ Hooks.on("canvasReady", async () => {
   closeMapManagerUI();       // cursorGfx is null now, so clearCursorPreview() is a no-op
   initMapGfx();
   initExplorationPainter();
+  restoreGmVisibility();
   renderExplorationPaint();
 
   await migrateIfNeeded();
