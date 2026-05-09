@@ -6,8 +6,9 @@
    Syncs with linked Journal: Zones category → Zones, Locations category → Locations.
    ============================================================ */
 
-import { MODULE_ID } from "./map-manager.js";
+import { MODULE_ID, getSceneSettings } from "./map-manager.js";
 import { escHtml, makeDraggable, safeFromUuid, uid } from "./utils.js";
+import { getActiveParty, getPartyConfig, getActorStat } from "./party-manager.js";
 import {
   EP,
   activatePainting, deactivatePainting,
@@ -137,6 +138,160 @@ export function getResolvedExplorationConfig(zoneId, roomId) {
   const subtables   = [...mapEncs, ...zoneEncs, ...roomEncs].filter(isSubtable);
 
   return { primary, secondaries, subtables };
+}
+
+/**
+ * Returns "tracked" when the scene's exploration movement limit is set to tracked,
+ * "untracked" otherwise.
+ */
+export function getExplorationMovementType() {
+  const ss = getSceneSettings();
+  return (ss.enabled && ss.sceneType === "exploration" && ss.explorationMovementLimits === "tracked")
+    ? "tracked" : "untracked";
+}
+
+// ── Exploration Movement Cache ─────────────────────────────────────────────────
+// In-memory cache: actorId → { used: number, max: number, warned: boolean }
+// Persistent store: actor flag "explorationMovement" { used, warned }
+// Cache is cleared on canvasReady; max is resolved fresh from actor data each scene.
+
+const _explorationMovementCache = new Map();
+
+export function clearExplorationMovementCache() {
+  _explorationMovementCache.clear();
+}
+
+// When the GM writes updated flag data (e.g. turn reset), sync every client's cache
+// so preUpdateToken sees the correct used/warned values without a scene reload.
+Hooks.on("updateActor", (actor, changes) => {
+  const mv = foundry.utils.getProperty(changes, `flags.${MODULE_ID}.explorationMovement`);
+  if (!mv || typeof mv !== "object") return;
+  const existing = _explorationMovementCache.get(actor.id);
+  if (!existing) return; // not yet cached — will load fresh from flag on next access
+  if (mv.used    !== undefined) existing.used    = mv.used;
+  if (mv.warned  !== undefined) existing.warned  = mv.warned;
+});
+
+export function getExplMovementEntry(actorId) {
+  if (!_explorationMovementCache.has(actorId)) {
+    const stored = game.actors.get(actorId)?.getFlag(MODULE_ID, "explorationMovement") ?? {};
+    _explorationMovementCache.set(actorId, { used: stored.used ?? 0, max: 0, warned: stored.warned ?? false });
+  }
+  return _explorationMovementCache.get(actorId);
+}
+
+export async function setExplMovementEntry(actorId, data) {
+  _explorationMovementCache.set(actorId, data);
+  await game.actors.get(actorId)?.setFlag(MODULE_ID, "explorationMovement", { used: data.used, warned: data.warned });
+}
+
+function _getExplMax(actor) {
+  if (!actor) return 0;
+  const cfg = getPartyConfig();
+  if (cfg.overrideExploration && cfg.explorationMax) return Number(cfg.explorationMax);
+  const derivedFields = cfg.derivedFields ?? [];
+  const explField = derivedFields.find(f => f.id === "exploration");
+  const path = explField?.path?.trim();
+  if (!path) return 0;
+  return Number(getActorStat(actor, path) ?? 0);
+}
+
+export function resolveExplMax(actorId) {
+  const entry = getExplMovementEntry(actorId);
+  if (entry.max === 0) {
+    const actor = game.actors.get(actorId);
+    entry.max = _getExplMax(actor);
+  }
+  return entry;
+}
+
+/**
+ * Deduct dist from an actor's exploration movement on ALL clients.
+ * Flag persistence is restricted to the GM so only one client writes to the database.
+ */
+export function deductExplMovement(actorId, dist) {
+  const entry = resolveExplMax(actorId);
+  entry.used = entry.max > 0 ? Math.min(entry.max, entry.used + dist) : entry.used + dist;
+  _explorationMovementCache.set(actorId, entry);
+  if (game.user.isGM) {
+    game.actors.get(actorId)
+      ?.setFlag(MODULE_ID, "explorationMovement", { used: entry.used, warned: entry.warned })
+      .catch(() => {});
+  }
+}
+
+function _derive(values, mode) {
+  if (!values.length) return 0;
+  if (mode === "lowest")  return Math.min(...values);
+  if (mode === "max")     return Math.max(...values);
+  if (mode === "total")   return values.reduce((a, b) => a + b, 0);
+  return Math.round(values.reduce((a, b) => a + b, 0) / values.length);
+}
+
+export function getPartyExplorationStats(party) {
+  if (!party) return { max: 0, used: 0, mode: "lowest", members: [] };
+  const cfg = getPartyConfig();
+  const derivedFields = cfg.derivedFields ?? [];
+  const explField = derivedFields.find(f => f.id === "exploration") ?? { derivation: "lowest" };
+  const mode = explField.derivation ?? "lowest";
+
+  const members = (party.members ?? []).map(id => {
+    const actor = game.actors.get(id);
+    const max   = _getExplMax(actor);
+    const entry = actor ? resolveExplMax(id) : { used: 0, max };
+    return { name: actor?.name ?? "?", used: entry.used, max };
+  });
+
+  let partyMax;
+  if (cfg.overrideExploration && cfg.explorationMax) {
+    partyMax = Number(cfg.explorationMax);
+  } else {
+    const maxes = members.map(m => m.max).filter(v => v > 0);
+    partyMax = maxes.length ? _derive(maxes, mode) : 0;
+  }
+  // Party "used" is always the highest individual usage — one member moving
+  // far advances the whole party's frontier regardless of derivation mode.
+  const partyUsed = members.length ? Math.max(...members.map(m => m.used)) : 0;
+  const remaining = Math.max(0, partyMax - partyUsed);
+
+  return { max: partyMax, used: partyUsed, remaining, mode, members };
+}
+
+export async function syncExplorationTurnStart() {
+  if (!game.user.isGM) return;
+  const current = game.settings.get(MODULE_ID, "explorationTurnStart") ?? 0;
+  if (current === 0) {
+    await game.settings.set(MODULE_ID, "explorationTurnStart", game.time.worldTime);
+  }
+}
+
+export async function onUpdateWorldTimeExploration(worldTime) {
+  if (!game.user.isGM) return;
+  if (getExplorationMovementType() !== "tracked") return;
+
+  const turnSeconds  = (game.settings.get(MODULE_ID, "minutesPerTurn") ?? 10) * 60;
+  let   turnStart    = game.settings.get(MODULE_ID, "explorationTurnStart") ?? 0;
+  const turnsElapsed = Math.floor((worldTime - turnStart) / turnSeconds);
+  if (turnsElapsed <= 0) return;
+
+  turnStart += turnsElapsed * turnSeconds;
+  await game.settings.set(MODULE_ID, "explorationTurnStart", turnStart);
+
+  const party = getActiveParty();
+  for (const id of party?.members ?? []) {
+    const entry = getExplMovementEntry(id);
+    entry.used   = 0;
+    entry.warned = false;
+    await setExplMovementEntry(id, entry);
+  }
+
+  Hooks.callAll("cm:explorationMovementChanged");
+
+  ChatMessage.create({
+    content: game.i18n.localize("CM.ExplorationMovement.ResetLabel"),
+    whisper: ChatMessage.getWhisperRecipients("GM"),
+    speaker: { alias: game.i18n.localize("CM.TokenTracker.Speaker") },
+  });
 }
 
 // ── Journal integration helpers ────────────────────────────────────────────────

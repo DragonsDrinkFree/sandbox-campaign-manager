@@ -14,6 +14,14 @@ import { runMigrationsIfNeeded }                          from "./tools/migratio
 import {
   toggleExplorationManagerUI, closeExplorationManagerUI,
   getResolvedExplorationConfig, getZones, getRooms,
+  getExplorationMovementType,
+  getPartyExplorationStats,
+  clearExplorationMovementCache,
+  resolveExplMax,
+  setExplMovementEntry,
+  deductExplMovement,
+  syncExplorationTurnStart,
+  onUpdateWorldTimeExploration,
 } from "./tools/exploration-manager.js";
 import {
   initExplorationPainter, destroyExplorationPainter,
@@ -120,6 +128,9 @@ Hooks.once("init", () => {
     scope: "client", config: false, type: Object, default: {},
   });
   game.settings.register(MODULE_ID, "schemaVersion", {
+    scope: "world", config: false, type: Number, default: 0,
+  });
+  game.settings.register(MODULE_ID, "explorationTurnStart", {
     scope: "world", config: false, type: Number, default: 0,
   });
 
@@ -284,6 +295,10 @@ Hooks.once("ready", async () => {
 
 // ── Canvas hooks ──────────────────────────────────────────────────────────────
 
+Hooks.on("updateWorldTime", (worldTime) => {
+  onUpdateWorldTimeExploration(worldTime);
+});
+
 Hooks.on("canvasReady", async () => {
   destroyMapGfx();           // null zombie refs first (try-catch safe)
   destroyExplorationPainter();
@@ -292,6 +307,19 @@ Hooks.on("canvasReady", async () => {
   initExplorationPainter();
   restoreGmVisibility();
   renderExplorationPaint();
+  clearExplorationMovementCache();
+  if (_isExplorationScene()) {
+    // Pre-populate every token's center position so updateToken can compute accurate
+    // move distances on all clients, not just the one that initiated the move.
+    const gs = canvas.grid.size;
+    for (const td of canvas.scene?.tokens?.contents ?? []) {
+      _tokenPreMoveCenter.set(td.id, {
+        x: td.x + td.width  * gs / 2,
+        y: td.y + td.height * gs / 2,
+      });
+    }
+    syncExplorationTurnStart();
+  }
 
   await migrateIfNeeded();
 
@@ -426,10 +454,11 @@ Hooks.on("renderSceneConfig", (app, html) => {
   const scene = app.document ?? app.object;
   if (!root || !scene) return;
 
-  const ss       = scene.getFlag(MODULE_ID, "sceneSettings") ?? {};
-  const enabled  = !!ss.enabled;
-  const sType    = ss.sceneType      ?? "overland";
-  const movLims  = ss.movementLimits ?? "untracked";
+  const ss        = scene.getFlag(MODULE_ID, "sceneSettings") ?? {};
+  const enabled   = !!ss.enabled;
+  const sType     = ss.sceneType                ?? "overland";
+  const movLims   = ss.movementLimits           ?? "untracked";
+  const exMovLims = ss.explorationMovementLimits ?? "untracked";
 
   const fieldset = document.createElement("fieldset");
   fieldset.className = "cm-scene-fieldset";
@@ -465,9 +494,15 @@ Hooks.on("renderSceneConfig", (app, html) => {
         </div>
       </div>
       <div id="cm-ss-exploration" ${sType !== "exploration" ? 'style="display:none"' : ""}>
-        <p style="font-size:0.85em;color:#888;margin:4px 0;">
-          Enable Map Manager and set scene type to Exploration to activate the Exploration Manager.
-        </p>
+        <div class="form-group">
+          <label>${game.i18n.localize("CM.SceneConfig.MovementLimits")}</label>
+          <div class="form-fields">
+            <select id="cm-ss-expl-movement">
+              <option value="untracked" ${exMovLims === "untracked" ? "selected" : ""}>${game.i18n.localize("CM.SceneConfig.MovementLimitsUntracked")}</option>
+              <option value="tracked"   ${exMovLims === "tracked"   ? "selected" : ""}>${game.i18n.localize("CM.SceneConfig.MovementLimitsTracked")}</option>
+            </select>
+          </div>
+        </div>
       </div>
     </div>`;
 
@@ -485,21 +520,28 @@ Hooks.on("renderSceneConfig", (app, html) => {
     exEl.style.display = typeEl.value === "exploration" ? "" : "none";
   });
 
-  // Inject before footer
-  const footer = root.querySelector("footer")
-    ?? root.querySelector(".form-footer")
-    ?? root.querySelector(".sheet-footer");
-  if (footer) footer.before(fieldset);
-  else (root.querySelector("form") ?? root).appendChild(fieldset);
+  // Inject at the end of the "Basics" tab only (not every tab).
+  const basicsTab = root.querySelector('.tab[data-tab="basics"]')
+    ?? root.querySelector('[data-tab="basics"]');
+  if (basicsTab) basicsTab.appendChild(fieldset);
+  else {
+    // Fallback: inject before footer if tab structure isn't found.
+    const footer = root.querySelector("footer")
+      ?? root.querySelector(".form-footer")
+      ?? root.querySelector(".sheet-footer");
+    if (footer) footer.before(fieldset);
+    else (root.querySelector("form") ?? root).appendChild(fieldset);
+  }
 
   // Save when the config form submits
   const form = root.querySelector("form") ?? root.closest("form");
   if (form) {
     form.addEventListener("submit", () => {
       scene.setFlag(MODULE_ID, "sceneSettings", {
-        enabled:        enabledCb.checked,
-        sceneType:      typeEl.value,
-        movementLimits: fieldset.querySelector("#cm-ss-movement")?.value ?? "untracked",
+        enabled:                   enabledCb.checked,
+        sceneType:                 typeEl.value,
+        movementLimits:            fieldset.querySelector("#cm-ss-movement")?.value      ?? "untracked",
+        explorationMovementLimits: fieldset.querySelector("#cm-ss-expl-movement")?.value ?? "untracked",
       });
     });
   }
@@ -530,6 +572,23 @@ const _moveAllowed  = new Set();
 // Token IDs whose next updateToken deduction should be skipped entirely (undo return trip)
 const _moveBypass   = new Set();
 
+// ── Exploration movement tracking ─────────────────────────────────────────────
+// Pending exploration exceed-limit prompts: key -> { tokenId, changes }
+const _explPendingMoves = new Map();
+// Token IDs whose next exploration preUpdateToken check should be skipped (Allow button)
+const _explMoveAllowed  = new Set();
+// Pre-computed move distance from preUpdateToken (tokenId → distance).
+// Consumed by updateToken on the initiating client so we don't need to
+// re-derive the old position from tokenDoc (which is already updated there).
+const _explPreMoveDist  = new Map();
+
+function _measureExplDist(tokenDoc, changes) {
+  const gs   = canvas.grid.size;
+  const from = { x: tokenDoc.x + tokenDoc.width  * gs / 2, y: tokenDoc.y + tokenDoc.height * gs / 2 };
+  const to   = { x: (changes.x ?? tokenDoc.x) + tokenDoc.width  * gs / 2, y: (changes.y ?? tokenDoc.y) + tokenDoc.height * gs / 2 };
+  try { return canvas.grid.measurePath([from, to])?.distance ?? 0; } catch { return 0; }
+}
+
 
 // Sample pixel positions along the move line and convert to unique grid offsets.
 // Fine enough sampling (every 40% of a cell) ensures no hex is skipped.
@@ -552,10 +611,84 @@ const _tokenPreMoveCenter = new Map();
 Hooks.on("preUpdateToken", (tokenDoc, changes) => {
   if (changes.x === undefined && changes.y === undefined) return;
 
-  // Undo return trips bypass everything — skip center storage and limit check
+  // Undo return trips bypass everything
   if (_moveBypass.has(tokenDoc.id)) return;
 
-  // No movement tracking on non-overland scenes
+  // ── Exploration movement limit check (all users) ───────────────────────────
+  if (_isExplorationScene() && getExplorationMovementType() === "tracked") {
+    // Capture old center before any early-return — updateToken on ALL clients
+    // needs this because tokenDoc.x/y is already new by the time that hook fires.
+    const _preGs = canvas.grid.size;
+    _tokenPreMoveCenter.set(tokenDoc.id, {
+      x: tokenDoc.x + tokenDoc.width  * _preGs / 2,
+      y: tokenDoc.y + tokenDoc.height * _preGs / 2,
+    });
+
+    const actor = tokenDoc.actor;
+    const party = getActiveParty();
+    if (actor && party && (party.members?.includes(actor.id) || party.partyTokenId === actor.id)) {
+
+      if (_explMoveAllowed.has(tokenDoc.id)) { _explMoveAllowed.delete(tokenDoc.id); return; }
+
+      const dist = _measureExplDist(tokenDoc, changes);
+      if (dist > 0) {
+        const entry   = resolveExplMax(actor.id);
+        const newUsed = entry.used + dist;
+
+        // Individual cap (hard block): always cancel; only GM sees the Allow/Cancel prompt.
+        // Players are silently blocked — they never get the override option.
+        if (entry.max > 0 && newUsed > entry.max) {
+          if (game.user.isGM) {
+            const label     = game.i18n.localize("CM.ExplorationMovement.WarningTitle");
+            const remaining = Math.max(0, entry.max - entry.used);
+            const key       = foundry.utils.randomID(8);
+            _explPendingMoves.set(key, { tokenId: tokenDoc.id, changes: { x: changes.x, y: changes.y } });
+            ChatMessage.create({
+              content: `<div style="border:1px solid #a06020;border-radius:6px;padding:6px 10px;background:#1a1000;font-size:12px;line-height:1.8;color:#aaa;">
+                <b style="color:#e8a040;">${label}</b>
+                <div><span style="color:#666;">${game.i18n.localize("CM.Movement.Token")}</span> ${tokenDoc.name}
+                  &nbsp;·&nbsp; <span style="color:#666;">${game.i18n.localize("CM.Movement.Cost")}</span> <b style="color:#ccc;">${dist}</b>
+                  &nbsp;·&nbsp; <span style="color:#666;">${game.i18n.localize("CM.Movement.Remaining")}</span> <b style="color:#ccc;">${remaining}</b>
+                </div>
+                <div style="display:flex;gap:6px;margin-top:5px;">
+                  <button data-cm-expl-allow="${key}" style="padding:2px 12px;background:#1a3a1a;border:1px solid #4a7c4e;color:#8bc78e;border-radius:3px;cursor:pointer;">${game.i18n.localize("CM.Movement.Allow")}</button>
+                  <button data-cm-expl-cancel="${key}" style="padding:2px 12px;background:#2a1a1a;border:1px solid #7c4a4a;color:#c78b8b;border-radius:3px;cursor:pointer;">${game.i18n.localize("CM.Movement.Cancel")}</button>
+                </div>
+              </div>`,
+              whisper: ChatMessage.getWhisperRecipients("GM"),
+              speaker: { alias: game.i18n.localize("CM.TokenTracker.Speaker") },
+            });
+          }
+          return false;
+        }
+
+        // Party frontier warning (one-time whisper to the mover).
+        // Compare against the highest usage by OTHER members — fires only once
+        // an established frontier exists and this member would move ahead of it.
+        if (party.partyTokenId !== actor.id) {
+          const stats = getPartyExplorationStats(party);
+          const otherMaxUsed = (party.members ?? [])
+            .filter(id => id !== actor.id)
+            .reduce((mx, id) => Math.max(mx, resolveExplMax(id).used), 0);
+          if (stats.max > 0 && otherMaxUsed > 0 && newUsed > otherMaxUsed && !entry.warned) {
+            entry.warned = true;
+            setExplMovementEntry(actor.id, { ...entry }).catch(() => {});
+            ChatMessage.create({
+              content: game.i18n.localize("CM.ExplorationMovement.PartyWarning"),
+              whisper: [game.userId],
+              speaker: { alias: game.i18n.localize("CM.TokenTracker.Speaker") },
+            });
+          }
+        }
+      }
+      // Store distance for updateToken on this client — cancelled moves (return false)
+      // never reach this line, so only successful moves are recorded.
+      if (dist > 0) _explPreMoveDist.set(tokenDoc.id, dist);
+    }
+    return; // don't fall through to overland path
+  }
+
+  // No overland tracking on non-overland scenes
   if (!_isOverlandScene()) return;
 
   const gs = canvas.grid.size;
@@ -628,9 +761,49 @@ Hooks.on("preUpdateToken", (tokenDoc, changes) => {
 Hooks.on("updateToken", async (tokenDoc, changes) => {
   // Undo return trips bypass all movement logic
   if (_moveBypass.has(tokenDoc.id)) { _moveBypass.delete(tokenDoc.id); return; }
-
-  if (!game.user.isGM) return;
   if (changes.x === undefined && changes.y === undefined) return;
+
+  // ── Exploration movement deduction (ALL clients update cache) ─────────────
+  // deductExplMovement handles flag persistence only from GM.
+  if (_isExplorationScene() && getExplorationMovementType() === "tracked") {
+    const gs    = canvas.grid.size;
+    const newCX = tokenDoc.x + tokenDoc.width  * gs / 2;
+    const newCY = tokenDoc.y + tokenDoc.height * gs / 2;
+
+    // On the initiating client, use the distance computed in preUpdateToken
+    // (where tokenDoc.x/y was still the OLD position — guaranteed correct).
+    // On non-initiating clients, derive from the last-known position stored
+    // in _tokenPreMoveCenter (seeded at canvasReady and updated after each move).
+    const storedDist = _explPreMoveDist.get(tokenDoc.id);
+    _explPreMoveDist.delete(tokenDoc.id);
+    let dist;
+    if (storedDist !== undefined) {
+      dist = storedDist;
+    } else {
+      const old = _tokenPreMoveCenter.get(tokenDoc.id) ?? { x: newCX, y: newCY };
+      try { dist = canvas.grid.measurePath([old, { x: newCX, y: newCY }])?.distance ?? 0; } catch { dist = 0; }
+    }
+    // Always advance the stored position so the next non-initiating-client move
+    // computes the correct delta.
+    _tokenPreMoveCenter.set(tokenDoc.id, { x: newCX, y: newCY });
+
+    const actor = tokenDoc.actor;
+    const party = getActiveParty();
+    if (actor && party && (party.members?.includes(actor.id) || party.partyTokenId === actor.id)) {
+      if (dist > 0) {
+        deductExplMovement(actor.id, dist);
+        // If party token moved, deduct from all members too
+        if (party.partyTokenId === actor.id) {
+          for (const memberId of party.members ?? []) deductExplMovement(memberId, dist);
+        }
+        Hooks.callAll("cm:explorationMovementChanged");
+      }
+    }
+    return;
+  }
+
+  // Overland and other deductions are GM-only
+  if (!game.user.isGM) return;
 
   // No movement deduction on non-overland scenes
   if (!_isOverlandScene()) return;
@@ -732,6 +905,33 @@ Hooks.on("updateToken", async (tokenDoc, changes) => {
 Hooks.on("renderChatMessage", (_message, html) => {
   const root = html instanceof HTMLElement ? html : html[0];
   if (!root) return;
+
+  // ── Exploration Allow: re-apply a move that was cancelled ────────────────
+  const explAllowBtn = root.querySelector("[data-cm-expl-allow]");
+  if (explAllowBtn) {
+    explAllowBtn.addEventListener("click", async () => {
+      if (explAllowBtn.disabled) return;
+      const key     = explAllowBtn.dataset.cmExplAllow;
+      const pending = _explPendingMoves.get(key);
+      if (!pending) { explAllowBtn.disabled = true; explAllowBtn.style.opacity = "0.4"; return; }
+      _explPendingMoves.delete(key);
+      root.querySelectorAll("[data-cm-expl-allow], [data-cm-expl-cancel]")
+        .forEach(b => { b.disabled = true; b.style.opacity = "0.4"; });
+      _explMoveAllowed.add(pending.tokenId);
+      await canvas.scene?.tokens.get(pending.tokenId)?.update(pending.changes);
+    });
+  }
+
+  // ── Exploration Cancel: dismiss the exceed-limit prompt ────────────────────
+  const explCancelBtn = root.querySelector("[data-cm-expl-cancel]");
+  if (explCancelBtn) {
+    explCancelBtn.addEventListener("click", () => {
+      if (explCancelBtn.disabled) return;
+      _explPendingMoves.delete(explCancelBtn.dataset.cmExplCancel);
+      root.querySelectorAll("[data-cm-expl-allow], [data-cm-expl-cancel]")
+        .forEach(b => { b.disabled = true; b.style.opacity = "0.4"; });
+    });
+  }
 
   // ── Allow: re-apply a move that was cancelled for exceeding the limit ──────
   const allowBtn = root.querySelector("[data-cm-allow]");

@@ -10,6 +10,7 @@ import {
   getPartyConfig, savePartyConfig, saveParties, newPartyId,
   getActorStat, formatTimeDelta,
 } from "./party-manager.js";
+import { getPartyExplorationStats, getExplorationMovementType } from "./exploration-manager.js";
 
 // ── Party tab ─────────────────────────────────────────────────────────────────
 
@@ -252,14 +253,39 @@ function _pmRenderToken() {
   let html = party?.partyTokenId ? _pmMemberRowHtml(party.partyTokenId, { trackedFields: [] }, "token") : "";
 
   if (derived.length) {
-    const movementType = (getMapConfig() ?? {}).movementType ?? "untracked";
+    const movementType      = (getMapConfig() ?? {}).movementType ?? "untracked";
+    const isTrackedExploration = getExplorationMovementType() === "tracked";
+    const explStats         = isTrackedExploration ? getPartyExplorationStats(party) : null;
+
     html += `<div class="cm-pm-derived-section">
       <div class="cm-pm-derived-hdr">${game.i18n.localize("CM.PartyManager.DerivedResources")}</div>
       ${derived.map(f => {
-        let valStr = String(f.computed);
-        if (f.id === movementType && party?.movementRemaining != null)
-          valStr = `${party.movementRemaining} / ${f.computed}`;
+        let valStr  = String(f.computed);
+        let dotTip  = "";
+
+        if (f.id === "overland") {
+          if (f.id === movementType && party?.movementRemaining != null)
+            valStr = `${party.movementRemaining} / ${f.computed}`;
+          // Per-member overland speed tooltip
+          dotTip = (party?.members ?? []).map(id => {
+            const a = game.actors.get(id);
+            if (!a) return null;
+            const spd = f.path?.trim() ? (getActorStat(a, f.path) ?? "?") : "?";
+            return `${a.name}: ${spd}`;
+          }).filter(Boolean).join("\n");
+        } else if (f.id === "exploration") {
+          if (isTrackedExploration && explStats) valStr = `${explStats.remaining} / ${explStats.max}`;
+          // Per-member tooltip shows remaining movement for each member
+          if (explStats?.members?.length)
+            dotTip = explStats.members.map(m => `${m.name}: ${Math.max(0, m.max - m.used)}/${m.max}`).join("\n");
+        }
+
+        const dotHtml = dotTip
+          ? `<span class="cm-pm-derived-dot" title="${escHtml(dotTip)}">●</span>`
+          : `<span class="cm-pm-derived-dot cm-pm-derived-dot--empty"></span>`;
+
         return `<div class="cm-pm-derived-row" style="color:${f.color || "#8899bb"}">
+          ${dotHtml}
           <span class="cm-pm-derived-lbl">${f.label}</span>
           <span class="cm-pm-derived-val">${valStr}</span>
           <span class="cm-pm-derived-deriv">${f.derivation}</span>
@@ -819,14 +845,19 @@ export function setupPartyHooks() {
   CO.party.tokenDeleteHookId = Hooks.on("deleteToken", () => {
     if (CO.visible && CO.activeTab === "party") _pmRefreshMergeButton();
   });
+  // Exploration movement changes — re-render derived resources section
+  CO.party.explMovementHookId = Hooks.on("cm:explorationMovementChanged", () => {
+    if (CO.visible && CO.activeTab === "party") _pmRenderToken();
+  });
 }
 
 export function teardownPartyHooks() {
-  if (CO.party.timeHookId)        { Hooks.off("updateWorldTime", CO.party.timeHookId);        CO.party.timeHookId = null; }
-  if (CO.party.actorHookId)       { Hooks.off("updateActor",     CO.party.actorHookId);       CO.party.actorHookId = null; }
-  if (CO.party.settingHookId)     { Hooks.off("updateSetting",   CO.party.settingHookId);     CO.party.settingHookId = null; }
-  if (CO.party.tokenHookId)       { Hooks.off("createToken",     CO.party.tokenHookId);       CO.party.tokenHookId = null; }
-  if (CO.party.tokenDeleteHookId) { Hooks.off("deleteToken",     CO.party.tokenDeleteHookId); CO.party.tokenDeleteHookId = null; }
+  if (CO.party.timeHookId)          { Hooks.off("updateWorldTime",              CO.party.timeHookId);          CO.party.timeHookId = null; }
+  if (CO.party.actorHookId)         { Hooks.off("updateActor",                  CO.party.actorHookId);         CO.party.actorHookId = null; }
+  if (CO.party.settingHookId)       { Hooks.off("updateSetting",                CO.party.settingHookId);       CO.party.settingHookId = null; }
+  if (CO.party.tokenHookId)         { Hooks.off("createToken",                  CO.party.tokenHookId);         CO.party.tokenHookId = null; }
+  if (CO.party.tokenDeleteHookId)   { Hooks.off("deleteToken",                  CO.party.tokenDeleteHookId);   CO.party.tokenDeleteHookId = null; }
+  if (CO.party.explMovementHookId)  { Hooks.off("cm:explorationMovementChanged", CO.party.explMovementHookId); CO.party.explMovementHookId = null; }
 }
 
 // ── Party derived field helpers ────────────────────────────────────────────────
