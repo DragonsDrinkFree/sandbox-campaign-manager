@@ -22,6 +22,8 @@ import {
   deductExplMovement,
   syncExplorationTurnStart,
   onUpdateWorldTimeExploration,
+  isInCombatMode,
+  setCombatMode,
 } from "./tools/exploration-manager.js";
 import {
   initExplorationPainter, destroyExplorationPainter,
@@ -299,6 +301,14 @@ Hooks.on("updateWorldTime", (worldTime) => {
   onUpdateWorldTimeExploration(worldTime);
 });
 
+Hooks.on("combatStart", () => {
+  if (_isExplorationScene()) setCombatMode(true);
+});
+
+Hooks.on("deleteCombat", () => {
+  if (_isExplorationScene()) setCombatMode(false);
+});
+
 Hooks.on("canvasReady", async () => {
   destroyMapGfx();           // null zombie refs first (try-catch safe)
   destroyExplorationPainter();
@@ -320,6 +330,8 @@ Hooks.on("canvasReady", async () => {
     }
     syncExplorationTurnStart();
   }
+
+  setCombatMode(_isExplorationScene() && (game.combat?.started ?? false));
 
   await migrateIfNeeded();
 
@@ -616,6 +628,8 @@ Hooks.on("preUpdateToken", (tokenDoc, changes) => {
 
   // ── Exploration movement limit check (all users) ───────────────────────────
   if (_isExplorationScene() && getExplorationMovementType() === "tracked") {
+    if (isInCombatMode()) return;
+
     // Capture old center before any early-return — updateToken on ALL clients
     // needs this because tokenDoc.x/y is already new by the time that hook fires.
     const _preGs = canvas.grid.size;
@@ -766,6 +780,7 @@ Hooks.on("updateToken", async (tokenDoc, changes) => {
   // ── Exploration movement deduction (ALL clients update cache) ─────────────
   // deductExplMovement handles flag persistence only from GM.
   if (_isExplorationScene() && getExplorationMovementType() === "tracked") {
+    if (isInCombatMode()) return;
     const gs    = canvas.grid.size;
     const newCX = tokenDoc.x + tokenDoc.width  * gs / 2;
     const newCY = tokenDoc.y + tokenDoc.height * gs / 2;

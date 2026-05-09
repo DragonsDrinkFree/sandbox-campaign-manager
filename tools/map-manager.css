@@ -1026,6 +1026,16 @@
   visibility: hidden;
 }
 
+.cm-combat-mode-indicator {
+  color: #cc2222;
+  font-size: 0.75em;
+  font-weight: bold;
+  text-align: center;
+  padding: 4px 0 2px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
 /* ── Config dialog app — override Foundry's default light theme ── */
 .cm-config-dialog-app,
 .cm-config-dialog-app .window-content {

@@ -270,6 +270,9 @@
       "DeleteNote": "Delete note",
       "DeltaTitle": "Time elapsed since session start"
     },
+    "CombatMode": {
+      "Label": "Combat Mode"
+    },
     "PartyConfig": {
       "Title": "Party Manager Configuration",
       "TrackedFields": "Tracked Fields",

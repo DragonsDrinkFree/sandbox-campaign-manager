@@ -157,6 +157,18 @@ export function getExplorationMovementType() {
 
 const _explorationMovementCache = new Map();
 
+// ── Combat mode state ─────────────────────────────────────────────────────────
+
+let _combatMode = false;
+
+export function isInCombatMode() { return _combatMode; }
+
+export function setCombatMode(active) {
+  if (_combatMode === active) return;
+  _combatMode = active;
+  Hooks.callAll("cm:combatModeChanged", active);
+}
+
 export function clearExplorationMovementCache() {
   _explorationMovementCache.clear();
 }

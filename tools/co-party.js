@@ -10,7 +10,7 @@ import {
   getPartyConfig, savePartyConfig, saveParties, newPartyId,
   getActorStat, formatTimeDelta,
 } from "./party-manager.js";
-import { getPartyExplorationStats, getExplorationMovementType } from "./exploration-manager.js";
+import { getPartyExplorationStats, getExplorationMovementType, isInCombatMode } from "./exploration-manager.js";
 
 // ── Party tab ─────────────────────────────────────────────────────────────────
 
@@ -292,6 +292,10 @@ function _pmRenderToken() {
         </div>`;
       }).join("")}
     </div>`;
+  }
+
+  if (isInCombatMode()) {
+    html += `<div class="cm-combat-mode-indicator">${game.i18n.localize("CM.CombatMode.Label")}</div>`;
   }
 
   zone.innerHTML = html;
@@ -849,6 +853,10 @@ export function setupPartyHooks() {
   CO.party.explMovementHookId = Hooks.on("cm:explorationMovementChanged", () => {
     if (CO.visible && CO.activeTab === "party") _pmRenderToken();
   });
+  // Combat mode toggle — re-render to show/hide indicator
+  CO.party.combatModeHookId = Hooks.on("cm:combatModeChanged", () => {
+    if (CO.visible && CO.activeTab === "party") _pmRenderToken();
+  });
 }
 
 export function teardownPartyHooks() {
@@ -858,6 +866,7 @@ export function teardownPartyHooks() {
   if (CO.party.tokenHookId)         { Hooks.off("createToken",                  CO.party.tokenHookId);         CO.party.tokenHookId = null; }
   if (CO.party.tokenDeleteHookId)   { Hooks.off("deleteToken",                  CO.party.tokenDeleteHookId);   CO.party.tokenDeleteHookId = null; }
   if (CO.party.explMovementHookId)  { Hooks.off("cm:explorationMovementChanged", CO.party.explMovementHookId); CO.party.explMovementHookId = null; }
+  if (CO.party.combatModeHookId)    { Hooks.off("cm:combatModeChanged",           CO.party.combatModeHookId);   CO.party.combatModeHookId = null; }
 }
 
 // ── Party derived field helpers ────────────────────────────────────────────────
