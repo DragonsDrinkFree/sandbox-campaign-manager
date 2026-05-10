@@ -278,7 +278,6 @@ function _pmRenderToken() {
         if (f.id === "overland") {
           if (f.id === movementType && party?.movementRemaining != null)
             valStr = `${party.movementRemaining} / ${f.computed}`;
-          // Per-member overland speed tooltip
           dotTip = (party?.members ?? []).map(id => {
             const a = game.actors.get(id);
             if (!a) return null;
@@ -287,14 +286,20 @@ function _pmRenderToken() {
           }).filter(Boolean).join("\n");
         } else if (f.id === "exploration") {
           if (isTrackedExploration && explStats) valStr = `${explStats.remaining} / ${explStats.max}`;
-          // Per-member tooltip shows remaining movement for each member
           if (explStats?.members?.length)
             dotTip = explStats.members.map(m => `${m.name}: ${Math.max(0, m.max - m.used)}/${m.max}`).join("\n");
+        } else if (f.id === "combat") {
+          dotTip = (party?.members ?? []).map(id => {
+            const a = game.actors.get(id);
+            if (!a) return null;
+            const spd = f.path?.trim() ? (getActorStat(a, f.path) ?? "?") : "?";
+            return `${a.name}: ${spd}`;
+          }).filter(Boolean).join("\n");
         }
 
         const dotHtml = dotTip
-          ? `<span class="cm-pm-derived-dot" title="${escHtml(dotTip)}">●</span>`
-          : `<span class="cm-pm-derived-dot cm-pm-derived-dot--empty"></span>`;
+          ? `<i class="fa-solid fa-circle-info cm-pm-derived-dot" title="${escHtml(dotTip)}"></i>`
+          : `<i class="fa-solid fa-circle-info cm-pm-derived-dot cm-pm-derived-dot--empty"></i>`;
 
         return `<div class="cm-pm-derived-row" style="color:${f.color || "#8899bb"}">
           ${dotHtml}
