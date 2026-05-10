@@ -1040,6 +1040,27 @@
   text-transform: uppercase;
 }
 
+/* ── Movement preview HUD (shown during token drag in exploration scenes) ── */
+#cm-mv-hud {
+  position: fixed;
+  z-index: 20000;
+  pointer-events: none;
+  background: rgba(0, 0, 0, 0.72);
+  color: #e8e8e8;
+  font-size: 12px;
+  font-weight: 600;
+  font-family: monospace;
+  padding: 3px 8px;
+  border-radius: 4px;
+  white-space: nowrap;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+#cm-mv-hud.cm-mv-hud--over {
+  color: #ff7777;
+  background: rgba(80, 0, 0, 0.85);
+  border-color: rgba(255, 80, 80, 0.4);
+}
+
 /* ── Config dialog app — override Foundry's default light theme ── */
 .cm-config-dialog-app,
 .cm-config-dialog-app .window-content {

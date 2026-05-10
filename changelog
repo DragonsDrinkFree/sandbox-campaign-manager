@@ -4,6 +4,7 @@
 - Exploration mode Foundations: Tracked party movement, Individually and as a group, Resets in turn increments.
 - "combat Mode" framework set up for exploration mode. Movement tracking paused.
 - Party Attributes can be wrapped in formulas now. IE: (system.movement) / 2
+- Exploration/Combat Ruler interface.
 
 ## Minor
 - Party Configuration UI Tweaks.

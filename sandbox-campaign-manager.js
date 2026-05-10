@@ -8,7 +8,7 @@ import { addSessionNote, getActiveSession } from "./tools/co-sessions.js";
 import { startTracker, stopTracker }                     from "./tools/token-tracker.js";
 import { toggleMapManagerUI, refreshPanelLists, closeMapManagerUI,
          toggleTerrainVisibility, toggleRegionVisibility, toggleFogVisibility } from "./tools/map-manager-ui.js";
-import { getActiveParty, getActivePartyId, getParties, saveParties, getPartyConfig } from "./tools/party-manager.js";
+import { getActiveParty, getActivePartyId, getParties, saveParties, getPartyConfig, getActorStat } from "./tools/party-manager.js";
 import { startEncounterWatcher }                          from "./tools/encounter-manager.js";
 import { runMigrationsIfNeeded }                          from "./tools/migrations.js";
 import {
@@ -309,6 +309,88 @@ Hooks.on("deleteCombat", () => {
   if (_isExplorationScene()) setCombatMode(false);
 });
 
+Hooks.on("refreshToken", (token) => {
+  if (!_isExplorationScene() || getExplorationMovementType() !== "tracked") return;
+
+  // Only act on preview (dragged) clones — real tokens are not in canvas.tokens.preview
+  if (!canvas.tokens?.preview?.children?.includes(token)) return;
+
+  const original = token._original;
+  if (!original) return;
+  const actor = original.document?.actor;
+  if (!actor) return;
+
+  const party = getActiveParty();
+  if (!party) return;
+  if (!party.members?.includes(actor.id) && party.partyTokenId !== actor.id) return;
+
+  const gs   = canvas.grid.size;
+  const w    = token.document.width  * gs;
+  const h    = token.document.height * gs;
+  const from = _tokenPreMoveCenter.get(original.document.id)
+    ?? { x: original.document.x + w / 2, y: original.document.y + h / 2 };
+  const toCX = token.document.x + w / 2;
+  const toCY = token.document.y + h / 2;
+
+  // Read the drag context's foundPath — Foundry's own computed path including all
+  // Ctrl+drag waypoints and pathfinding intermediate steps.
+  let dist = 0;
+  try {
+    const context = canvas.tokens._draggedToken
+      ?.mouseInteractionManager?.interactionData?.contexts?.[original.document.id];
+    if (context?.foundPath?.length >= 2) {
+      dist = original.measureMovementPath(context.foundPath).distance;
+    } else {
+      dist = canvas.grid.measurePath([from, { x: toCX, y: toCY }])?.distance ?? 0;
+    }
+  } catch { dist = 0; }
+
+  let budgetMax, budgetRemaining, wouldExceed;
+  if (isInCombatMode()) {
+    const cfg         = getPartyConfig();
+    const combatField = (cfg.derivedFields ?? []).find(f => f.id === "combat") ?? { path: "" };
+    const rawMax      = cfg.overrideCombat && cfg.combatMax
+      ? Number(cfg.combatMax)
+      : Number(getActorStat(actor, combatField.path) ?? 0);
+    budgetMax       = rawMax > 0 ? rawMax : null;
+    budgetRemaining = budgetMax;   // no "used" tracking in combat mode
+    wouldExceed     = false;
+  } else {
+    const entry   = resolveExplMax(actor.id);
+    budgetMax       = entry.max > 0 ? entry.max : null;
+    budgetRemaining = budgetMax !== null ? Math.max(0, entry.max - entry.used - dist) : null;
+    wouldExceed     = budgetMax !== null && dist > Math.max(0, entry.max - entry.used);
+  }
+
+  // Position HUD at upper-right corner of the dragged token
+  const hud    = _ensureMvHud();
+  const screen = _canvasToScreen(token.document.x + w, token.document.y);
+  hud.style.left    = `${screen.x + 4}px`;
+  hud.style.top     = `${screen.y}px`;
+  hud.style.display = "block";
+  hud.className     = wouldExceed ? "cm-mv-hud--over" : "";
+
+  if (budgetMax !== null) {
+    const afterRemaining = isInCombatMode()
+      ? Math.max(0, budgetMax - dist)
+      : budgetRemaining;
+    hud.textContent = `(${afterRemaining}/${budgetMax})`;
+  } else {
+    hud.textContent = `−${dist} ft`;
+  }
+
+  // Draw drag line
+  const line = _ensureMvLine();
+  line.clear();
+  line.lineStyle(2, wouldExceed ? 0xff4444 : 0xaaaaff, wouldExceed ? 0.85 : 0.55);
+  line.moveTo(from.x, from.y);
+  line.lineTo(toCX, toCY);
+});
+
+// Hide movement HUD on any pointer release — covers cancelled drags where updateToken never fires.
+// For committed moves updateToken already hid it; calling _hideMvHud twice is harmless.
+document.addEventListener("pointerup", () => requestAnimationFrame(_hideMvHud), { capture: true });
+
 Hooks.on("canvasReady", async () => {
   destroyMapGfx();           // null zombie refs first (try-catch safe)
   destroyExplorationPainter();
@@ -318,6 +400,7 @@ Hooks.on("canvasReady", async () => {
   restoreGmVisibility();
   renderExplorationPaint();
   clearExplorationMovementCache();
+  _hideMvHud();
   if (_isExplorationScene()) {
     // Pre-populate every token's center position so updateToken can compute accurate
     // move distances on all clients, not just the one that initiated the move.
@@ -594,6 +677,38 @@ const _explMoveAllowed  = new Set();
 // re-derive the old position from tokenDoc (which is already updated there).
 const _explPreMoveDist  = new Map();
 
+// ── Movement preview HUD ──────────────────────────────────────────────────────
+let _mvHudEl   = null;   // DOM div shown near cursor during drag
+let _mvLineGfx = null;   // PIXI.Graphics drag line on canvas.interface
+
+function _ensureMvHud() {
+  if (!_mvHudEl) {
+    _mvHudEl = document.createElement("div");
+    _mvHudEl.id = "cm-mv-hud";
+    _mvHudEl.style.display = "none";
+    document.body.appendChild(_mvHudEl);
+  }
+  return _mvHudEl;
+}
+
+function _ensureMvLine() {
+  if (!_mvLineGfx || _mvLineGfx.destroyed) {
+    _mvLineGfx = new PIXI.Graphics();
+    (canvas.interface ?? canvas.stage).addChild(_mvLineGfx);
+  }
+  return _mvLineGfx;
+}
+
+function _hideMvHud() {
+  if (_mvHudEl) _mvHudEl.style.display = "none";
+  if (_mvLineGfx && !_mvLineGfx.destroyed) _mvLineGfx.clear();
+}
+
+function _canvasToScreen(x, y) {
+  const t = canvas.stage.worldTransform;
+  return { x: t.a * x + t.c * y + t.tx, y: t.b * x + t.d * y + t.ty };
+}
+
 function _measureExplDist(tokenDoc, changes) {
   const gs   = canvas.grid.size;
   const from = { x: tokenDoc.x + tokenDoc.width  * gs / 2, y: tokenDoc.y + tokenDoc.height * gs / 2 };
@@ -812,6 +927,7 @@ Hooks.on("updateToken", async (tokenDoc, changes) => {
           for (const memberId of party.members ?? []) deductExplMovement(memberId, dist);
         }
         Hooks.callAll("cm:explorationMovementChanged");
+        _hideMvHud();
       }
     }
     return;
