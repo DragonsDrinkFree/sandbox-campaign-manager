@@ -215,7 +215,8 @@
       "NoActivePartyWarning": "No active party.",
       "NoSavedTime": "No saved time for this party.",
       "Merge": "Merge",
-      "Unmerge": "Unmerge"
+      "Unmerge": "Unmerge",
+      "CombatLabel": "Combat"
     },
     "Keybinding": {
       "ToggleCampaignOverview": "Toggle Campaign Overview",

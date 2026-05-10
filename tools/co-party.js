@@ -14,10 +14,11 @@ import { getPartyExplorationStats, getExplorationMovementType, isInCombatMode } 
 
 // ── Party tab ─────────────────────────────────────────────────────────────────
 
-const _CO_PM_RESERVED_DERIVED_IDS = new Set(["overland", "exploration"]);
+const _CO_PM_RESERVED_DERIVED_IDS = new Set(["overland", "exploration", "combat"]);
 const _CO_PM_RESERVED_DERIVED_DEFAULTS = [
   { id: "overland",    label: "Overland Movement",   color: "#8899bb", path: "", derivation: "lowest" },
   { id: "exploration", label: "Exploration Movement", color: "#8899bb", path: "", derivation: "lowest" },
+  { id: "combat",      label: "Combat Movement",      color: "#8899bb", path: "", derivation: "lowest" },
 ];
 
 function _pmPanel() {
@@ -92,6 +93,10 @@ function _partyTabHTML() {
             <span>${game.i18n.localize("CM.PartyManager.ExplorationLabel")}</span>
             <input type="number" id="cm-co-pm-exploration-max" class="cm-pm-override-input" min="0" step="1" placeholder="—" />
           </label>
+          <label id="cm-co-pm-combat-label" class="cm-pm-override-lbl" style="display:none;">
+            <span>${game.i18n.localize("CM.PartyManager.CombatLabel")}</span>
+            <input type="number" id="cm-co-pm-combat-max" class="cm-pm-override-input" min="0" step="1" placeholder="—" />
+          </label>
         </div>
       </div>
     </div>`;
@@ -121,6 +126,11 @@ function _bindPartyTabEvents(panel) {
   panel.querySelector("#cm-co-pm-exploration-max").addEventListener("change", async (e) => {
     const cfg = foundry.utils.deepClone(getPartyConfig());
     cfg.explorationMax = e.target.value;
+    await savePartyConfig(cfg);
+  });
+  panel.querySelector("#cm-co-pm-combat-max")?.addEventListener("change", async (e) => {
+    const cfg = foundry.utils.deepClone(getPartyConfig());
+    cfg.combatMax = e.target.value;
     await savePartyConfig(cfg);
   });
 
@@ -234,12 +244,14 @@ function _pmRenderToken() {
     .filter(f => {
       if (f.id === "overland"    && cfg.overrideOverland    && cfg.overlandMax)    return true;
       if (f.id === "exploration" && cfg.overrideExploration && cfg.explorationMax) return true;
+      if (f.id === "combat"      && cfg.overrideCombat      && cfg.combatMax)      return true;
       return !!f.path?.trim();
     })
     .map(f => {
       let computed;
       if      (f.id === "overland"    && cfg.overrideOverland    && cfg.overlandMax)    computed = Number(cfg.overlandMax);
       else if (f.id === "exploration" && cfg.overrideExploration && cfg.explorationMax) computed = Number(cfg.explorationMax);
+      else if (f.id === "combat"      && cfg.overrideCombat      && cfg.combatMax)      computed = Number(cfg.combatMax);
       else computed = _pmComputeDerived(f, party);
       return { ...f, computed };
     })
@@ -308,8 +320,10 @@ function _pmRefreshRestControls() {
 
   const overlandLabel    = panel.querySelector("#cm-co-pm-overland-label");
   const explorationLabel = panel.querySelector("#cm-co-pm-exploration-label");
+  const combatLabel      = panel.querySelector("#cm-co-pm-combat-label");
   const overlandInput    = panel.querySelector("#cm-co-pm-overland-max");
   const explorationInput = panel.querySelector("#cm-co-pm-exploration-max");
+  const combatInput      = panel.querySelector("#cm-co-pm-combat-max");
 
   if (overlandLabel) {
     overlandLabel.style.display = cfg.overrideOverland ? "" : "none";
@@ -320,6 +334,11 @@ function _pmRefreshRestControls() {
     explorationLabel.style.display = cfg.overrideExploration ? "" : "none";
     if (cfg.overrideExploration && explorationInput && explorationInput !== document.activeElement)
       explorationInput.value = cfg.explorationMax ?? "";
+  }
+  if (combatLabel) {
+    combatLabel.style.display = cfg.overrideCombat ? "" : "none";
+    if (cfg.overrideCombat && combatInput && combatInput !== document.activeElement)
+      combatInput.value = cfg.combatMax ?? "";
   }
 }
 
@@ -942,7 +961,7 @@ function _pmTrackedFieldRowHtml(f) {
   </div>`;
 }
 
-function _pmDerivedFieldRowHtml(f, reserved) {
+function _pmDerivedFieldRowHtml(f, reserved, appendHtml = "") {
   const dv = f.derivation ?? "lowest";
   return `<div class="cm-cfg-derived-row" data-id="${f.id}">
     <select class="cm-cfg-deriv">
@@ -959,6 +978,7 @@ function _pmDerivedFieldRowHtml(f, reserved) {
         <button class="cm-cfg-path-inspect" type="button" title="${game.i18n.localize("CM.PartyConfig.BrowseAttributes")}"><i class="fa-solid fa-eye"></i></button>
       </div>
     </div>
+    ${appendHtml}
     <button class="cm-cfg-remove" ${reserved ? `disabled title="${game.i18n.localize("CM.PartyConfig.CannotRemoveDefault")}"` : `title="${game.i18n.localize("CM.PartyConfig.Remove")}"`}>×</button>
   </div>`;
 }
@@ -1083,6 +1103,7 @@ function _pmOpenConfigDialog() {
     `<div class="cm-pm-empty" id="cm-cfg-tracked-empty">${game.i18n.localize("CM.PartyConfig.NoFields")}</div>`;
   const overlandDerived    = derived.find(f => f.id === "overland")    ?? _CO_PM_RESERVED_DERIVED_DEFAULTS.find(f => f.id === "overland");
   const explorationDerived = derived.find(f => f.id === "exploration") ?? _CO_PM_RESERVED_DERIVED_DEFAULTS.find(f => f.id === "exploration");
+  const combatDerived      = derived.find(f => f.id === "combat")      ?? _CO_PM_RESERVED_DERIVED_DEFAULTS.find(f => f.id === "combat");
   const nonReservedDerived = derived.filter(f => !_CO_PM_RESERVED_DERIVED_IDS.has(f.id));
   const derivedHtml = nonReservedDerived.map(f => _pmDerivedFieldRowHtml(f, false)).join("");
   const restRestoresMovement = cfg.restRestoresMovement !== false;
@@ -1114,21 +1135,20 @@ function _pmOpenConfigDialog() {
         <span>Movement Configuration</span>
         <span class="cm-cfg-hint">Derived calculation and optional fixed maximum override</span>
       </div>
-      <div class="cm-cfg-movement-block">
-        <div class="cm-cfg-movement-block-hdr">Overland Movement</div>
-        ${_pmDerivedFieldRowHtml(overlandDerived, true)}
-        <label class="cm-cfg-label-color-row cm-cfg-movement-override">
-          <input type="checkbox" id="cm-cfg-override-overland" ${cfg.overrideOverland ? "checked" : ""} />
-          <span>Fixed Maximum — overrides derived calculation</span>
-        </label>
-      </div>
-      <div class="cm-cfg-movement-block">
-        <div class="cm-cfg-movement-block-hdr">Exploration Movement</div>
-        ${_pmDerivedFieldRowHtml(explorationDerived, true)}
-        <label class="cm-cfg-label-color-row cm-cfg-movement-override">
-          <input type="checkbox" id="cm-cfg-override-exploration" ${cfg.overrideExploration ? "checked" : ""} />
-          <span>Fixed Maximum — overrides derived calculation</span>
-        </label>
+      <div class="cm-cfg-movement-table">
+        <div class="cm-cfg-movement-col-hdrs">
+          <span class="cm-cfg-col-hdr-cell cm-cfg-col-hdr-deriv">Value Type</span>
+          <i class="fa-solid fa-circle-info cm-cfg-col-info cm-cfg-col-hdr-color" title="Color — accent colour shown in the party panel"></i>
+          <span class="cm-cfg-col-hdr-cell cm-cfg-col-hdr-label">Movement Type</span>
+          <div class="cm-cfg-col-hdr-paths">
+            <span class="cm-cfg-col-hdr-cell cm-cfg-col-hdr-path">Movement Attribute</span>
+            <i class="fa-solid fa-circle-info cm-cfg-col-info cm-cfg-col-hdr-inspect" title="Attribute Selector — browse and pick an attribute path from a live token on the canvas"></i>
+          </div>
+          <i class="fa-solid fa-circle-info cm-cfg-col-info cm-cfg-col-hdr-override" title="Override — tick to use a fixed maximum value instead of the derived calculation"></i>
+        </div>
+        ${_pmDerivedFieldRowHtml(overlandDerived,    true, `<input type="checkbox" id="cm-cfg-override-overland"    class="cm-cfg-override-cb" ${cfg.overrideOverland    ? "checked" : ""} title="Fixed Maximum — overrides derived calculation" />`)}
+        ${_pmDerivedFieldRowHtml(explorationDerived, true, `<input type="checkbox" id="cm-cfg-override-exploration" class="cm-cfg-override-cb" ${cfg.overrideExploration ? "checked" : ""} title="Fixed Maximum — overrides derived calculation" />`)}
+        ${_pmDerivedFieldRowHtml(combatDerived,      true, `<input type="checkbox" id="cm-cfg-override-combat"      class="cm-cfg-override-cb" ${cfg.overrideCombat      ? "checked" : ""} title="Fixed Maximum — overrides derived calculation" />`)}
       </div>
     </div>
     <div class="cm-cfg-section">
@@ -1197,12 +1217,14 @@ function _pmOpenConfigDialog() {
           const restRestoresMovement = root.querySelector("#cm-cfg-rest-movement")?.checked ?? true;
           const overrideOverland     = root.querySelector("#cm-cfg-override-overland")?.checked ?? false;
           const overrideExploration  = root.querySelector("#cm-cfg-override-exploration")?.checked ?? false;
+          const overrideCombat       = root.querySelector("#cm-cfg-override-combat")?.checked ?? false;
           const existing = getPartyConfig();
           await savePartyConfig({
             trackedFields: newTracked, derivedFields: newDerived, labelColor, statFontSize,
-            restMacro, restRestoresMovement, overrideOverland, overrideExploration,
+            restMacro, restRestoresMovement, overrideOverland, overrideExploration, overrideCombat,
             overlandMax:    existing.overlandMax    ?? "",
             explorationMax: existing.explorationMax ?? "",
+            combatMax:      existing.combatMax      ?? "",
           });
           _pmRenderMembers();
           _pmRenderToken();
@@ -1213,6 +1235,16 @@ function _pmOpenConfigDialog() {
     },
     default: "save",
   }, { classes: ["cm-config-dialog-app"], width: 540 });
+
+  // Lower Campaign Overview behind the dialog while it's open
+  const coEl = CO.panelEl;
+  if (coEl) coEl.style.zIndex = "50";
+  const _restoreCOZ = (app) => {
+    if (app !== d) return;
+    if (coEl) coEl.style.zIndex = "";
+    Hooks.off("closeDialog", _restoreCOZ);
+  };
+  Hooks.on("closeDialog", _restoreCOZ);
 
   d.render(true);
 

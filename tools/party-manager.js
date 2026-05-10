@@ -36,11 +36,29 @@ export async function savePartyConfig(cfg)   { return game.settings.set(MODULE_I
 
 export function newPartyId() { return foundry.utils.randomID(8); }
 
-/** Deep property read from an Actor document using a dot-path. */
+/** Deep property read from an Actor document using a dot-path or arithmetic formula.
+ *  Formula syntax: wrap each path in parens, use standard operators outside them.
+ *  Examples: "(system.movement.walk) / 2"  or  "(system.str) + (system.dex)"
+ */
 export function getActorStat(actor, path) {
   if (!actor || !path?.trim()) return null;
-  const val = foundry.utils.getProperty(actor, path);
+  const trimmed = path.trim();
+  if (/[+\-*/()]/.test(trimmed)) return _evalActorFormula(actor, trimmed);
+  const val = foundry.utils.getProperty(actor, trimmed);
   return val ?? null;
+}
+
+function _evalActorFormula(actor, formula) {
+  const expr = formula.replace(/\(([^)]+)\)/g, (_, p) =>
+    Number(foundry.utils.getProperty(actor, p.trim()) ?? 0)
+  );
+  // Whitelist: digits, operators, parens, decimal point, whitespace only
+  if (!/^[\d\s+\-*/.()]+$/.test(expr)) return null;
+  try {
+    // eslint-disable-next-line no-new-func
+    const result = Function(`"use strict"; return (${expr})`)();
+    return typeof result === "number" && isFinite(result) ? result : null;
+  } catch { return null; }
 }
 
 /**
