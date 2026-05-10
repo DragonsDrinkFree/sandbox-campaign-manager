@@ -2387,6 +2387,10 @@
   gap: 4px;
   flex-wrap: nowrap;
 }
+.cm-cfg-field-top .cm-cfg-type {
+  flex-grow: 0.4;
+  width: 60px;
+}
 
 /* Wrap the field-row and drag handle in a flex row */
 .cm-cfg-field-row {
