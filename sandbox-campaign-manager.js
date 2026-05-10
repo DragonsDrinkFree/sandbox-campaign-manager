@@ -358,8 +358,8 @@ Hooks.on("refreshToken", (token) => {
   } else {
     const entry   = resolveExplMax(actor.id);
     budgetMax       = entry.max > 0 ? entry.max : null;
-    budgetRemaining = budgetMax !== null ? Math.max(0, entry.max - entry.used - dist) : null;
-    wouldExceed     = budgetMax !== null && dist > Math.max(0, entry.max - entry.used);
+    budgetRemaining = budgetMax !== null ? (entry.max - entry.used - dist) : null;
+    wouldExceed     = budgetMax !== null && dist > (entry.max - entry.used);
   }
 
   // Position HUD at upper-right corner of the dragged token
@@ -372,9 +372,9 @@ Hooks.on("refreshToken", (token) => {
 
   if (budgetMax !== null) {
     const afterRemaining = isInCombatMode()
-      ? Math.max(0, budgetMax - dist)
+      ? (budgetMax - dist)
       : budgetRemaining;
-    hud.textContent = `(${afterRemaining}/${budgetMax})`;
+    hud.textContent = `(${Math.round(afterRemaining)}/${budgetMax})`;
   } else {
     hud.textContent = `−${dist} ft`;
   }
