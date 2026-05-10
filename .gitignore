@@ -1,4 +1,3 @@
-Roadmap
 packs/sandbox-campaign-manager-guide/*.ldb
 packs/sandbox-campaign-manager-guide/CURRENT
 packs/sandbox-campaign-manager-guide/LOCK
@@ -7,4 +6,5 @@ packs/sandbox-campaign-manager-guide/MANIFEST-*
 packs/sandbox-campaign-manager-guide/*.log
 packs/sandbox-campaign-manager-guide/LOG.old
 
-Plan_Information
+
+Reference/*
