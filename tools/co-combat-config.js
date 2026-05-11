@@ -269,7 +269,7 @@ function _openCombatConfig() {
       cancel: { label: game.i18n.localize("CM.Config.Cancel"), icon: '<i class="fa-solid fa-times"></i>' },
     },
     default: "save",
-  }, { classes: ["cm-config-dialog-app"], width: 780, height: 500, resizable: true });
+  }, { classes: ["cm-config-dialog-app", "cm-combat-cfg-app"], width: 780, height: 500, resizable: true });
 
   dlg.render(true);
 
