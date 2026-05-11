@@ -271,6 +271,7 @@ export function getPartyExplorationStats(party) {
 
 export async function syncExplorationTurnStart() {
   if (!game.user.isGM) return;
+  if (!game.ready) return;   // world-level settings writes are not allowed before ready
   const current = game.settings.get(MODULE_ID, "explorationTurnStart") ?? 0;
   if (current === 0) {
     await game.settings.set(MODULE_ID, "explorationTurnStart", game.time.worldTime);

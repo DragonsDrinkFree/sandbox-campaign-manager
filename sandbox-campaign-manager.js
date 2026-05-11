@@ -283,6 +283,9 @@ Hooks.once("ready", async () => {
 
   await runMigrationsIfNeeded();
   _prevActivePartyId = getActivePartyId();
+  // syncExplorationTurnStart guards against pre-ready writes; call again now that game is ready
+  // to handle the initial-load case where canvasReady fires before ready.
+  if (_isExplorationScene()) syncExplorationTurnStart();
   if (_isOverlandScene()) { game.settings.set(MODULE_ID, "trackerActive", true); _startTracker(); }
   startEncounterWatcher({
     getResolvedConfig,
