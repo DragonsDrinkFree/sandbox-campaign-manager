@@ -528,10 +528,12 @@ function _openConfig() {
   const existing = document.getElementById("cm-co-config-dialog");
   if (existing) { existing.remove(); return; }
 
-  const journalId   = game.settings.get(MODULE_ID, "campaignJournalId") ?? "";
-  const journal     = journalId ? game.journal.get(journalId) : null;
-  const journalName = journal?.name ?? (journalId ? `(ID: ${journalId})` : "");
-  const tabCfg      = _getTabConfig();
+  const journalId      = game.settings.get(MODULE_ID, "campaignJournalId") ?? "";
+  const journal        = journalId ? game.journal.get(journalId) : null;
+  const journalName    = journal?.name ?? (journalId ? `(ID: ${journalId})` : "");
+  const tabCfg         = _getTabConfig();
+  const hoursPerDay    = game.settings.get(MODULE_ID, "hoursPerDay")    ?? 24;
+  const minutesPerTurn = game.settings.get(MODULE_ID, "minutesPerTurn") ?? 10;
 
   const tabRowsHTML = tabCfg.order.map(tabId => `
     <li class="cm-co-cfg-tab-item" data-tab="${tabId}" draggable="true">
@@ -581,7 +583,21 @@ function _openConfig() {
       </div>
 
       <div class="cm-co-cfg-group">
-        <label class="cm-co-cfg-label">Tabs</label>
+        <label class="cm-co-cfg-label">${game.i18n.localize("CM.Settings.TimeManagement")}</label>
+        <div class="cm-co-cfg-field-row">
+          <span class="cm-co-cfg-field-label">${game.i18n.localize("CM.Settings.HoursPerDay")}</span>
+          <input id="cm-co-cfg-hours-per-day" class="cm-co-cfg-number" type="number" min="1" max="48" step="1" value="${hoursPerDay}">
+        </div>
+        <div class="cm-co-cfg-hint-row">${game.i18n.localize("CM.Settings.HoursPerDayHint")}</div>
+        <div class="cm-co-cfg-field-row" style="margin-top:6px;">
+          <span class="cm-co-cfg-field-label">${game.i18n.localize("CM.Settings.MinutesPerTurn")}</span>
+          <input id="cm-co-cfg-minutes-per-turn" class="cm-co-cfg-number" type="number" min="1" max="60" step="1" value="${minutesPerTurn}">
+        </div>
+        <div class="cm-co-cfg-hint-row">${game.i18n.localize("CM.Settings.MinutesPerTurnHint")}</div>
+      </div>
+
+      <div class="cm-co-cfg-group">
+        <label class="cm-co-cfg-label">Campaign Overview Window: Tabs</label>
         <div class="cm-co-cfg-hint-row" style="margin-bottom:4px;">Drag to reorder · Check to show</div>
         <ul class="cm-co-cfg-tabs-list" id="cm-co-cfg-tabs-list">
           ${tabRowsHTML}
@@ -663,6 +679,12 @@ function _openConfig() {
   dialog.querySelector("#cm-co-cfg-save").addEventListener("click", async () => {
     const id = uuidInput.value.trim();
     await game.settings.set(MODULE_ID, "campaignJournalId", id);
+
+    // Save time management
+    const hpd = Math.max(1, Math.min(48, parseInt(dialog.querySelector("#cm-co-cfg-hours-per-day").value)  || 24));
+    const mpt = Math.max(1, Math.min(60, parseInt(dialog.querySelector("#cm-co-cfg-minutes-per-turn").value) || 10));
+    await game.settings.set(MODULE_ID, "hoursPerDay",    hpd);
+    await game.settings.set(MODULE_ID, "minutesPerTurn", mpt);
 
     // Save tab order + visibility
     const tabOrder  = [...tabList.querySelectorAll("li[data-tab]")].map(li => li.dataset.tab);

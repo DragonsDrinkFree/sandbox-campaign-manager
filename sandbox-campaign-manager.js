@@ -4,6 +4,7 @@
    ============================================================ */
 
 import { refreshCampaignOverview, toggleCampaignOverview, closeCampaignOverview, CampaignConfigApp } from "./tools/campaign-overview.js";
+import { CombatModeConfigApp } from "./tools/co-combat-config.js";
 import { addSessionNote, getActiveSession } from "./tools/co-sessions.js";
 import { startTracker, stopTracker }                     from "./tools/token-tracker.js";
 import { toggleMapManagerUI, refreshPanelLists, closeMapManagerUI,
@@ -49,31 +50,19 @@ import {
   applyAutoVision,
 } from "./tools/map-manager.js";
 
+// ── Onboarding version ────────────────────────────────────────────────────────
+// Bump this string when new onboarding content is added. Leave it alone for
+// patch releases that don't introduce new guided features.
+const ONBOARDING_VERSION = "0.6.1";
+
 // ── Settings ──────────────────────────────────────────────────────────────────
 
 Hooks.once("init", () => {
-  // ── Configure Settings (config: true — visible in the settings UI) ───────────
-  // ── Time Management settings ──────────────────────────────────────────────
   game.settings.register(MODULE_ID, "hoursPerDay", {
-    name:  "CM.Settings.HoursPerDay",
-    hint:  "CM.Settings.HoursPerDayHint",
-    group: "CM.Settings.TimeManagement",
-    scope:   "world",
-    config:  true,
-    type:    Number,
-    default: 24,
-    range:   { min: 1, max: 48, step: 1 },
+    scope: "world", config: false, type: Number, default: 24,
   });
-
   game.settings.register(MODULE_ID, "minutesPerTurn", {
-    name:  "CM.Settings.MinutesPerTurn",
-    hint:  "CM.Settings.MinutesPerTurnHint",
-    group: "CM.Settings.TimeManagement",
-    scope:   "world",
-    config:  true,
-    type:    Number,
-    default: 10,
-    range:   { min: 1, max: 60, step: 1 },
+    scope: "world", config: false, type: Number, default: 10,
   });
 
   game.settings.register(MODULE_ID, "turnTrackerCount", {
@@ -135,17 +124,28 @@ Hooks.once("init", () => {
   game.settings.register(MODULE_ID, "explorationTurnStart", {
     scope: "world", config: false, type: Number, default: 0,
   });
-  game.settings.register(MODULE_ID, "firstRunComplete", {
-    scope: "world", config: false, type: Boolean, default: false,
+  game.settings.register(MODULE_ID, "onboardingVersion", {
+    scope: "world", config: false, type: String, default: "",
+  });
+  game.settings.register(MODULE_ID, "combatModeConfig", {
+    scope: "world", config: false, type: Object, default: {},
   });
 
   // ── Settings menus ───────────────────────────────────────────────────────────
   game.settings.registerMenu(MODULE_ID, "campaignConfiguration", {
     name:       "CM.Settings.CampaignConfiguration",
     label:      "CM.CampaignOverview.ConfigureButton",
-    hint:       "CM.CampaignOverview.JournalHint",
+    hint:       "CM.CampaignOverview.ConfigureHint",
     icon:       "fa-solid fa-book-open",
     type:       CampaignConfigApp,
+    restricted: false,
+  });
+  game.settings.registerMenu(MODULE_ID, "combatModeConfiguration", {
+    name:       "CM.CombatConfig.MenuName",
+    label:      "CM.CombatConfig.MenuLabel",
+    hint:       "CM.CombatConfig.MenuHint",
+    icon:       "fa-solid fa-swords",
+    type:       CombatModeConfigApp,
     restricted: false,
   });
 
@@ -267,7 +267,7 @@ function _setTrackerActive(active) {
 }
 
 async function _runFirstTimeSetup() {
-  await game.settings.set(MODULE_ID, "firstRunComplete", true);
+  await game.settings.set(MODULE_ID, "onboardingVersion", ONBOARDING_VERSION);
 
   let journalName = null;
   const existingId = game.settings.get(MODULE_ID, "campaignJournalId") ?? "";
@@ -328,7 +328,7 @@ Hooks.once("ready", async () => {
   };
 
   await runMigrationsIfNeeded();
-  if (game.user.isGM && !game.settings.get(MODULE_ID, "firstRunComplete")) {
+  if (game.user.isGM && game.settings.get(MODULE_ID, "onboardingVersion") !== ONBOARDING_VERSION) {
     await _runFirstTimeSetup();
   }
   _prevActivePartyId = getActivePartyId();
