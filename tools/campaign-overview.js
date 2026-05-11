@@ -28,6 +28,17 @@ import { renderCombatTab, setupCombatHooks, teardownCombatHooks } from "./co-com
 import { getCurrentLevelCells } from "./exploration-painter.js";
 import { migrateEncounterEntry } from "./encounter-ui.js";
 
+// ── Settings menu wrapper ─────────────────────────────────────────────────────
+
+export class CampaignConfigApp extends FormApplication {
+  static get defaultOptions() {
+    return foundry.utils.mergeObject(super.defaultOptions, { title: "Campaign Configuration" });
+  }
+  render() { _openConfig(); return this; }
+  async _updateObject() {}
+  getData() { return {}; }
+}
+
 // ── Tab config ────────────────────────────────────────────────────────────────
 
 const _ALL_TABS = ["sessions", "party", "location"];
@@ -183,9 +194,6 @@ function _ensurePanel() {
         ${game.i18n.localize("CM.CampaignOverview.Title")}
       </span>
       <div class="cm-header-actions">
-        <button id="cm-co-config-btn" title="${game.i18n.localize("CM.CampaignOverview.Configure")}">
-          <i class="fa-solid fa-gear"></i>
-        </button>
         <button id="cm-co-close-btn" title="${game.i18n.localize("CM.CampaignOverview.Close")}">
           <i class="fa-solid fa-xmark"></i>
         </button>
@@ -362,9 +370,6 @@ function _renderTrackerBar(panel, count) {
 function _bindEvents(el) {
   // Close
   el.querySelector("#cm-co-close-btn").addEventListener("click", () => _hide());
-
-  // Config gear
-  el.querySelector("#cm-co-config-btn").addEventListener("click", () => _openConfig());
 
   // Tab switching
   el.querySelector("#cm-co-tab-bar").addEventListener("click", (e) => {
@@ -554,6 +559,7 @@ function _openConfig() {
     </div>
     <div class="cm-co-config-body">
       <div class="cm-co-cfg-group">
+        <div class="cm-co-cfg-note">${game.i18n.localize("CM.CampaignOverview.JournalNote")}</div>
         <label class="cm-co-cfg-label">${game.i18n.localize("CM.CampaignOverview.CampaignJournal")}</label>
         <div class="cm-co-cfg-row">
           <input id="cm-co-cfg-journal-uuid"
@@ -563,6 +569,9 @@ function _openConfig() {
             value="${journalId}">
           <button id="cm-co-cfg-journal-browse" class="cm-co-cfg-icon-btn" title="${game.i18n.localize("CM.CampaignOverview.BrowseJournals")}">
             <i class="fa-solid fa-eye"></i>
+          </button>
+          <button id="cm-co-cfg-journal-create" class="cm-co-cfg-icon-btn" title="${game.i18n.localize("CM.CampaignOverview.CreateJournal")}">
+            <i class="fa-solid fa-plus"></i>
           </button>
         </div>
         <div id="cm-co-cfg-journal-name" class="cm-co-cfg-name-hint">
@@ -617,6 +626,15 @@ function _openConfig() {
   dialog.querySelector("#cm-co-cfg-journal-browse").addEventListener("click", (e) => {
     e.stopPropagation();
     _openJournalPicker(dialog, uuidInput, _previewJournal);
+  });
+
+  // Create new journal
+  dialog.querySelector("#cm-co-cfg-journal-create").addEventListener("click", async () => {
+    const doc = await JournalEntry.create({ name: "Campaign Journal" });
+    if (doc) {
+      uuidInput.value = doc.id;
+      _previewJournal(doc.id);
+    }
   });
 
   // Tab drag-to-reorder

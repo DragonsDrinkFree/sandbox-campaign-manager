@@ -5,7 +5,8 @@
       "HoursPerDay": "Hours Per Day",
       "HoursPerDayHint": "Default number of in-game hours in a day. Used by encounter tables and daily checks.",
       "MinutesPerTurn": "Minutes Per Turn",
-      "MinutesPerTurnHint": "Number of in-game minutes per exploration turn. Used by turn-based encounter checks in exploration scenes."
+      "MinutesPerTurnHint": "Number of in-game minutes per exploration turn. Used by turn-based encounter checks in exploration scenes.",
+      "CampaignConfiguration": "Campaign Configuration"
     },
     "Controls": {
       "CampaignMaster": "Campaign Manager",
@@ -237,6 +238,9 @@
       "JournalPlaceholder": "Journal ID or drag a journal here\u2026",
       "JournalHint": "Drag a journal entry from the sidebar to link it, or paste its ID.",
       "BrowseJournals": "Browse journals",
+      "CreateJournal": "Create new Campaign Journal",
+      "JournalNote": "The campaign Journal will store session notes for different Adventuring Parties. This is required for tracking Party's and Session Notes",
+      "ConfigureButton": "Configure",
       "JournalPickerTitle": "Select a Journal",
       "JournalPickerFilter": "Filter\u2026",
       "JournalPickerLink": "Link this journal",
@@ -271,6 +275,13 @@
       "EditNote": "Edit note",
       "DeleteNote": "Delete note",
       "DeltaTitle": "Time elapsed since session start"
+    },
+    "Onboarding": {
+      "Title":          "Welcome to the Sandbox Campaign Manager",
+      "Welcome":        "Welcome to the <strong>Sandbox Campaign Manager</strong>.",
+      "JournalCreated": "Created Campaign Journal at: <strong>{name}</strong>",
+      "JournalHint":    "This will be used by default to store session information. This journal can be re-assigned in Game Settings.",
+      "GotIt":          "Got It"
     },
     "CombatMode": {
       "Label": "Combat Mode"

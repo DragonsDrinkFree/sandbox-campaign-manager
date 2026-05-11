@@ -3,7 +3,7 @@
    FoundryVTT V13 — Entry point
    ============================================================ */
 
-import { refreshCampaignOverview, toggleCampaignOverview, closeCampaignOverview } from "./tools/campaign-overview.js";
+import { refreshCampaignOverview, toggleCampaignOverview, closeCampaignOverview, CampaignConfigApp } from "./tools/campaign-overview.js";
 import { addSessionNote, getActiveSession } from "./tools/co-sessions.js";
 import { startTracker, stopTracker }                     from "./tools/token-tracker.js";
 import { toggleMapManagerUI, refreshPanelLists, closeMapManagerUI,
@@ -135,6 +135,19 @@ Hooks.once("init", () => {
   game.settings.register(MODULE_ID, "explorationTurnStart", {
     scope: "world", config: false, type: Number, default: 0,
   });
+  game.settings.register(MODULE_ID, "firstRunComplete", {
+    scope: "world", config: false, type: Boolean, default: false,
+  });
+
+  // ── Settings menus ───────────────────────────────────────────────────────────
+  game.settings.registerMenu(MODULE_ID, "campaignConfiguration", {
+    name:       "CM.Settings.CampaignConfiguration",
+    label:      "CM.CampaignOverview.ConfigureButton",
+    hint:       "CM.CampaignOverview.JournalHint",
+    icon:       "fa-solid fa-book-open",
+    type:       CampaignConfigApp,
+    restricted: false,
+  });
 
   // ── Keybindings ─────────────────────────────────────────────────────────────
   game.keybindings.register(MODULE_ID, "toggleCampaignOverview", {
@@ -253,6 +266,39 @@ function _setTrackerActive(active) {
   if (active) _startTracker(); else stopTracker();
 }
 
+async function _runFirstTimeSetup() {
+  await game.settings.set(MODULE_ID, "firstRunComplete", true);
+
+  let journalName = null;
+  const existingId = game.settings.get(MODULE_ID, "campaignJournalId") ?? "";
+  if (!existingId) {
+    const doc = await JournalEntry.create({ name: "Campaign Journal" });
+    if (doc) {
+      await game.settings.set(MODULE_ID, "campaignJournalId", doc.id);
+      journalName = doc.name;
+    }
+  }
+
+  const journalLine = journalName ? `
+    <li>
+      ${game.i18n.format("CM.Onboarding.JournalCreated", { name: journalName })}
+      <p class="cm-onboarding-hint">${game.i18n.localize("CM.Onboarding.JournalHint")}</p>
+    </li>` : "";
+
+  new Dialog({
+    title: game.i18n.localize("CM.Onboarding.Title"),
+    content: `
+      <div class="cm-onboarding">
+        <p>${game.i18n.localize("CM.Onboarding.Welcome")}</p>
+        <ul>${journalLine}</ul>
+      </div>`,
+    buttons: {
+      ok: { label: game.i18n.localize("CM.Onboarding.GotIt"), icon: '<i class="fa-solid fa-check"></i>' },
+    },
+    default: "ok",
+  }).render(true);
+}
+
 Hooks.once("ready", async () => {
   console.debug("SCM | Ready.");
 
@@ -282,6 +328,9 @@ Hooks.once("ready", async () => {
   };
 
   await runMigrationsIfNeeded();
+  if (game.user.isGM && !game.settings.get(MODULE_ID, "firstRunComplete")) {
+    await _runFirstTimeSetup();
+  }
   _prevActivePartyId = getActivePartyId();
   // syncExplorationTurnStart guards against pre-ready writes; call again now that game is ready
   // to handle the initial-load case where canvasReady fires before ready.
