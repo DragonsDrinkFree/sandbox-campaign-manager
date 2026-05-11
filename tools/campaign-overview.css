@@ -1442,3 +1442,160 @@
   color: #6a7a9a;
   font-family: monospace;
 }
+
+/* ── Combat tab ── */
+.cm-co-combat-layout {
+  display: flex;
+  gap: 6px;
+  height: 100%;
+  overflow: hidden;
+  padding: 6px;
+  box-sizing: border-box;
+}
+.cm-co-combat-left {
+  width: 210px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.cm-co-combat-right {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid #2a2a2a;
+  border-radius: 4px;
+  background: #141414;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* ── Combatant list ── */
+.cm-co-combatant-list {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.cm-co-combat-empty {
+  font-size: 11px;
+  color: #555;
+  padding: 8px 4px;
+  text-align: center;
+}
+.cm-co-combatant-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 4px;
+  border-radius: 3px;
+}
+.cm-co-combatant-row.cm-friendly { background: rgba(74, 184, 200, 0.08); }
+.cm-co-combatant-row.cm-neutral  { background: rgba(200, 168, 64, 0.08); }
+.cm-co-combatant-row.cm-hostile  { background: rgba(200, 72, 72, 0.08); }
+.cm-co-combatant-row.cm-co-combatant-active   { background: #162030; }
+.cm-co-combatant-row.cm-co-combatant-defeated { opacity: 0.4; }
+
+/* Initiative value carries the disposition color as the primary visual cue */
+.cm-co-combatant-init {
+  width: 22px;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+.cm-co-combatant-row.cm-friendly .cm-co-combatant-init { color: #4ab8c8; }
+.cm-co-combatant-row.cm-neutral  .cm-co-combatant-init { color: #c8a840; }
+.cm-co-combatant-row.cm-hostile  .cm-co-combatant-init { color: #c84848; }
+.cm-co-combatant-img {
+  width: 26px;
+  height: 26px;
+  border-radius: 3px;
+  object-fit: cover;
+  border: 1px solid #333;
+  flex-shrink: 0;
+}
+.cm-co-combatant-name {
+  flex: 1;
+  font-size: 12px;
+  color: #ccc;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── Grouped initiative ── */
+.cm-co-combat-group {
+  border: 1px solid #252525;
+  border-radius: 4px;
+  margin-bottom: 3px;
+  overflow: hidden;
+}
+.cm-co-combat-group-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px;
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 11px;
+  color: #888;
+}
+.cm-co-combat-group-init {
+  width: 22px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: #ccc;
+  flex-shrink: 0;
+}
+.cm-co-combat-group-name { flex: 1; }
+.cm-co-combat-group-members {
+  padding: 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* ── Combatant row interactivity ── */
+.cm-co-combatant-row { cursor: pointer; }
+.cm-co-combatant-row:hover { filter: brightness(1.25); }
+.cm-co-combatant-row.cm-co-combatant-selected {
+  outline: 1px solid rgba(255, 255, 255, 0.18);
+  filter: brightness(1.3);
+}
+
+/* ── Right-pane detail header ── */
+.cm-co-combat-detail-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-bottom: 1px solid #242424;
+  flex-shrink: 0;
+}
+.cm-co-combat-detail-portrait {
+  width: 54px;
+  height: 54px;
+  border-radius: 4px;
+  object-fit: cover;
+  border: 1px solid #383838;
+  flex-shrink: 0;
+}
+.cm-co-combat-detail-name {
+  font-size: 15px;
+  font-weight: 600;
+  color: #ddd;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cm-co-combat-detail-empty {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  color: #3a3a3a;
+}

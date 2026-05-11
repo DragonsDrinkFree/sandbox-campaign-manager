@@ -8,7 +8,8 @@ export const CO = {
   activeTab:        "sessions",
   activeSessionId:  null,   // currently selected session ID
   noteFilter:       "",     // current note filter string
-  _settingHookId:  null,
+  _settingHookId:    null,
+  _combatTabHookId:  null,
   // Party tab hooks
   party: {
     timeHookId:       null,

@@ -240,7 +240,8 @@
       "JournalPickerTitle": "Select a Journal",
       "JournalPickerFilter": "Filter\u2026",
       "JournalPickerLink": "Link this journal",
-      "JournalPickerEmpty": "No journal entries found."
+      "JournalPickerEmpty": "No journal entries found.",
+      "TabCombat": "Combat"
     },
     "ExplorationMovement": {
       "PartyWarning": "Your speed exceeds the party's. If you continue you will leave them behind.",

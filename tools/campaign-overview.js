@@ -23,7 +23,8 @@ import {
 import {
   renderPartyTab, pmRender, setupPartyHooks, teardownPartyHooks,
 } from "./co-party.js";
-import { getExplorationConfig, getZones, getRooms } from "./exploration-manager.js";
+import { getExplorationConfig, getZones, getRooms, isInCombatMode } from "./exploration-manager.js";
+import { renderCombatTab, setupCombatHooks, teardownCombatHooks } from "./co-combat.js";
 import { getCurrentLevelCells } from "./exploration-painter.js";
 import { migrateEncounterEntry } from "./encounter-ui.js";
 
@@ -120,6 +121,11 @@ function _show() {
     _renderTrackerBar(CO.panelEl);
   });
 
+  _updateCombatTab(el);
+  CO._combatTabHookId = Hooks.on("cm:combatModeChanged", () => {
+    if (CO.visible && CO.panelEl) _updateCombatTab(CO.panelEl);
+  });
+
   CO._settingHookId = Hooks.on("updateSetting", (setting) => {
     if (!CO.visible) return;
     if (setting.key === `${MODULE_ID}.activePartyId`) {
@@ -141,6 +147,10 @@ function _show() {
 function _hide() {
   if (CO.panelEl) CO.panelEl.style.display = "none";
   CO.visible = false;
+  if (CO._combatTabHookId !== null) {
+    Hooks.off("cm:combatModeChanged", CO._combatTabHookId);
+    CO._combatTabHookId = null;
+  }
   if (CO._settingHookId !== null) {
     Hooks.off("updateSetting", CO._settingHookId);
     CO._settingHookId = null;
@@ -224,6 +234,10 @@ function _ensurePanel() {
         <i class="fa-solid fa-map-location-dot"></i>
         Location
       </button>
+      <button class="cm-co-tab" data-tab="combat" style="display:none">
+        <i class="fa-solid fa-swords"></i>
+        ${game.i18n.localize("CM.CampaignOverview.TabCombat")}
+      </button>
     </div>
 
     <!-- ── Tab content ── -->
@@ -231,6 +245,7 @@ function _ensurePanel() {
       <div class="cm-co-tab-panel" id="cm-co-panel-sessions"></div>
       <div class="cm-co-tab-panel cm-co-tab-panel--party" id="cm-co-panel-party" style="display:none;"></div>
       <div class="cm-co-tab-panel cm-co-tab-panel--location" id="cm-co-panel-location" style="display:none;"></div>
+      <div class="cm-co-tab-panel cm-co-tab-panel--combat" id="cm-co-panel-combat" style="display:none;"></div>
     </div>
 
     <!-- ── Resize handle ── -->
@@ -457,6 +472,7 @@ function _switchTab(el, tab) {
   // Teardown listeners for whichever special tabs were active
   teardownLocListeners();
   teardownPartyHooks();
+  teardownCombatHooks();
 
   // Update button states
   el.querySelectorAll(".cm-co-tab").forEach(btn => {
@@ -475,6 +491,28 @@ function _switchTab(el, tab) {
   if (tab === "location") {
     renderLocationTab(el.querySelector("#cm-co-panel-location"));
     setupLocListeners();
+  }
+  if (tab === "combat") {
+    const combatPanel = el.querySelector("#cm-co-panel-combat");
+    renderCombatTab(combatPanel);
+    setupCombatHooks(combatPanel);
+  }
+}
+
+function _updateCombatTab(el) {
+  const active = isInCombatMode();
+  const btn = el.querySelector('[data-tab="combat"]');
+  if (!btn) return;
+
+  btn.style.display = active ? "" : "none";
+
+  if (!active && CO.activeTab === "combat") {
+    CO.activeTab = "sessions";
+    _switchTab(el, "sessions");
+  }
+  if (active && CO.activeTab !== "combat") {
+    CO.activeTab = "combat";
+    _switchTab(el, "combat");
   }
 }
 
