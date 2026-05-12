@@ -1694,6 +1694,110 @@
   flex-shrink: 0;
 }
 
+/* ── Combat detail: status effects row ── */
+.cm-co-status-effects-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px 8px;
+  border-bottom: 1px solid #1e1e1e;
+  flex-shrink: 0;
+}
+.cm-co-status-add-btn {
+  background: #252525;
+  border: 1px solid #3a3a3a;
+  border-radius: 3px;
+  color: #888;
+  cursor: pointer;
+  font-size: 15px;
+  line-height: 1;
+  padding: 1px 5px;
+  flex-shrink: 0;
+}
+.cm-co-status-add-btn:hover {
+  background: #333;
+  color: #ccc;
+}
+.cm-co-status-icons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.cm-co-status-icon {
+  width: 22px;
+  height: 22px;
+  border-radius: 3px;
+  border: 1px solid #2a2a2a;
+  cursor: pointer;
+  opacity: 0.8;
+  object-fit: contain;
+}
+.cm-co-status-icon:hover {
+  opacity: 1;
+  border-color: #666;
+}
+
+/* ── Status picker dialog ── */
+.cm-co-status-picker-wrap {
+  display: flex;
+  flex-direction: column;
+}
+.cm-co-status-picker-search-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px 5px;
+  border-bottom: 1px solid #2a2a2a;
+}
+.cm-co-status-picker-search-row i {
+  color: #555;
+  font-size: 12px;
+  flex-shrink: 0;
+}
+.cm-co-status-picker-search-row input {
+  flex: 1;
+  background: #111;
+  border: 1px solid #333;
+  border-radius: 3px;
+  color: #ccc;
+  font-size: 12px;
+  padding: 3px 6px;
+}
+.cm-co-status-picker-search-row input:focus {
+  outline: none;
+  border-color: #555;
+}
+.cm-co-status-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 8px;
+}
+.cm-co-status-picker-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 4px;
+  border: 2px solid transparent;
+  cursor: pointer;
+  opacity: 0.4;
+  object-fit: contain;
+  background: #1a1a1a;
+}
+.cm-co-status-picker-icon.active {
+  border-color: #5a9a6a;
+  opacity: 1;
+}
+.cm-co-status-picker-icon:hover {
+  opacity: 0.85;
+  border-color: #555;
+}
+.cm-co-status-picker-icon.active:hover {
+  border-color: #4a8a5a;
+  opacity: 1;
+}
+
 /* ── Combat Mode Config dialog ── */
 
 /* Layout overrides scoped to combat config only (cm-combat-cfg-app) */

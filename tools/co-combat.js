@@ -12,6 +12,7 @@ import { getCombatModeConfig } from "./co-combat-config.js";
 
 const _hooks = [];              // { event, id } pairs
 let _selectedCombatantId = null;
+let _statusPickerDlg      = null;
 
 // ── Hook lifecycle ────────────────────────────────────────────────────────────
 
@@ -32,6 +33,8 @@ export function teardownCombatHooks() {
   for (const { event, id } of _hooks) Hooks.off(event, id);
   _hooks.length = 0;
   _selectedCombatantId = null;
+  _statusPickerDlg?.close();
+  _statusPickerDlg = null;
 }
 
 // ── Render entry point ────────────────────────────────────────────────────────
@@ -109,6 +112,7 @@ function _renderCombatDetail(panel) {
     </div>`;
 
   if (actor) {
+    html += _buildStatusHtml(actor);
     const cfg        = getCombatModeConfig();
     const typeFields = cfg[actor.type]?.fields ?? [];
     html += _buildDetailFieldsHtml(actor, typeFields);
@@ -116,7 +120,10 @@ function _renderCombatDetail(panel) {
 
   pane.innerHTML = html;
 
-  if (actor) _bindDetailInteractivity(pane, actor);
+  if (actor) {
+    _bindDetailInteractivity(pane, actor, panel);
+    _bindStatusInteractivity(pane, actor, panel);
+  }
 }
 
 // ── Field rendering ───────────────────────────────────────────────────────────
@@ -173,9 +180,139 @@ function _renderDetailField(actor, f) {
     </div>`;
 }
 
+// ── Status effects row ────────────────────────────────────────────────────────
+
+function _buildStatusHtml(actor) {
+  const activeIds = actor.statuses ?? new Set();
+  const icons = [...activeIds].map(id => {
+    const cfg = CONFIG.statusEffects.find(s => s.id === id);
+    if (!cfg) return "";
+    const label = game.i18n.localize(cfg.name ?? id);
+    return `<img class="cm-co-status-icon" src="${escHtml(cfg.img ?? "")}"
+      title="${escHtml(label)}" data-status-id="${id}">`;
+  }).join("");
+
+  const pickerOpen = _statusPickerDlg?.rendered ?? false;
+  return `<div class="cm-co-status-effects-row">
+    <button class="cm-co-status-add-btn" type="button" title="Add/remove status effects">${pickerOpen ? "−" : "+"}</button>
+    <div class="cm-co-status-icons">${icons}</div>
+  </div>`;
+}
+
+function _bindStatusInteractivity(pane, actor, panel) {
+  pane.querySelector(".cm-co-status-add-btn")?.addEventListener("click", (e) => {
+    if (_statusPickerDlg?.rendered) { _statusPickerDlg.close(); return; }
+    const btn = e.currentTarget;
+    setTimeout(() => _openStatusPicker(actor, panel, btn), 0);
+  });
+  pane.querySelectorAll(".cm-co-status-icon").forEach(img => {
+    img.addEventListener("click", async () => {
+      await actor.toggleStatusEffect(img.dataset.statusId);
+      _renderCombatDetail(panel);
+    });
+  });
+}
+
+function _openStatusPicker(actor, panel, anchorEl) {
+  const actorType = actor.type;
+  const choices = CONFIG.statusEffects.filter(s => {
+    if (s.hud === false) return false;
+    if (s.hud?.actorTypes && !s.hud.actorTypes.includes(actorType)) return false;
+    return true;
+  });
+
+  const iconsHtml = choices.map(s => {
+    const label = game.i18n.localize(s.name ?? s.id);
+    const active = (actor.statuses ?? new Set()).has(s.id);
+    return `<img class="cm-co-status-picker-icon${active ? " active" : ""}"
+      src="${escHtml(s.img ?? "")}" title="${escHtml(label)}" data-status-id="${s.id}">`;
+  }).join("");
+
+  // Compute anchor position before constructing the dialog so it renders in
+  // the right place immediately — avoids the flash-in-centre problem.
+  const rect   = anchorEl?.getBoundingClientRect();
+  const posOpts = rect
+    ? { left: Math.min(rect.left, window.innerWidth - 328), top: rect.bottom + 4 }
+    : {};
+
+  const dlg = new Dialog({
+    title: "Status Effects",
+    content: `<div class="cm-co-status-picker-wrap">
+      <div class="cm-co-status-picker-search-row">
+        <i class="fa-solid fa-magnifying-glass"></i>
+        <input id="cm-co-status-search" type="text" placeholder="Filter…" autocomplete="off">
+      </div>
+      <div class="cm-co-status-picker">${iconsHtml}</div>
+    </div>`,
+    buttons: { close: { label: "Close" } },
+    default: "close",
+  }, { classes: ["cm-config-dialog-app"], width: 320, ...posOpts });
+
+  _statusPickerDlg = dlg;
+  dlg.render(true);
+
+  // Flip button label and restore it when the dialog closes for any reason
+  const addBtn = panel.querySelector(".cm-co-status-add-btn");
+  if (addBtn) addBtn.textContent = "−";
+  const closeHookId = Hooks.on("closeDialog", (closedApp) => {
+    if (closedApp !== dlg) return;
+    Hooks.off("closeDialog", closeHookId);
+    if (_statusPickerDlg === dlg) _statusPickerDlg = null;
+    const b = panel.querySelector(".cm-co-status-add-btn");
+    if (b) b.textContent = "+";
+  });
+
+  setTimeout(() => {
+    const root = dlg.element?.[0];
+    if (!root) return;
+    dlg.bringToTop();
+    if (root) root.style.zIndex = "10200";
+
+    const searchInput = root.querySelector("#cm-co-status-search");
+    searchInput?.addEventListener("input", () => {
+      const q = searchInput.value.toLowerCase();
+      root.querySelectorAll(".cm-co-status-picker-icon").forEach(img => {
+        img.style.display = img.title.toLowerCase().includes(q) ? "" : "none";
+      });
+    });
+    searchInput?.addEventListener("keydown", e => {
+      if (e.key !== "Enter") return;
+      e.preventDefault();
+      const visible = [...root.querySelectorAll(".cm-co-status-picker-icon")]
+        .filter(img => img.style.display !== "none");
+      if (visible.length === 1) visible[0].click();
+    });
+    searchInput?.focus();
+
+    root.querySelectorAll(".cm-co-status-picker-icon").forEach(img => {
+      img.addEventListener("click", async () => {
+        await actor.toggleStatusEffect(img.dataset.statusId);
+        img.classList.toggle("active", (actor.statuses ?? new Set()).has(img.dataset.statusId));
+        _renderCombatDetail(panel);
+      });
+    });
+
+    // Keep dialog anchored to the + button when the overview window is dragged
+    const overview = document.querySelector("#cm-campaign-overview");
+    if (overview) {
+      const obs = new MutationObserver(() => {
+        if (!_statusPickerDlg?.rendered) { obs.disconnect(); return; }
+        const btn = panel.querySelector(".cm-co-status-add-btn");
+        if (!btn) return;
+        const r = btn.getBoundingClientRect();
+        _statusPickerDlg.setPosition({
+          left: Math.min(r.left, window.innerWidth - 328),
+          top:  r.bottom + 4,
+        });
+      });
+      obs.observe(overview, { attributes: true, attributeFilter: ["style"] });
+    }
+  }, 80);
+}
+
 // ── Modifiable input interactivity ────────────────────────────────────────────
 
-function _bindDetailInteractivity(pane, actor) {
+function _bindDetailInteractivity(pane, actor, panel) {
   pane.querySelectorAll(".cm-co-detail-field-input").forEach(input => {
     const commit = async () => {
       const raw   = input.value.trim();
@@ -187,11 +324,10 @@ function _bindDetailInteractivity(pane, actor) {
       if (!path || isNaN(newVal)) { input.value = input.dataset.base; return; }
 
       await actor.update({ [path]: newVal });
-      input.dataset.base = String(newVal);
-      input.value = String(newVal);
+      _renderCombatDetail(panel);
     };
 
-    input.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); input.blur(); } });
+    input.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); input.blur(); } });
     input.addEventListener("blur", commit);
   });
 }
