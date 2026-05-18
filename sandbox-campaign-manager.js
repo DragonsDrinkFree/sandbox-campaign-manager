@@ -4,7 +4,6 @@
    ============================================================ */
 
 import { refreshCampaignOverview, toggleCampaignOverview, closeCampaignOverview, CampaignConfigApp } from "./tools/campaign-overview.js";
-import { CombatModeConfigApp } from "./tools/co-combat-config.js";
 import { addSessionNote, getActiveSession } from "./tools/co-sessions.js";
 import { startTracker, stopTracker }                     from "./tools/token-tracker.js";
 import { toggleMapManagerUI, refreshPanelLists, closeMapManagerUI,
@@ -127,10 +126,6 @@ Hooks.once("init", () => {
   game.settings.register(MODULE_ID, "onboardingVersion", {
     scope: "world", config: false, type: String, default: "",
   });
-  game.settings.register(MODULE_ID, "combatModeConfig", {
-    scope: "world", config: false, type: Object, default: {},
-  });
-
   // ── Settings menus ───────────────────────────────────────────────────────────
   game.settings.registerMenu(MODULE_ID, "campaignConfiguration", {
     name:       "CM.Settings.CampaignConfiguration",
@@ -140,15 +135,6 @@ Hooks.once("init", () => {
     type:       CampaignConfigApp,
     restricted: false,
   });
-  game.settings.registerMenu(MODULE_ID, "combatModeConfiguration", {
-    name:       "CM.CombatConfig.MenuName",
-    label:      "CM.CombatConfig.MenuLabel",
-    hint:       "CM.CombatConfig.MenuHint",
-    icon:       "fa-solid fa-swords",
-    type:       CombatModeConfigApp,
-    restricted: false,
-  });
-
   // ── Keybindings ─────────────────────────────────────────────────────────────
   game.keybindings.register(MODULE_ID, "toggleCampaignOverview", {
     name: "CM.Keybinding.ToggleCampaignOverview",

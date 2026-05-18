@@ -284,27 +284,6 @@
       "JournalHint":    "This will be used by default to store session information. This journal can be re-assigned in Game Settings.",
       "GotIt":          "Got It"
     },
-    "CombatConfig": {
-      "MenuName":           "Combat Mode Configuration",
-      "MenuLabel":          "Configure",
-      "MenuHint":           "Configure basic actor settings for combat mode tracking.",
-      "Title":              "Combat Mode Configuration",
-      "AddField":           "Add Field",
-      "TypeSingle":         "Single",
-      "TypeCurrMax":        "Curr / Max",
-      "LabelPlaceholder":   "Label…",
-      "PathPlaceholder":    "attribute.path or formula…",
-      "MaxPathPlaceholder": "max path or formula…",
-      "Modifiable":         "Modifiable",
-      "ModifyCurr":         "Modify Current",
-      "ModifyMax":          "Modify Max",
-      "Browse":             "Browse attributes",
-      "Remove":             "Remove field",
-      "NoToken":            "Select a token on the canvas first to browse its attributes.",
-      "InspectorTitle":     "Browse Token Attributes",
-      "InspectorFilter":    "Filter…",
-      "UseThisPath":        "Use this path"
-    },
     "CombatMode": {
       "Label": "Combat Mode"
     },
