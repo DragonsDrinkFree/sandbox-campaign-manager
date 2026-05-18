@@ -339,12 +339,20 @@ Hooks.on("updateWorldTime", (worldTime) => {
   onUpdateWorldTimeExploration(worldTime);
 });
 
+// Combat mode stays on while ANY combat in the world is started — checking only
+// game.combat (the viewed combat) would drop us out when an inactive combat ends.
+const _anyCombatActive = () => game.combats?.contents.some(c => c.started) ?? false;
+
 Hooks.on("combatStart", () => {
   if (_isExplorationScene()) setCombatMode(true);
 });
 
 Hooks.on("deleteCombat", () => {
-  if (_isExplorationScene()) setCombatMode(false);
+  if (_isExplorationScene()) setCombatMode(_anyCombatActive());
+});
+
+Hooks.on("combatEnd", () => {
+  if (_isExplorationScene()) setCombatMode(_anyCombatActive());
 });
 
 Hooks.on("refreshToken", (token) => {
@@ -452,7 +460,7 @@ Hooks.on("canvasReady", async () => {
     syncExplorationTurnStart();
   }
 
-  setCombatMode(_isExplorationScene() && (game.combat?.started ?? false));
+  setCombatMode(_isExplorationScene() && _anyCombatActive());
 
   await migrateIfNeeded();
 
