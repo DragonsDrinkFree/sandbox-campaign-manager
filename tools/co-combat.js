@@ -32,11 +32,9 @@ function _makeTracker() {
 
 function _syncAndRender() {
   if (!_tracker) return;
-  // Mirror the sidebar's viewed combat — switching the active combat changes
-  // ui.combat.viewed (instance state), not the underlying documents, so a bare
-  // render() would re-display the stale viewed combat.
-  const viewed = ui.combat?.viewed ?? null;
-  _tracker.initialize?.({ combat: viewed, render: false });
+  // Mirror the sidebar's viewed combat. CombatTracker#initialize is deprecated
+  // in V13 — assign .viewed directly per the new API.
+  _tracker.viewed = ui.combat?.viewed ?? null;
   _tracker.render({ force: true });
 }
 
