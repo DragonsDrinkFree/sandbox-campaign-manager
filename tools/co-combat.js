@@ -26,6 +26,17 @@ function _makeTracker() {
       this._container.innerHTML = "";
       this._container.appendChild(element);
     }
+    // Some modules guard their renderCombatTracker hook with (app === ui.combat)
+    // so their listeners never bind to a second instance. Re-firing the hook
+    // attributed to ui.combat — but pointing at our element — bypasses that guard.
+    // Hard limit: modules that query "#combat" by ID or hold a captured reference
+    // to ui.combat.element can't be reached this way.
+    async _onRender(context, options) {
+      await super._onRender(context, options);
+      if (ui.combat && ui.combat !== this && this.element) {
+        Hooks.callAll("renderCombatTracker", ui.combat, this.element, context, options);
+      }
+    }
   }
   return new EmbeddedCombatTracker({ id: "cm-combat-embedded" });
 }
@@ -47,8 +58,12 @@ function _registerHooks() {
   // fire a document hook. Skip our own renders to avoid an infinite loop.
   _hookIds.push({
     event: "renderCombatTracker",
-    id: Hooks.on("renderCombatTracker", (app) => {
+    id: Hooks.on("renderCombatTracker", (app, element) => {
       if (app === _tracker) return;
+      // _onRender re-fires this hook attributed to ui.combat but with our element
+      // to reach module handlers that guard on app identity. Detect and skip it
+      // here to avoid an infinite render loop.
+      if (element === _tracker?.element) return;
       _syncAndRender();
     }),
   });
