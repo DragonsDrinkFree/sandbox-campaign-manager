@@ -126,6 +126,10 @@ Hooks.once("init", () => {
   game.settings.register(MODULE_ID, "onboardingVersion", {
     scope: "world", config: false, type: String, default: "",
   });
+  game.settings.register(MODULE_ID, "syncWithDynamicJournal", {
+    name: "CM.Settings.SyncDJName", hint: "CM.Settings.SyncDJHint",
+    scope: "world", config: true, type: Boolean, default: false,
+  });
   // ── Settings menus ───────────────────────────────────────────────────────────
   game.settings.registerMenu(MODULE_ID, "campaignConfiguration", {
     name:       "CM.Settings.CampaignConfiguration",

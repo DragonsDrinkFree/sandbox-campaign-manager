@@ -6,6 +6,10 @@ import { CO } from "./co-state.js";
 import { MODULE_ID } from "./map-manager.js";
 import { escHtml, escAttr, enterToSave } from "./utils.js";
 import {
+  isDJLinkEnabled, normalizeTagPath, buildTagBlockHTML,
+  djTagBadge, attachTagAutocomplete,
+} from "./dj-link.js";
+import {
   getActiveParty, getActivePartyId,
 } from "./party-manager.js";
 import {
@@ -680,8 +684,7 @@ function _refreshNotesList(panel) {
 function _noteCardHTML(note, sess) {
   const delta   = note.worldTimestampDelta != null ? `+${formatSessionDelta(note.worldTimestampDelta)}` : "—";
   const worldTs = note.worldTime != null ? _formatWorldTimeOnly(note.worldTime) : "";
-  const tagsHtml = (note.tags ?? []).map(t =>
-    `<span class="cm-sess-note-tag">${escHtml(t)}</span>`).join("");
+  const tagsHtml = (note.tags ?? []).map(t => djTagBadge(t)).join("");
   const ref = note.locationRef;
   const locationBadge = ref
     ? `<span class="cm-sess-note-location">
@@ -773,6 +776,9 @@ function _openNoteEditor(panel, noteId) {
       if (saveBtn) saveBtn.click();
     });
   }
+
+  // DJ tag autocomplete on the tags input (no-op when DJ link is off)
+  attachTagAutocomplete(log.querySelector(".cm-sess-editor-tags"));
 }
 
 function _cancelNoteEditor(panel) {
@@ -1025,6 +1031,7 @@ function _buildSessionJournalHTML(sess, partyName, completedAt, endWorldTs, real
   // Notes
   const notes = sess.notes ?? [];
   if (notes.length > 0) {
+    const djMode = isDJLinkEnabled();
     html += `\n<hr>\n<h2>Session Notes</h2>`;
 
     // Group by location if any have a locationRef
@@ -1041,29 +1048,45 @@ function _buildSessionJournalHTML(sess, partyName, completedAt, endWorldTs, real
       });
 
       for (const { ref, notes: locNotes } of Object.values(locGroups)) {
-        const locLabel = ref.hexName && ref.hexName !== "Unknown"
-          ? escHtml(ref.hexName)
-          : `[${ref.i ?? "?"},${ref.j ?? "?"}]`;
-        html += `\n<h3><i class="fa-solid fa-map-location-dot"></i> ${locLabel}</h3>`;
-        locNotes.forEach(n => {
-          const delta = n.worldTimestampDelta != null ? `[+${formatSessionDelta(n.worldTimestampDelta)}] ` : "";
-          const tags  = (n.tags ?? []).length ? ` <em>(${n.tags.map(t => escHtml(t)).join(", ")})</em>` : "";
-          html += `\n<p><strong>${escHtml(delta)}</strong>${tags}<br>${escHtml(n.text)}</p>`;
-        });
+        const realName = (ref.hexName && ref.hexName !== "Unknown") ? ref.hexName
+                       : (ref.locationName && ref.locationName !== "Unknown") ? ref.locationName
+                       : null;
+        const locName = realName ?? `[${ref.i ?? "?"},${ref.j ?? "?"}]`;
+        html += `\n<h3><i class="fa-solid fa-map-location-dot"></i> ${escHtml(locName)}</h3>`;
+        // Skip a location: tag for unnamed locations (coords aren't a valid tag path)
+        const locTag = (djMode && realName) ? `location:${normalizeTagPath(realName)}` : null;
+        locNotes.forEach(n => { html += "\n" + _noteJournalHtml(n, djMode, locTag); });
       }
     }
 
     if (withoutLoc.length > 0) {
       if (withLoc.length > 0) html += `\n<h3>General Notes</h3>`;
-      withoutLoc.forEach(n => {
-        const delta = n.worldTimestampDelta != null ? `[+${formatSessionDelta(n.worldTimestampDelta)}] ` : "";
-        const tags  = (n.tags ?? []).length ? ` <em>(${n.tags.map(t => escHtml(t)).join(", ")})</em>` : "";
-        html += `\n<p><strong>${escHtml(delta)}</strong>${tags}<br>${escHtml(n.text)}</p>`;
-      });
+      withoutLoc.forEach(n => { html += "\n" + _noteJournalHtml(n, djMode, null); });
     }
   }
 
   return html;
+}
+
+/**
+ * Render a single session note for the journal page. In DJ-link mode each note
+ * becomes a .dj-tag-block (so Dynamic Journal indexes it by tag); otherwise the
+ * original plain paragraph format is preserved. Untagged notes fall back to the
+ * plain paragraph even in DJ mode.
+ */
+function _noteJournalHtml(n, djMode, locTag) {
+  const delta = n.worldTimestampDelta != null ? `[+${formatSessionDelta(n.worldTimestampDelta)}] ` : "";
+
+  if (djMode) {
+    const tags = [...(n.tags ?? [])];
+    if (locTag) tags.push(locTag);
+    const body  = escHtml(delta) + escHtml(n.text ?? "");
+    const block = buildTagBlockHTML(tags, body);
+    if (block) return block;
+  }
+
+  const tags = (n.tags ?? []).length ? ` <em>(${n.tags.map(t => escHtml(t)).join(", ")})</em>` : "";
+  return `<p><strong>${escHtml(delta)}</strong>${tags}<br>${escHtml(n.text ?? "")}</p>`;
 }
 
 function _formatRealDateTime(ms) {

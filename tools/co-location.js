@@ -9,6 +9,7 @@ import {
 } from "./map-manager.js";
 import { getCurrentLevelCells } from "./exploration-painter.js";
 import { escHtml, escAttr, safeFromUuid, enterToSave, parsePdfPages, pdfViewerUrl } from "./utils.js";
+import { djTagBadge, attachTagAutocomplete } from "./dj-link.js";
 import { getActiveParty, getActivePartyId } from "./party-manager.js";
 import { getSessions, saveSessions, newNoteId } from "./session-manager.js";
 import { getActiveSession, refreshNotesList, formatWorldTime } from "./co-sessions.js";
@@ -176,6 +177,7 @@ function _bindLocEvents(panel) {
     if (CO.loc.activeSubTab !== "notes") panel.querySelector('[data-co-lv-tab="notes"]').click();
     panel.querySelector("#cm-co-lv-add-note-area").classList.remove("cm-lv-hidden");
     panel.querySelector("#cm-co-lv-note-input").focus();
+    attachTagAutocomplete(panel.querySelector("#cm-co-lv-note-tags"));
   });
 
   // Enter-to-save on add-note textarea
@@ -571,7 +573,7 @@ function _locNoteItemHTML(note, idx, opts = {}) {
     : "";
   const typeAttr = opts.noteType ? ` data-note-type="${opts.noteType}"` : "";
   const tagsHtml = (note.tags ?? []).length
-    ? `<span class="cm-lv-note-tags">${(note.tags ?? []).map(t => `<span class="cm-sess-note-tag">${escHtml(t)}</span>`).join("")}</span>`
+    ? `<span class="cm-lv-note-tags">${(note.tags ?? []).map(t => djTagBadge(t)).join("")}</span>`
     : "";
   const worldTimeStr = note.worldTime != null ? formatWorldTime(note.worldTime) : "";
   const tagsAttr = (note.tags ?? []).length ? ` data-tags="${escAttr((note.tags ?? []).join(","))}"` : "";
@@ -614,6 +616,7 @@ function _locEnterNoteEdit(item) {
   const ta = bodyEl.querySelector("textarea");
   ta.focus();
   enterToSave(ta, () => item.querySelector(".cm-lv-note-save")?.click());
+  attachTagAutocomplete(bodyEl.querySelector(".cm-lv-note-edit-tags"));
 }
 
 async function _locSaveNoteEdit(item, idx) {
@@ -882,6 +885,7 @@ function _bindLocEventsExploration(panel) {
       const labels = { map: "Map Note", zone: "Zone Note", location: "Location Note" };
       panel.querySelector("#cm-co-lv-note-type-label").textContent = labels[noteType] ?? "Note";
       panel.querySelector("#cm-co-lv-note-input").focus();
+      attachTagAutocomplete(panel.querySelector("#cm-co-lv-note-tags"));
     });
   });
 

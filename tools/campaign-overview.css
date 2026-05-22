@@ -831,6 +831,49 @@
   padding: 1px 6px;
 }
 
+/* ── Dynamic Journal tag link ── */
+.cm-sess-note-tag.cm-dj-colored {
+  border-color: var(--tag-color, #3a3a55);
+  color: var(--tag-color, #8899cc);
+  background: color-mix(in srgb, var(--tag-color) 16%, #14141c);
+}
+
+.cm-dj-tag-ac {
+  position: fixed;
+  z-index: 10200;
+  max-height: 200px;
+  overflow-y: auto;
+  background: #15151c;
+  border: 1px solid #3a3a55;
+  border-radius: 4px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+  padding: 2px;
+}
+.cm-dj-tag-ac-opt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  font-size: 11px;
+  color: #ccc;
+  border-radius: 3px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.cm-dj-tag-ac-opt::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--dj-tag-color, #888);
+  flex-shrink: 0;
+}
+.cm-dj-tag-ac-opt:hover,
+.cm-dj-tag-ac-opt.active {
+  background: #2a2a3a;
+  color: #fff;
+}
+
 .cm-sess-note-actions {
   display: flex;
   gap: 3px;
