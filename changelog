@@ -3,6 +3,8 @@
 ## Major
 - Combat Mode Tab Added
 - Initial framework for Onboarding Window
+- Setup for Dynamic Journal tag integration.
+- Added Help Buttons to Exploration manager.
 
 ## Minor
 - moved Campaign Settings from Campaign Overview into Foundry Game Settings.

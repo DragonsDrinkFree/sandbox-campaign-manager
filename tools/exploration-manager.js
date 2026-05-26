@@ -7,7 +7,7 @@
    ============================================================ */
 
 import { MODULE_ID, getSceneSettings } from "./map-manager.js";
-import { escHtml, makeDraggable, safeFromUuid, uid } from "./utils.js";
+import { escHtml, makeDraggable, safeFromUuid, uid, showInfoPopup } from "./utils.js";
 import { getActiveParty, getPartyConfig, getActorStat } from "./party-manager.js";
 import {
   EP,
@@ -22,6 +22,53 @@ import {
   migrateEncounterEntry,
   migrateEncounterArray,
 } from "./encounter-ui.js";
+
+// ── Help-popup support (mirrors map-manager-ui.js) ────────────────────────────
+
+const _infoBadge = (id) =>
+  `<button type="button" class="cm-info-badge" id="${id}" title="Help"><i class="fa-solid fa-circle-info"></i></button>`;
+
+const _INFO_PANEL = {
+  "cm-em-panel-info-btn": `
+    <p><strong>Exploration Manager</strong></p>
+    <ul>
+      <li><strong>Toggles (top icons)</strong> — Toggle GM visibility of zone and location painting, and whether those paints are visible to players.</li>
+      <li><strong>Map Config</strong> — Opens the configuration dialog for this Adventure Map (journal source, PDF, encounter tables).</li>
+      <li><strong>Zones and Locations</strong> — Created from the journal selected in Map Config. The manager will automatically import any journal pages with a category of <em>Zones</em> or <em>Locations</em>.
+        <ul><li><em>Recommended:</em> set up your journal first and use it to import your zones and locations.</li></ul>
+      </li>
+      <li><strong>Zones</strong> — High-level organizational structures that cover multiple sub-locations (e.g. <em>"Floor 1"</em>, <em>"The Basement"</em>). Areas that have multiple rooms grouped into an overarching theme or sharing an encounter table.</li>
+      <li><strong>Locations</strong> — Your adventure's main points of interest: rooms in a dungeon, areas on the surface — the places that get individual descriptions as players move through them.</li>
+      <li><strong>Paint Tools</strong> — Paint different shapes on the map using a Zone or a Location as the selected "color".
+        <ul>
+          <li>By default different zones, and different locations, share a color — same color does <em>not</em> mean same entity.</li>
+          <li>Zones and Locations can overlay each other. Multiple zones, or multiple locations, cannot overlap.</li>
+        </ul>
+      </li>
+      <li><strong>Clears</strong>
+        <ul>
+          <li><strong>Clear Entity</strong> — Clears all painted instances of the selected zone or location, and only that selection.</li>
+          <li><strong>Clear Layer</strong> — Opens a dialog to choose Zones or Locations and clears all of the selected layer. Use as a hard reset for the map.</li>
+        </ul>
+      </li>
+      <li><strong>Overwrite</strong> — When enabled, painting a location or zone can overwrite an already painted section.</li>
+      <li><strong>Level</strong> — Displays the Foundry V14 map <em>level</em> currently selected for painting.
+        <ul><li><em>Note:</em> this tool does not currently support painting on multiple levels at once — informational only.</li></ul>
+      </li>
+    </ul>`,
+};
+
+const _INFO_DIALOG = {
+  "em-cfg-journal-info-btn": `
+    <p><strong>Exploration Journal</strong></p>
+    <ul>
+      <li><strong>Journal UUID</strong> — Select the journal to be used for details about this map.
+        <ul><li><em>Note:</em> this module organizes information using Journal <em>Categories</em>. The categories used are <strong>Zones</strong> and <strong>Locations</strong>. These are not created automatically — they must be configured from the Foundry journal first.</li></ul>
+      </li>
+      <li><strong>PDF Source</strong> — Select a PDF to use as an information source for this map. Each Zone or Location can have pages configured in its own configuration, or from the Campaign Overview's Location tab as players explore.</li>
+      <li><strong>Encounter Tables</strong> — Link encounter Rollable Tables and set encounter roll rules at the map level.</li>
+    </ul>`,
+};
 
 // ── Panel lifecycle hook IDs ──────────────────────────────────────────────────
 
@@ -612,6 +659,7 @@ function _configureTabHTML() {
       <button id="cm-em-map-config-btn" class="cm-map-config-btn">
         <i class="fa-solid fa-gear"></i> Map Config
       </button>
+      ${_infoBadge("cm-em-panel-info-btn")}
     </div>
 
     <!-- ── Zones Section ── -->
@@ -849,6 +897,12 @@ function _bindEvents(panel) {
 
   // Map Config
   panel.querySelector("#cm-em-map-config-btn").addEventListener("click", () => _openMapConfig(panel));
+
+  // Help icon (next to Map Config)
+  panel.querySelector("#cm-em-panel-info-btn")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    showInfoPopup(e.currentTarget, _INFO_PANEL["cm-em-panel-info-btn"]);
+  });
 
   // Section collapse toggles
   panel.querySelectorAll(".cm-em-section-toggle").forEach(btn => {
@@ -1162,7 +1216,7 @@ function _openMapConfig(panel) {
     content: `
       <div class="cm-config-dialog">
         <!-- ── Journal ── -->
-        <div class="cm-config-section-title">Exploration Journal</div>
+        <div class="cm-config-section-title">Exploration Journal ${_infoBadge("em-cfg-journal-info-btn")}</div>
         <div class="cm-config-row cm-journal-row">
           <label>Journal UUID</label>
           <div class="cm-journal-input-group">
@@ -1290,6 +1344,13 @@ function _openMapConfig(panel) {
       });
 
       _wireEncounterSection(el, "#em-cfg-enc-list", "#em-cfg-enc-add", cfg.encounters ?? []);
+
+      // Help icon (next to "Exploration Journal" label)
+      el.querySelector("#em-cfg-journal-info-btn")?.addEventListener("click", (e) => {
+        e.stopPropagation();
+        showInfoPopup(e.currentTarget, _INFO_DIALOG["em-cfg-journal-info-btn"]);
+      });
+
       Hooks.off("renderDialog", hookId);
     }
   });
