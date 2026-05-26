@@ -6,9 +6,13 @@
 - Setup for Dynamic Journal tag integration.
 - Added Help Buttons to Exploration manager.
 - Cleaned up visuals for exploration mode -> Locations and Zones.
+- Combat Tab added to settings, allow user to enable/disable combat tabs use.
+
 
 ## Minor
 - moved Campaign Settings from Campaign Overview into Foundry Game Settings.
+- Updated Onboarding design
+
 
 # v0.6.0
 

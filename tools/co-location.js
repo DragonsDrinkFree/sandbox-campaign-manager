@@ -30,6 +30,8 @@ export function renderLocationTab(panel) {
 
 function _locationTabHTML() {
   if (_isExplorScene()) return _locationTabHTMLExploration();
+  // Fall back to "journal" if a stale activeSubTab (e.g. "zone" from exploration) would leave all panels hidden here.
+  if (!["journal", "notes", "pdf"].includes(CO.loc.activeSubTab)) CO.loc.activeSubTab = "journal";
   const modeCls = CO.loc.mode;
   const modeIcon = { party: "fa-users", hover: "fa-eye", locked: "fa-lock" }[modeCls] ?? "fa-users";
   const modeTitle = { party: "Tracking party token", hover: "Ctrl held — hovering", locked: "Locked to hex" }[modeCls] ?? "";
@@ -455,15 +457,21 @@ function _locPopulateStatus(panel, opts, current) {
   }
 }
 
-async function _locRenderJournal(panel, uuid, isEmpty = false) {
-  const body      = panel.querySelector("#cm-co-lv-journal-body");
-  const openBtn   = panel.querySelector("#cm-co-lv-journal-open");
-  const unlinkBtn = panel.querySelector("#cm-co-lv-journal-unlink");
-  const nameEl    = panel.querySelector("#cm-co-lv-journal-linked-name");
+async function _locRenderJournal(panel, uuid, isEmpty = false, opts = {}) {
+  const {
+    bodyId      = "cm-co-lv-journal-body",
+    nameId      = "cm-co-lv-journal-linked-name",
+    openBtnId   = "cm-co-lv-journal-open",
+    unlinkBtnId = "cm-co-lv-journal-unlink",
+  } = opts;
+  const body      = panel.querySelector(`#${bodyId}`);
+  const openBtn   = panel.querySelector(`#${openBtnId}`);
+  const unlinkBtn = panel.querySelector(`#${unlinkBtnId}`);
+  const nameEl    = panel.querySelector(`#${nameId}`);
 
   if (isEmpty || !uuid) {
     nameEl.textContent    = "";
-    openBtn.style.display = "none";
+    if (openBtn)   openBtn.style.display   = "none";
     if (unlinkBtn) unlinkBtn.style.display = "none";
     body.innerHTML = _isExplorScene()
       ? `<p class="cm-lv-empty">No journal linked.<br><small>Link a journal page in the Exploration Manager.</small></p>`
@@ -475,7 +483,7 @@ async function _locRenderJournal(panel, uuid, isEmpty = false) {
   if (!doc) {
     nameEl.textContent    = "Journal not found";
     nameEl.style.color    = "#e07070";
-    openBtn.style.display = "none";
+    if (openBtn)   openBtn.style.display   = "none";
     if (unlinkBtn) unlinkBtn.style.display = "";
     body.innerHTML = `<p class="cm-lv-empty cm-lv-error">Journal not found.<br><small>${escHtml(uuid)}</small></p>`;
     return;
@@ -483,7 +491,7 @@ async function _locRenderJournal(panel, uuid, isEmpty = false) {
 
   nameEl.textContent    = doc.name ?? "Journal";
   nameEl.style.color    = "";
-  openBtn.style.display = "";
+  if (openBtn)   openBtn.style.display   = "";
   if (unlinkBtn) unlinkBtn.style.display = "";
 
   if (doc.documentName === "JournalEntryPage") {
@@ -740,10 +748,13 @@ function _getExplorationJournalUuid(journalPageId) {
 // ── Exploration tab HTML ───────────────────────────────────────────────────────
 
 function _locationTabHTMLExploration() {
+  // Fall back to "journal" if a stale activeSubTab from another scene type would leave all panels hidden.
+  if (!["journal", "zone", "notes", "pdf"].includes(CO.loc.activeSubTab)) CO.loc.activeSubTab = "journal";
   const modeCls  = CO.loc.mode;
   const modeIcon = { party: "fa-users", hover: "fa-eye", locked: "fa-lock" }[modeCls] ?? "fa-users";
   const modeTitle = { party: "Tracking party", hover: "Ctrl held — hovering", locked: "Locked to location" }[modeCls] ?? "";
   const jActive = CO.loc.activeSubTab === "journal";
+  const zActive = CO.loc.activeSubTab === "zone";
   const nActive = CO.loc.activeSubTab === "notes";
   const pActive = CO.loc.activeSubTab === "pdf";
   return `
@@ -778,6 +789,7 @@ function _locationTabHTMLExploration() {
       <!-- Sub-tab bar -->
       <div class="cm-lv-tabbar">
         <button class="cm-lv-tab ${jActive ? "active" : ""}" data-co-lv-tab="journal">Journal</button>
+        <button class="cm-lv-tab ${zActive ? "active" : ""}" data-co-lv-tab="zone">Zone</button>
         <button class="cm-lv-tab ${nActive ? "active" : ""}" data-co-lv-tab="notes">Notes</button>
         <button class="cm-lv-tab ${pActive ? "active" : ""}" data-co-lv-tab="pdf">PDF</button>
         <div class="cm-lv-tabbar-spacer"></div>
@@ -806,6 +818,18 @@ function _locationTabHTMLExploration() {
             </div>
           </div>
           <div class="cm-lv-journal-body" id="cm-co-lv-journal-body"></div>
+        </div>
+
+        <div class="cm-lv-panel ${zActive ? "" : "cm-lv-hidden"}" data-co-lv-panel="zone" id="cm-co-lv-zone-panel">
+          <div class="cm-lv-journal-bar" id="cm-co-lv-zone-bar">
+            <span class="cm-lv-journal-linked-name" id="cm-co-lv-zone-linked-name"></span>
+            <div class="cm-lv-journal-bar-actions">
+              <button class="cm-lv-jbar-btn" id="cm-co-lv-zone-open" style="display:none" title="Open zone journal">
+                <i class="fa-solid fa-arrow-up-right-from-square"></i>
+              </button>
+            </div>
+          </div>
+          <div class="cm-lv-journal-body" id="cm-co-lv-zone-body"></div>
         </div>
 
         <div class="cm-lv-panel ${nActive ? "" : "cm-lv-hidden"}" data-co-lv-panel="notes">
@@ -953,6 +977,14 @@ function _bindLocEventsExploration(panel) {
     fromUuidSync(uuid)?.sheet?.render(true);
   });
 
+  // Zone open — opens the journal page bound to the zone covering the current location.
+  panel.querySelector("#cm-co-lv-zone-open")?.addEventListener("click", () => {
+    const zone = _getZoneForLocation(CO.loc.currentLocationId);
+    const uuid = _getExplorationJournalUuid(zone?.journalPageId);
+    if (!uuid) return;
+    fromUuidSync(uuid)?.sheet?.render(true);
+  });
+
   // PDF pages button
   panel.querySelector("#cm-co-lv-pdf-link")?.addEventListener("click", () => {
     _locShowExplorationPdfPagesPopup(panel);
@@ -1012,6 +1044,14 @@ function _locRefreshDisplayExploration() {
   const journalUuid = _getExplorationJournalUuid(loc.journalPageId);
   _locRenderJournal(panel, journalUuid);
 
+  // Zone journal — reuse the same renderer, targeting the zone panel's elements.
+  const zoneJournalUuid = _getExplorationJournalUuid(zone?.journalPageId);
+  _locRenderJournal(panel, zoneJournalUuid, !zoneJournalUuid, {
+    bodyId:    "cm-co-lv-zone-body",
+    nameId:    "cm-co-lv-zone-linked-name",
+    openBtnId: "cm-co-lv-zone-open",
+  });
+
   // Notes (map + zone + location merged)
   const mapNotes  = canvas.scene?.getFlag(MODULE_ID, "explorationMapNotes") ?? [];
   const zones     = canvas.scene?.getFlag(MODULE_ID, "zones") ?? {};
@@ -1033,6 +1073,11 @@ function _locShowEmptyExploration() {
   if (zSwatch) zSwatch.style.display = "none";
   if (zName)   zName.textContent     = "—";
   _locRenderJournal(panel, null, true);
+  _locRenderJournal(panel, null, true, {
+    bodyId:    "cm-co-lv-zone-body",
+    nameId:    "cm-co-lv-zone-linked-name",
+    openBtnId: "cm-co-lv-zone-open",
+  });
   _locRenderExplorationNotes(panel, [], [], []);
 }
 
