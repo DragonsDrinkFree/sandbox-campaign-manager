@@ -8,7 +8,9 @@
       "MinutesPerTurnHint": "Number of in-game minutes per exploration turn. Used by turn-based encounter checks in exploration scenes.",
       "CampaignConfiguration": "Campaign Configuration",
       "SyncDJName": "Interface with Dynamic Journal",
-      "SyncDJHint": "When enabled, completed session pages are written as Dynamic Journal tag-blocks so their notes are surfaced by the Dynamic Journal tag system. Requires the Dynamic Journal module to be active."
+      "SyncDJHint": "When enabled, completed session pages are written as Dynamic Journal tag-blocks so their notes are surfaced by the Dynamic Journal tag system. Requires the Dynamic Journal module to be active.",
+      "SuppressOnboardingName": "Suppress Onboarding Popup",
+      "SuppressOnboardingHint": "Mirror of the onboarding dialog's \"Don't show\" checkbox. Uncheck to make the welcome popup appear again next time you load the world. The popup automatically returns once when the module is updated."
     },
     "Controls": {
       "CampaignMaster": "Campaign Manager",
@@ -248,7 +250,8 @@
       "JournalPickerFilter": "Filter\u2026",
       "JournalPickerLink": "Link this journal",
       "JournalPickerEmpty": "No journal entries found.",
-      "TabCombat": "Combat"
+      "TabCombat": "Combat",
+      "TabCombatNote": "this tab activates during combat"
     },
     "ExplorationMovement": {
       "PartyWarning": "Your speed exceeds the party's. If you continue you will leave them behind.",
@@ -280,11 +283,15 @@
       "DeltaTitle": "Time elapsed since session start"
     },
     "Onboarding": {
-      "Title":          "Welcome to the Sandbox Campaign Manager",
-      "Welcome":        "Welcome to the <strong>Sandbox Campaign Manager</strong>.",
-      "JournalCreated": "Created Campaign Journal at: <strong>{name}</strong>",
-      "JournalHint":    "This will be used by default to store session information. This journal can be re-assigned in Game Settings.",
-      "GotIt":          "Got It"
+      "Title":                    "Welcome to the Sandbox Campaign Manager",
+      "Welcome":                  "Welcome to the <strong>Sandbox Campaign Manager</strong>. The checklist below shows what's already configured and what still needs attention.",
+      "ItemJournal":              "Campaign Journal",
+      "ItemJournalConfigured":    "Configured: <strong>{name}</strong>. This is where completed session pages are written; reassign it in Game Settings if needed.",
+      "ItemJournalMissing":       "Not configured. Set or create one in Game Settings → Campaign Configuration so completed sessions have somewhere to land.",
+      "Verified":                 "Verified",
+      "NeedsAttention":           "Needs attention",
+      "DontShow":                 "Don't show this again until updated.",
+      "GotIt":                    "Got It"
     },
     "CombatMode": {
       "Label": "Combat Mode"

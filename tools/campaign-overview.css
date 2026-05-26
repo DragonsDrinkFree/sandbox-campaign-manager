@@ -1106,6 +1106,13 @@
   color: #ccc;
   flex: 1;
 }
+.cm-co-cfg-tab-note {
+  font-size: 10px;
+  color: #777;
+  font-style: italic;
+  margin-left: 8px;
+  flex-shrink: 0;
+}
 
 /* ── Status pill ── */
 .cm-sess-status-pill {
@@ -1569,4 +1576,39 @@
   background: #1a2e22;
   border-color: #3d6b4e;
   color: #9dd0b2;
+}
+
+/* ── Onboarding checklist ── */
+.cm-onb-list {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0;
+}
+.cm-onb-item {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 6px 0;
+  border-top: 1px solid #2a2a2a;
+}
+.cm-onb-item:first-child {
+  border-top: none;
+}
+.cm-onb-item > i {
+  font-size: 16px;
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+.cm-onb-ok  { color: #5fbf6f; }
+.cm-onb-bad { color: #d04848; }
+.cm-onb-item-body { flex: 1; min-width: 0; }
+.cm-onb-item-label { font-weight: 600; }
+.cm-onb-item-hint  { font-size: 12px; opacity: 0.85; margin-top: 2px; }
+.cm-onboarding-dontshow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  font-size: 12px;
+  opacity: 0.85;
 }

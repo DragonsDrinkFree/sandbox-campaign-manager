@@ -5,6 +5,7 @@
 - Initial framework for Onboarding Window
 - Setup for Dynamic Journal tag integration.
 - Added Help Buttons to Exploration manager.
+- Cleaned up visuals for exploration mode -> Locations and Zones.
 
 ## Minor
 - moved Campaign Settings from Campaign Overview into Foundry Game Settings.

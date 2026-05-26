@@ -41,9 +41,11 @@ export class CampaignConfigApp extends FormApplication {
 
 // ── Tab config ────────────────────────────────────────────────────────────────
 
-const _ALL_TABS = ["sessions", "party", "location"];
-const _TAB_LABELS = { sessions: "Sessions", party: "Party", location: "Location" };
-const _TAB_ICONS  = { sessions: "fa-scroll", party: "fa-users", location: "fa-map-location-dot" };
+const _ALL_TABS = ["sessions", "party", "location", "combat"];
+const _TAB_LABELS = { sessions: "Sessions", party: "Party", location: "Location", combat: "Combat" };
+const _TAB_ICONS  = { sessions: "fa-scroll", party: "fa-users", location: "fa-map-location-dot", combat: "fa-swords" };
+// Optional i18n hint shown beside a tab row in the config dialog.
+const _TAB_NOTES  = { combat: "CM.CampaignOverview.TabCombatNote" };
 
 function _getTabConfig() {
   const saved  = game.settings.get(MODULE_ID, "campaignOverviewTabs") ?? {};
@@ -64,11 +66,14 @@ function _applyTabOrder(el) {
     if (btn) bar.appendChild(btn);
   });
 
-  // Show/hide buttons
+  // Show/hide buttons — skip combat here; _updateCombatTab is the single
+  // authority on its visibility (combines the user setting with combat mode).
   bar.querySelectorAll(".cm-co-tab").forEach(btn => {
     const tabId = btn.dataset.tab;
+    if (tabId === "combat") return;
     btn.style.display = cfg.hidden.includes(tabId) ? "none" : "";
   });
+  _updateCombatTab(el);
 
   // If active tab is now hidden, switch to first visible
   if (cfg.hidden.includes(CO.activeTab)) {
@@ -505,7 +510,10 @@ function _switchTab(el, tab) {
 }
 
 function _updateCombatTab(el) {
-  const active = isInCombatMode();
+  // Combined gate: the user must allow the Combat tab in settings AND we must
+  // actually be in combat for it to surface.
+  const allowed = !_getTabConfig().hidden.includes("combat");
+  const active  = allowed && isInCombatMode();
   const btn = el.querySelector('[data-tab="combat"]');
   if (!btn) return;
 
@@ -535,14 +543,20 @@ function _openConfig() {
   const hoursPerDay    = game.settings.get(MODULE_ID, "hoursPerDay")    ?? 24;
   const minutesPerTurn = game.settings.get(MODULE_ID, "minutesPerTurn") ?? 10;
 
-  const tabRowsHTML = tabCfg.order.map(tabId => `
+  const tabRowsHTML = tabCfg.order.map(tabId => {
+    const noteKey  = _TAB_NOTES[tabId];
+    const noteHtml = noteKey
+      ? `<span class="cm-co-cfg-tab-note">${game.i18n.localize(noteKey)}</span>`
+      : "";
+    return `
     <li class="cm-co-cfg-tab-item" data-tab="${tabId}" draggable="true">
       <span class="cm-co-cfg-tab-drag"><i class="fa-solid fa-grip-vertical"></i></span>
       <input type="checkbox" class="cm-co-cfg-tab-vis" data-tab="${tabId}"
         ${tabCfg.hidden.includes(tabId) ? "" : "checked"}>
       <i class="fa-solid ${_TAB_ICONS[tabId]}" style="font-size:11px;color:#777;"></i>
-      <span class="cm-co-cfg-tab-label">${_TAB_LABELS[tabId]}</span>
-    </li>`).join("");
+      <span class="cm-co-cfg-tab-label">${_TAB_LABELS[tabId]}</span>${noteHtml}
+    </li>`;
+  }).join("");
 
   // Position near the main panel
   const panelRect = CO.panelEl?.getBoundingClientRect() ?? { left: 120, top: 80, width: 0 };

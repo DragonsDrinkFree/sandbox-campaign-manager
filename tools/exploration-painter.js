@@ -21,7 +21,9 @@ import { MODULE_ID } from "./map-manager.js";
 // ── Constants ─────────────────────────────────────────────────────────────────
 
 const CELL           = 16;         // paint cell size in canvas pixels
-const FILL_ALPHA     = 0.45;       // zone/location fill opacity
+const FILL_ALPHA     = 0.08;       // very faint interior tint behind the outline
+const OUTLINE_WIDTH  = 2;          // canvas px — perimeter stroke thickness
+const OUTLINE_ALPHA  = 0.9;        // perimeter stroke opacity
 const SAVE_DELAY     = 400;        // ms debounce before flushing to server
 const MIN_STROKE     = CELL * 0.4; // min canvas pixels before adding brush point
 const MAX_FLOOD_CELLS = 25000;     // safety cap for paint-bucket flood fill
@@ -198,27 +200,52 @@ function _renderLayer(gfx, cells, entityMap) {
   if (!gfx || gfx.destroyed) return;
   gfx.clear();
 
-  // Group cell keys by entity id so we do one beginFill per entity.
-  // PIXI merges all rects drawn in a single beginFill block into one polygon,
-  // giving a seamless fill even for complex shapes.
+  // Group cell keys by entity id so each entity gets one merged fill + outline pass.
   const byId = {};
   for (const [key, id] of Object.entries(cells)) {
-    if (!byId[id]) byId[id] = [];
-    byId[id].push(key);
+    (byId[id] ??= []).push(key);
   }
+
+  const half = CELL / 2;
 
   for (const [id, keys] of Object.entries(byId)) {
     const entity = entityMap[id];
     if (!entity) continue;
-    const color = _hexColor(entity.color);
+    const color   = _hexColor(entity.color);
+    const cellSet = new Set(keys);
+
+    // 1) Faint interior fill — PIXI merges adjacent rects into one polygon,
+    //    so disconnected sub-regions tint correctly without explicit grouping.
     gfx.beginFill(color, FILL_ALPHA);
     gfx.lineStyle(0);
     for (const key of keys) {
       const [cx, cy] = _parseKey(key);
-      // Expand by 0.5px each side to close seams between adjacent cells
-      gfx.drawRect(cx - CELL / 2 - 0.5, cy - CELL / 2 - 0.5, CELL + 1, CELL + 1);
+      // Expand by 0.5px each side to close seams between adjacent cells.
+      gfx.drawRect(cx - half - 0.5, cy - half - 0.5, CELL + 1, CELL + 1);
     }
     gfx.endFill();
+
+    // 2) Outline — emit each boundary edge (one whose neighbor is not in the
+    //    same entity's cell set) as a line segment. Endpoints coincide exactly
+    //    at junctions, so the perimeter reads as continuous; this also handles
+    //    disconnected islands and interior "donut" holes for free.
+    gfx.lineStyle(OUTLINE_WIDTH, color, OUTLINE_ALPHA, 0.5);
+    for (const key of keys) {
+      const [cx, cy] = _parseKey(key);
+      if (!cellSet.has(_cellKey(cx, cy - CELL))) {
+        gfx.moveTo(cx - half, cy - half); gfx.lineTo(cx + half, cy - half);
+      }
+      if (!cellSet.has(_cellKey(cx + CELL, cy))) {
+        gfx.moveTo(cx + half, cy - half); gfx.lineTo(cx + half, cy + half);
+      }
+      if (!cellSet.has(_cellKey(cx, cy + CELL))) {
+        gfx.moveTo(cx - half, cy + half); gfx.lineTo(cx + half, cy + half);
+      }
+      if (!cellSet.has(_cellKey(cx - CELL, cy))) {
+        gfx.moveTo(cx - half, cy - half); gfx.lineTo(cx - half, cy + half);
+      }
+    }
+    gfx.lineStyle(0);
   }
 }
 
