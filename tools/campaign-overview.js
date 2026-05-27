@@ -41,11 +41,14 @@ export class CampaignConfigApp extends FormApplication {
 
 // ── Tab config ────────────────────────────────────────────────────────────────
 
-const _ALL_TABS = ["sessions", "party", "location", "combat"];
-const _TAB_LABELS = { sessions: "Sessions", party: "Party", location: "Location", combat: "Combat" };
-const _TAB_ICONS  = { sessions: "fa-scroll", party: "fa-users", location: "fa-map-location-dot", combat: "fa-swords" };
+const _ALL_TABS = ["sessions", "party", "location", "tracker", "combat"];
+const _TAB_LABELS = { sessions: "Sessions", party: "Party", location: "Location", tracker: "Tracker", combat: "Combat" };
+const _TAB_ICONS  = { sessions: "fa-scroll", party: "fa-users", location: "fa-map-location-dot", tracker: "fa-hourglass-half", combat: "fa-swords" };
 // Optional i18n hint shown beside a tab row in the config dialog.
-const _TAB_NOTES  = { combat: "CM.CampaignOverview.TabCombatNote" };
+const _TAB_NOTES  = {
+  combat:  "CM.CampaignOverview.TabCombatNote",
+  tracker: "CM.CampaignOverview.TabTrackerNote",
+};
 
 function _getTabConfig() {
   const saved  = game.settings.get(MODULE_ID, "campaignOverviewTabs") ?? {};
@@ -66,14 +69,15 @@ function _applyTabOrder(el) {
     if (btn) bar.appendChild(btn);
   });
 
-  // Show/hide buttons — skip combat here; _updateCombatTab is the single
-  // authority on its visibility (combines the user setting with combat mode).
+  // Show/hide buttons — skip combat/tracker here; their _updateXxxTab helpers
+  // are the single authority (each combines the user setting with an auto-gate).
   bar.querySelectorAll(".cm-co-tab").forEach(btn => {
     const tabId = btn.dataset.tab;
-    if (tabId === "combat") return;
+    if (tabId === "combat" || tabId === "tracker") return;
     btn.style.display = cfg.hidden.includes(tabId) ? "none" : "";
   });
   _updateCombatTab(el);
+  _updateTrackerTab(el);
 
   // If active tab is now hidden, switch to first visible
   if (cfg.hidden.includes(CO.activeTab)) {
@@ -128,10 +132,16 @@ function _show() {
   CO.visible = true;
   _renderTrackerBar(el);
   _render();
-  CO.tracker.updateHookId = Hooks.on("cmTurnTrackerUpdate", (count) => {
+  // Refresh tracker visuals whenever world time advances (covers both regular
+  // ticks and instantaneous jumps); also keep listening to cmTurnTrackerUpdate
+  // so any external callers continue to drive a redraw if they fire it.
+  const refreshTrackerSurfaces = () => {
     if (!CO.visible || !CO.panelEl) return;
-    _renderTrackerBar(CO.panelEl, count);
-  });
+    _renderTrackerBar(CO.panelEl);
+    if (CO.activeTab === "tracker") _renderTrackerTab(CO.panelEl.querySelector("#cm-co-panel-tracker"));
+  };
+  CO.tracker.updateHookId    = Hooks.on("cmTurnTrackerUpdate", refreshTrackerSurfaces);
+  CO.tracker.worldTimeHookId = Hooks.on("updateWorldTime",     refreshTrackerSurfaces);
   CO.tracker.sceneHookId = Hooks.on("canvasReady", () => {
     if (!CO.visible || !CO.panelEl) return;
     _renderTrackerBar(CO.panelEl);
@@ -174,6 +184,10 @@ function _hide() {
   if (CO.tracker.updateHookId !== null) {
     Hooks.off("cmTurnTrackerUpdate", CO.tracker.updateHookId);
     CO.tracker.updateHookId = null;
+  }
+  if (CO.tracker.worldTimeHookId != null) {
+    Hooks.off("updateWorldTime", CO.tracker.worldTimeHookId);
+    CO.tracker.worldTimeHookId = null;
   }
   if (CO.tracker.sceneHookId !== null) {
     Hooks.off("canvasReady", CO.tracker.sceneHookId);
@@ -225,11 +239,8 @@ function _ensurePanel() {
       <button class="cm-co-time-btn" data-delta="86400"  title="+1 day">+1d</button>
     </div>
 
-    <!-- ── Turn tracker bar (exploration only) ── -->
+    <!-- ── Turn tracker bar (exploration only) — derived from world time ── -->
     <div class="cm-co-tracker-bar" id="cm-co-tracker-bar" style="display:none">
-      <button class="cm-co-tracker-reset" id="cm-co-tracker-reset" title="Reset turn tracker">
-        <i class="fa-solid fa-rotate-left"></i>
-      </button>
       <div class="cm-co-tracker-groups" id="cm-co-tracker-groups"></div>
     </div>
 
@@ -247,6 +258,10 @@ function _ensurePanel() {
         <i class="fa-solid fa-map-location-dot"></i>
         Location
       </button>
+      <button class="cm-co-tab" data-tab="tracker" style="display:none">
+        <i class="fa-solid fa-hourglass-half"></i>
+        ${game.i18n.localize("CM.CampaignOverview.TabTracker")}
+      </button>
       <button class="cm-co-tab" data-tab="combat" style="display:none">
         <i class="fa-solid fa-swords"></i>
         ${game.i18n.localize("CM.CampaignOverview.TabCombat")}
@@ -258,6 +273,7 @@ function _ensurePanel() {
       <div class="cm-co-tab-panel" id="cm-co-panel-sessions"></div>
       <div class="cm-co-tab-panel cm-co-tab-panel--party" id="cm-co-panel-party" style="display:none;"></div>
       <div class="cm-co-tab-panel cm-co-tab-panel--location" id="cm-co-panel-location" style="display:none;"></div>
+      <div class="cm-co-tab-panel cm-co-tab-panel--tracker" id="cm-co-panel-tracker" style="display:none;"></div>
       <div class="cm-co-tab-panel cm-co-tab-panel--combat" id="cm-co-panel-combat" style="display:none;"></div>
     </div>
 
@@ -329,45 +345,127 @@ function _getTrackerTurnEncounters() {
 }
 
 // count is passed directly when available to avoid reading a stale world-settings cache.
-function _renderTrackerBar(panel, count) {
-  const bar    = panel.querySelector("#cm-co-tracker-bar");
-  const groups = panel.querySelector("#cm-co-tracker-groups");
-  if (!bar || !groups) return;
+// ── Turn tracker — world-time derived ─────────────────────────────────────────
 
-  const isExplo = _isExplorScene();
-  bar.style.display = isExplo ? "" : "none";
-  if (!isExplo) return;
+// Visual constant: every line (the above-tabs strip, and every row in the
+// Tracker tab) is 4 sub-groups × 6 cells = 24 cells. Each cell represents one
+// turn (minutesPerTurn minutes); the line therefore spans 24 turns. At the
+// default 10 min/turn that's 4 hours per line; a 24-hour day is 6 such lines.
+const TURNS_PER_LINE = 24;
 
-  if (count === undefined) count = game.settings.get(MODULE_ID, "turnTrackerCount") ?? 0;
+function _trackerState() {
+  const mpt         = game.settings.get(MODULE_ID, "minutesPerTurn") ?? 10;
+  const hpd         = game.settings.get(MODULE_ID, "hoursPerDay")    ?? 24;
+  const secsPerTurn = mpt * 60;
+  const secsPerLine = TURNS_PER_LINE * secsPerTurn;
+  const secsPerDay  = hpd * 3600;
+  const linesPerDay = Math.max(1, Math.ceil(secsPerDay / secsPerLine));
+  const wt          = game.time.worldTime;
+  const t           = ((wt % secsPerDay) + secsPerDay) % secsPerDay;
+  const currentLine = Math.floor(t / secsPerLine);
+  const tInLine     = t - currentLine * secsPerLine;
+  const filledTurns = Math.floor(tInLine / secsPerTurn);
+  const day         = Math.floor(wt / secsPerDay) + 1;
+  return { mpt, hpd, secsPerTurn, secsPerLine, secsPerDay, linesPerDay, currentLine, filledTurns, day };
+}
+
+// Render one tracker line (24 cells) into rootEl. Used by both the strip and
+// each row of the Tracker tab. Encounter highlights match the existing
+// frequency-based logic, but evaluated absolutely across the day (so an
+// encounter with freq=6 hits turns 6, 12, 18, 24, 30… of the day).
+function _renderTrackerLine(rootEl, lineIdx, st, opts = {}) {
+  const { isCurrent = false } = opts;
+  rootEl.innerHTML = "";
+  rootEl.classList.toggle("cm-co-tracker-line--current", isCurrent);
+
   const turnEncs = _getTrackerTurnEncounters();
-
   const highlights = {};
   for (const enc of turnEncs) {
     const freq = enc.frequency ?? 1;
-    for (let b = freq; b <= 24; b += freq) {
-      (highlights[b] ??= []).push(enc.uuid ?? "Encounter");
+    if (freq <= 0) continue;
+    const lineStart = lineIdx * TURNS_PER_LINE;
+    const lineEnd   = lineStart + TURNS_PER_LINE;
+    for (let absTurn = Math.ceil((lineStart + 1) / freq) * freq; absTurn <= lineEnd; absTurn += freq) {
+      const rel = absTurn - lineStart;
+      if (rel >= 1 && rel <= TURNS_PER_LINE) (highlights[rel] ??= []).push(enc);
     }
   }
 
-  groups.innerHTML = "";
+  const filled = lineIdx <  st.currentLine ? TURNS_PER_LINE
+               : lineIdx === st.currentLine ? st.filledTurns
+               : 0;
+
   for (let g = 0; g < 4; g++) {
     const grpEl = document.createElement("div");
     grpEl.className = "cm-co-tracker-group";
     for (let b = 1; b <= 6; b++) {
-      const boxNum = g * 6 + b;
-      const filled = boxNum <= count;
-      const names  = highlights[boxNum] ?? [];
-      const box    = document.createElement("div");
+      const idx   = g * 6 + b;
+      const encs  = highlights[idx] ?? [];
+      const box   = document.createElement("div");
       box.className = [
         "cm-co-tracker-box",
-        filled       ? "cm-co-tracker-box--filled"      : "",
-        names.length ? "cm-co-tracker-box--highlighted" : "",
+        idx <= filled ? "cm-co-tracker-box--filled"      : "",
+        encs.length   ? "cm-co-tracker-box--highlighted" : "",
       ].join(" ").trim();
-      if (names.length) box.title = names.join("\n");
+      // First-color-wins for cells hit by multiple turn encounters; CSS falls
+      // back to the legacy gold when no encounter supplies a color.
+      if (encs.length && encs[0].color) {
+        box.style.setProperty("--encounter-color", encs[0].color);
+      }
+      if (encs.length) box.title = encs.map(e => e.name ?? e.uuid ?? "Encounter").join("\n");
       grpEl.appendChild(box);
     }
-    groups.appendChild(grpEl);
+    rootEl.appendChild(grpEl);
   }
+}
+
+function _renderTrackerBar(panel) {
+  const bar    = panel.querySelector("#cm-co-tracker-bar");
+  const groups = panel.querySelector("#cm-co-tracker-groups");
+  if (!bar || !groups) return;
+  const isExplo = _isExplorScene();
+  bar.style.display = isExplo ? "" : "none";
+  if (!isExplo) return;
+  const st = _trackerState();
+  _renderTrackerLine(groups, st.currentLine, st, { isCurrent: false });
+}
+
+function _renderTrackerTab(panel) {
+  if (!panel) return;
+  if (!_isExplorScene()) {
+    panel.innerHTML = `<div class="cm-co-tracker-empty">Tracker is only active in exploration scenes.</div>`;
+    return;
+  }
+  const st  = _trackerState();
+  const hr  = Math.floor((game.time.worldTime / 3600) % st.hpd);
+  const min = Math.floor((game.time.worldTime / 60)   % 60);
+  const hoursPerLine = (TURNS_PER_LINE * st.mpt) / 60;
+  panel.innerHTML = `
+    <div class="cm-co-tracker-day-header">
+      Day ${st.day} · ${String(hr).padStart(2,"0")}:${String(min).padStart(2,"0")}
+      · Line ${st.currentLine + 1}/${st.linesPerDay}
+    </div>
+    <div class="cm-co-tracker-panes">
+      <div class="cm-co-tracker-pane cm-co-tracker-pane--left">
+        <div class="cm-co-tracker-day">
+          ${Array.from({length: st.linesPerDay}, (_, i) => {
+            const startHr = Math.floor(i * hoursPerLine) % st.hpd;
+            const endHr   = Math.min(st.hpd - 1, startHr + Math.ceil(hoursPerLine) - 1);
+            return `
+            <div class="cm-co-tracker-line" data-line="${i}">
+              <div class="cm-co-tracker-line-label">${startHr}-${endHr}</div>
+              <div class="cm-co-tracker-line-groups"></div>
+            </div>`;
+          }).join("")}
+        </div>
+      </div>
+      <div class="cm-co-tracker-pane cm-co-tracker-pane--right">
+        <div class="cm-co-tracker-pane-empty">Reserved</div>
+      </div>
+    </div>`;
+  panel.querySelectorAll(".cm-co-tracker-line").forEach((lineEl, i) =>
+    _renderTrackerLine(lineEl.querySelector(".cm-co-tracker-line-groups"), i, st, { isCurrent: i === st.currentLine })
+  );
 }
 
 // ── Bind events ───────────────────────────────────────────────────────────────
@@ -404,11 +502,7 @@ function _bindEvents(el) {
     _showCustomTimeDialog();
   });
 
-  // Turn tracker reset button
-  el.querySelector("#cm-co-tracker-reset").addEventListener("click", () => {
-    game.settings.set(MODULE_ID, "turnTrackerCount", 0);
-    _renderTrackerBar(el, 0);
-  });
+  // Turn tracker reset button removed — strip is now derived from world time.
 }
 
 // ── Custom time dialog ────────────────────────────────────────────────────────
@@ -507,6 +601,9 @@ function _switchTab(el, tab) {
     renderCombatTab(combatPanel);
     setupCombatHooks(combatPanel);
   }
+  if (tab === "tracker") {
+    _renderTrackerTab(el.querySelector("#cm-co-panel-tracker"));
+  }
 }
 
 function _updateCombatTab(el) {
@@ -526,6 +623,24 @@ function _updateCombatTab(el) {
   if (active && CO.activeTab !== "combat") {
     CO.activeTab = "combat";
     _switchTab(el, "combat");
+  }
+}
+
+function _updateTrackerTab(el) {
+  // Combined gate: user setting allows it AND we're in an exploration scene.
+  // Unlike combat, we don't auto-switch TO the tab — exploration is the default
+  // scene type and force-stealing focus would be intrusive. We only kick the
+  // active tab off "tracker" if the gate closes (e.g. switched to overland).
+  const allowed = !_getTabConfig().hidden.includes("tracker");
+  const visible = allowed && _isExplorScene();
+  const btn = el.querySelector('[data-tab="tracker"]');
+  if (!btn) return;
+
+  btn.style.display = visible ? "" : "none";
+
+  if (!visible && CO.activeTab === "tracker") {
+    CO.activeTab = "sessions";
+    _switchTab(el, "sessions");
   }
 }
 

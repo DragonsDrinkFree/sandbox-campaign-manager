@@ -1294,6 +1294,11 @@ function _openMapConfig(panel) {
 
   const hookId = Hooks.on("renderDialog", (app) => {
     if (app === dlg) {
+      // Lift above the Exploration Manager panel (z-index 10000) — this dialog
+      // is opened from inside the panel and must visually layer on top of it.
+      const root = app.element?.[0] ?? app.element;
+      if (root) root.style.zIndex = "10200";
+
       const el = document.querySelector(".cm-config-dialog-app .cm-config-dialog");
       if (!el) return;
 
@@ -1456,6 +1461,9 @@ function _editZone(panel, id) {
   dlg.render(true);
   const hookId = Hooks.on("renderDialog", (app) => {
     if (app === dlg) {
+      // Lift above the Exploration Manager panel (z-index 10000).
+      const root = app.element?.[0] ?? app.element;
+      if (root) root.style.zIndex = "10200";
       const el = document.querySelector(".cm-config-dialog-app .cm-config-dialog");
       if (el) {
         _wireEncounterSection(el, "#em-zone-enc-list", "#em-zone-enc-add", z.encounters ?? []);
@@ -1586,6 +1594,9 @@ function _editRoom(panel, id) {
   dlg.render(true);
   const hookId = Hooks.on("renderDialog", (app) => {
     if (app === dlg) {
+      // Lift above the Exploration Manager panel (z-index 10000).
+      const root = app.element?.[0] ?? app.element;
+      if (root) root.style.zIndex = "10200";
       const el = document.querySelector(".cm-config-dialog-app .cm-config-dialog");
       if (el) {
         _wireEncounterSection(el, "#em-room-enc-list", "#em-room-enc-add", r.encounters ?? []);

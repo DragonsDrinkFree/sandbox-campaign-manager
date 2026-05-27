@@ -251,7 +251,9 @@
       "JournalPickerLink": "Link this journal",
       "JournalPickerEmpty": "No journal entries found.",
       "TabCombat": "Combat",
-      "TabCombatNote": "this tab activates during combat"
+      "TabCombatNote": "this tab activates during combat",
+      "TabTracker": "Tracker",
+      "TabTrackerNote": "this tab activates in exploration scenes"
     },
     "ExplorationMovement": {
       "PartyWarning": "Your speed exceeds the party's. If you continue you will leave them behind.",

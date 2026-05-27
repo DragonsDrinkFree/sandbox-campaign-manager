@@ -13,16 +13,6 @@ const CM_EM = { watcher: null };
 
 const _MODULE_ID = "sandbox-campaign-manager";
 
-function _incrementTracker() {
-  let count = (game.settings.get(_MODULE_ID, "turnTrackerCount") ?? 0) + 1;
-  if (count > 24) {
-    addSessionNote({ text: "24 turns completed", tags: ["TRACKER"] }).catch(() => {});
-    count = 0;
-  }
-  game.settings.set(_MODULE_ID, "turnTrackerCount", count);
-  return count;
-}
-
 // ── Threshold parser ──────────────────────────────────────────────────────────
 // ""  / null  → [] (always trigger)
 // "1,2"       → [1, 2]
@@ -369,11 +359,16 @@ export function startEncounterWatcher(deps) {
     const turnCrossed  = _crossedTurnTime(prevTime, worldTime, secsPerTurn);
     const isExploration = deps.getSceneSettings?.()?.sceneType === "exploration";
 
-    // Increment tracker once per turn crossing in exploration mode
-    let trackerCount = null;
+    // Tracker is now world-time-derived; we just notify listeners on each turn
+    // boundary so they refresh. Also post a session note when the day rolls
+    // over — the new equivalent of the old "24 turns completed" wrap note.
     if (turnCrossed && isExploration) {
-      trackerCount = _incrementTracker();
-      Hooks.callAll("cmTurnTrackerUpdate", trackerCount);
+      Hooks.callAll("cmTurnTrackerUpdate");
+    }
+    const prevDay = Math.floor(prevTime / secsPerDay);
+    const newDay  = Math.floor(worldTime / secsPerDay);
+    if (newDay > prevDay && isExploration && game.users.activeGM?.id === game.user.id) {
+      addSessionNote({ text: `Day ${newDay + 1} started`, tags: ["TRACKER"] }).catch(() => {});
     }
 
     const result = _resolveForToken(token.document, token.x, token.y, deps);

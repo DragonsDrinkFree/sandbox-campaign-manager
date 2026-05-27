@@ -65,6 +65,9 @@ Hooks.once("init", () => {
     scope: "world", config: false, type: Number, default: 10,
   });
 
+  // DEPRECATED: the turn tracker is now derived from game.time.worldTime in
+  // tools/campaign-overview.js. Registration kept so existing world saves don't
+  // emit a "missing setting" warning, but the value is no longer read or written.
   game.settings.register(MODULE_ID, "turnTrackerCount", {
     scope: "world", config: false, type: Number, default: 0,
   });

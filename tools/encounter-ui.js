@@ -5,7 +5,7 @@
    (exploration-manager.js) config dialogs.
    ============================================================ */
 
-import { escHtml, showInfoPopup } from "./utils.js";
+import { escHtml, escAttr, showInfoPopup } from "./utils.js";
 
 const _infoBadge = (id) =>
   `<button type="button" class="cm-info-badge" id="${id}" title="Help"><i class="fa-solid fa-circle-info"></i></button>`;
@@ -68,7 +68,8 @@ export function readEncounterRows(listEl) {
     .filter(enc => {
       if (enc.eventType === "subtable") return !!(enc.uuid && enc.keyword);
       if (enc.tableType === "list")     return Array.isArray(enc.uuids) && enc.uuids.length > 0;
-      return !!(enc.uuid || enc.die);
+      // A name-only entry is valid — it acts as a turn marker the GM handles manually.
+      return !!(enc.uuid || enc.die || enc.name);
     });
 }
 
@@ -218,6 +219,12 @@ export function showAddEncounterDialog(opts = {}) {
       </div>
       <div class="cm-add-enc-sep"></div>
       <div class="cm-add-enc-row">
+        <label class="cm-add-enc-label">Name</label>
+        <input id="cm-add-enc-name" type="text" class="cm-add-enc-name-input"
+          value="${escAttr(initEnc.name ?? "")}"
+          placeholder="(optional) shown on hover & in lists">
+      </div>
+      <div class="cm-add-enc-row">
         <label class="cm-add-enc-label">${game.i18n.localize("CM.Config.AddEncounterTableType")}</label>
         <select id="cm-add-enc-tabletype">
           <option value="single" ${selIf(initTT)("single")}>${game.i18n.localize("CM.Config.TableTypeSingle")}</option>
@@ -286,6 +293,10 @@ export function showAddEncounterDialog(opts = {}) {
           <input id="cm-add-enc-frequency" type="number"
             value="${initEnc.frequency ?? 1}" min="1" class="cm-add-enc-short"
             title="Roll every Nth turn (1 = every turn, 2 = every 2nd turn, etc.)">
+          <label class="cm-add-enc-color-label" title="Color used to highlight matching cells on the turn tracker.">
+            <input id="cm-add-enc-color" type="color"
+              value="${escAttr(initEnc.color ?? "#8a7a2a")}">
+          </label>
         </div>
       </div>
       <div id="cm-add-enc-subtable-fields" style="display:none">
@@ -322,6 +333,8 @@ export function showAddEncounterDialog(opts = {}) {
             return;
           }
 
+          const colorVal = el.querySelector("#cm-add-enc-color")?.value;
+          const nameVal  = el.querySelector("#cm-add-enc-name")?.value.trim() ?? "";
           const base = {
             primary:   wantPrimary,
             tableType,
@@ -331,6 +344,12 @@ export function showAddEncounterDialog(opts = {}) {
             checkHour: parseInt(el.querySelector("#cm-add-enc-checkhour")?.value) || 6,
             keyword:   el.querySelector("#cm-add-enc-keyword")?.value.trim()      ?? "",
             frequency: parseInt(el.querySelector("#cm-add-enc-frequency")?.value) || 1,
+            // Optional human-readable label; surfaced in the tracker tooltip
+            // and (when present) the encounter row summary.
+            ...(nameVal ? { name: nameVal } : {}),
+            // Only persist color for turn-frequency encounters; for other event
+            // types it's meaningless and would just bloat the saved blob.
+            ...(eventType === "turn" && colorVal ? { color: colorVal } : {}),
             ...(wantPrimary && !isMapLevel ? { override: true } : {}),
           };
 
@@ -357,6 +376,10 @@ export function showAddEncounterDialog(opts = {}) {
     default: "save",
     render: (html) => {
       const el            = html[0] ?? html;
+      // Lift above the parent Map Config / Zone / Location dialog (z-index 10200).
+      // Walk up to the outer Foundry app wrapper to set its inline z-index.
+      const appRoot = el.closest?.(".app");
+      if (appRoot) appRoot.style.zIndex = "10300";
       const tableTypeSel  = el.querySelector("#cm-add-enc-tabletype");
       const eventTypeSel  = el.querySelector("#cm-add-enc-eventtype");
       const singleSection = el.querySelector("#cm-add-enc-single-section");

@@ -5,14 +5,16 @@
 - Initial framework for Onboarding Window
 - Setup for Dynamic Journal tag integration.
 - Added Help Buttons to Exploration manager.
-- Cleaned up visuals for exploration mode -> Locations and Zones.
 - Combat Tab added to settings, allow user to enable/disable combat tabs use.
+- new zone tab inside Location viewer for referencing zone information.
+- Tracker tab added for tracking turns.
+
 
 
 ## Minor
 - moved Campaign Settings from Campaign Overview into Foundry Game Settings.
 - Updated Onboarding design
-
+- Cleaned up visuals for exploration mode -> Locations and Zones.
 
 # v0.6.0
 
