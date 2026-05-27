@@ -402,9 +402,10 @@
 .cm-tm-new:disabled { opacity: 0.4; cursor: not-allowed; }
 .cm-tm-list  { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 4px; }
 .cm-tm-empty { font-size: 11px; color: #555; font-style: italic; padding: 8px 4px; text-align: center; }
-.cm-tm-row {
+.cm-tm-row,
+.cm-tm-col-headers {
   display: grid;
-  grid-template-columns: 1fr auto auto;
+  grid-template-columns: 1fr 56px 92px;
   align-items: center;
   gap: 8px;
   padding: 4px 6px;
@@ -426,8 +427,21 @@
   font-weight: 600;
   color: #8ab;
   font-variant-numeric: tabular-nums;
-  min-width: 44px;
   text-align: right;
+}
+.cm-tm-col-headers {
+  padding: 2px 6px 4px;
+  font-size: 10px;
+  color: #888;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  border-bottom: 1px solid #2a2a2a;
+  margin-bottom: 4px;
+  gap: 8px;
+}
+.cm-tm-col-headers .cm-tm-col-dur {
+  text-align: right;
+  cursor: help;
 }
 .cm-tm-row--expired .cm-tm-remain { color: #ff8080; }
 .cm-tm-controls { display: flex; gap: 2px; }
@@ -443,10 +457,97 @@
 .cm-tm-btn:hover    { color: #ddd; background: #222; }
 .cm-tm-btn:disabled { opacity: 0.3; cursor: not-allowed; }
 
-/* New-Timer dialog */
+/* New-Timer / Edit-Preset dialog */
 .cm-tm-dlg-row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
 .cm-tm-dlg-row label { width: 130px; font-size: 12px; color: #aaa; }
-.cm-tm-dlg-row input { flex: 1; }
+.cm-tm-dlg-row input,
+.cm-tm-dlg-row select { flex: 1; }
+.cm-tm-dlg-pair  { display: flex; gap: 8px; flex: 1; }
+.cm-tm-dlg-pair label {
+  display: flex; align-items: center; gap: 4px;
+  width: auto; font-size: 11px; color: #aaa; flex: 1;
+}
+.cm-tm-dlg-pair label input { width: 60px; flex: 0 0 60px; }
+.cm-tm-dlg-light { border-top: 1px solid #2a2a2a; padding-top: 6px; margin-top: 6px; }
+.cm-tm-dlg-preset {
+  margin-top: 10px;
+  border-top: 1px solid #2a2a2a;
+  padding-top: 8px;
+}
+.cm-tm-dlg-preset label { width: auto; }
+.cm-tm-dlg-preset input { flex: 0 0 auto; }
+
+/* Header buttons (Presets + New Timer) */
+.cm-tm-header-btns { display: flex; gap: 6px; }
+.cm-tm-presets {
+  font-size: 11px;
+  padding: 3px 10px;
+  background: #1a1a2a;
+  border: 1px solid #2a2a4a;
+  color: #88c;
+  border-radius: 3px;
+  cursor: pointer;
+}
+.cm-tm-presets:hover    { color: #aac; border-color: #3a3a6a; }
+.cm-tm-presets:disabled { opacity: 0.4; cursor: not-allowed; }
+
+/* Type icon (light) on timer row name */
+.cm-tm-type-icon { margin-right: 4px; color: #d8c060; font-size: 10px; }
+
+/* Presets dialog */
+.cm-tm-presets-wrap { padding: 4px 0; }
+.cm-tm-presets-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 360px;
+  overflow-y: auto;
+}
+.cm-tm-presets-list .cm-tm-empty {
+  font-size: 11px; color: #555; font-style: italic;
+  padding: 10px 6px; text-align: center;
+}
+.cm-tm-presets-row,
+.cm-tm-presets-col-headers {
+  display: grid;
+  grid-template-columns: 18px 1fr 48px 30px 30px;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  background: #15151c;
+  border: 1px solid #2a2a2a;
+  border-radius: 3px;
+  cursor: pointer;
+}
+.cm-tm-presets-row:hover { background: #1c1c25; border-color: #3a3a4a; }
+.cm-tm-presets-icon  { font-size: 14px; color: #88c; text-align: center; }
+.cm-tm-presets-name  { font-size: 12px; color: #ccc; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cm-tm-presets-dur   { font-size: 11px; color: #888; font-variant-numeric: tabular-nums; text-align: right; }
+.cm-tm-presets-col-headers {
+  padding: 2px 8px 6px;
+  font-size: 10px;
+  color: #888;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  border-bottom: 1px solid #2a2a2a;
+  margin-bottom: 4px;
+  gap: 8px;
+}
+.cm-tm-presets-col-headers .cm-tm-col-dur {
+  text-align: right;
+  cursor: help;
+}
+.cm-tm-presets-edit, .cm-tm-presets-del {
+  background: none; border: none; color: #777; cursor: pointer;
+  padding: 2px 6px; font-size: 11px; border-radius: 2px;
+}
+.cm-tm-presets-edit:hover { color: #ddd; background: #222; }
+.cm-tm-presets-del:hover  { color: #ff8080; background: #2a1414; }
+.cm-tm-presets-edit:disabled,
+.cm-tm-presets-del:disabled { opacity: 0.3; cursor: not-allowed; }
 
 /* ── Tab bar ── */
 .cm-co-tab-bar {

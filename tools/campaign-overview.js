@@ -25,7 +25,10 @@ import {
 } from "./co-party.js";
 import { getExplorationConfig, getZones, getRooms, isInCombatMode } from "./exploration-manager.js";
 import { renderCombatTab, setupCombatHooks, teardownCombatHooks } from "./co-combat.js";
-import { renderTimersPane, timersByTurnOfDay, isExpired as _timerExpired, purgeExpiredFromPreviousDays } from "./co-timers.js";
+import {
+  renderTimersPane, timersByTurnOfDay, isExpired as _timerExpired,
+  purgeExpiredFromPreviousDays, processPendingExpirations, processTimerExpirations,
+} from "./co-timers.js";
 import { getCurrentLevelCells } from "./exploration-painter.js";
 import { migrateEncounterEntry } from "./encounter-ui.js";
 
@@ -48,7 +51,6 @@ const _TAB_ICONS  = { sessions: "fa-scroll", combat: "fa-swords", party: "fa-use
 // Optional i18n hint shown beside a tab row in the config dialog.
 const _TAB_NOTES  = {
   combat:  "CM.CampaignOverview.TabCombatNote",
-  tracker: "CM.CampaignOverview.TabTrackerNote",
 };
 
 function _getTabConfig() {
@@ -134,6 +136,9 @@ function _show() {
   // Clear out timers that expired before today (covers world reloads that span
   // a day boundary while the overview was closed). GM-gated internally.
   purgeExpiredFromPreviousDays();
+  // Restore any light timers whose endsAt was crossed while the world was
+  // closed (no updateWorldTime fired for that span). GM-gated internally.
+  processPendingExpirations();
   _renderTrackerBar(el);
   _render();
   // Refresh tracker visuals whenever world time advances (covers both regular
@@ -145,11 +150,17 @@ function _show() {
     if (CO.activeTab === "tracker") _renderTrackerTab(CO.panelEl.querySelector("#cm-co-panel-tracker"));
   };
   CO.tracker.updateHookId    = Hooks.on("cmTurnTrackerUpdate", refreshTrackerSurfaces);
-  CO.tracker.worldTimeHookId = Hooks.on("updateWorldTime",     refreshTrackerSurfaces);
-  // Refresh when the timer list mutates so the right pane + cell icons stay live.
-  // Uses .includes() to be tolerant of either Setting.key format Foundry might
-  // hand us ("namespace.trackerTimers" vs bare "trackerTimers"). Microtask defer
-  // ensures the in-memory settings cache is fully updated before we re-read it.
+  CO.tracker.worldTimeHookId = Hooks.on("updateWorldTime", (worldTime, delta) => {
+    // Forward-crossing light-timer cleanup runs here, before the redraw, so
+    // the next render reflects the post-expiry state.
+    if (typeof delta === "number") processTimerExpirations(worldTime - delta, worldTime);
+    refreshTrackerSurfaces();
+  });
+  // Refresh when the timer list (or presets list) mutates so the right pane +
+  // cell icons stay live. Uses .includes() to be tolerant of either Setting.key
+  // format Foundry might hand us. Microtask defer ensures the in-memory cache
+  // is fully updated before we re-read it. The `trackerTimers` match also
+  // covers `trackerTimerPresets` thanks to the shared prefix.
   CO.tracker.timersHookId    = Hooks.on("updateSetting", (s) => {
     if (s?.key?.includes("trackerTimers")) Promise.resolve().then(refreshTrackerSurfaces);
   });
@@ -543,10 +554,6 @@ function _renderTrackerBar(panel) {
 
 function _renderTrackerTab(panel) {
   if (!panel) return;
-  if (!_isExplorScene()) {
-    panel.innerHTML = `<div class="cm-co-tracker-empty">Tracker is only active in exploration scenes.</div>`;
-    return;
-  }
   // Tab uses 1-hour-per-line layout (vs the strip's default 24-cell line).
   const mpt          = game.settings.get(MODULE_ID, "minutesPerTurn") ?? 10;
   const turnsPerHour = Math.max(1, Math.round(60 / mpt));
@@ -737,18 +744,16 @@ function _updateCombatTab(el) {
 }
 
 function _updateTrackerTab(el) {
-  // Combined gate: user setting allows it AND we're in an exploration scene.
-  // Unlike combat, we don't auto-switch TO the tab — exploration is the default
-  // scene type and force-stealing focus would be intrusive. We only kick the
-  // active tab off "tracker" if the gate closes (e.g. switched to overland).
+  // Tracker is always available when the GM enables it in settings — useful
+  // for tweaking timers outside of exploration scenes too. (Encounter highlights
+  // simply come up empty when there are no exploration encounters to pull from.)
   const allowed = !_getTabConfig().hidden.includes("tracker");
-  const visible = allowed && _isExplorScene();
   const btn = el.querySelector('[data-tab="tracker"]');
   if (!btn) return;
 
-  btn.style.display = visible ? "" : "none";
+  btn.style.display = allowed ? "" : "none";
 
-  if (!visible && CO.activeTab === "tracker") {
+  if (!allowed && CO.activeTab === "tracker") {
     CO.activeTab = "sessions";
     _switchTab(el, "sessions");
   }

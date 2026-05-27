@@ -72,8 +72,13 @@ Hooks.once("init", () => {
     scope: "world", config: false, type: Number, default: 0,
   });
   // List of named countdown timers shown in the Tracker tab's right pane.
-  // Shape: [{ id, name, duration, endsAt, paused, remainingAtPause? }, …]
+  // Shape: [{ id, name, duration, endsAt, paused, remainingAtPause?, type?, light?, cleanedUp? }, …]
   game.settings.register(MODULE_ID, "trackerTimers", {
+    scope: "world", config: false, type: Object, default: [],
+  });
+  // Saved timer presets (basic or light). Re-applied to any selected token(s).
+  // Shape: [{ id, name, duration, type, light? }, …]
+  game.settings.register(MODULE_ID, "trackerTimerPresets", {
     scope: "world", config: false, type: Object, default: [],
   });
 
