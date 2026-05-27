@@ -71,6 +71,11 @@ Hooks.once("init", () => {
   game.settings.register(MODULE_ID, "turnTrackerCount", {
     scope: "world", config: false, type: Number, default: 0,
   });
+  // List of named countdown timers shown in the Tracker tab's right pane.
+  // Shape: [{ id, name, duration, endsAt, paused, remainingAtPause? }, …]
+  game.settings.register(MODULE_ID, "trackerTimers", {
+    scope: "world", config: false, type: Object, default: [],
+  });
 
   // ── Internal settings (config: false) ────────────────────────────────────────
   game.settings.register(MODULE_ID, "locationViewerActive", {

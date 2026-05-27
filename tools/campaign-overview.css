@@ -247,6 +247,42 @@
   box-shadow: inset 0 0 0 1.5px var(--encounter-color, #8a7a2a);
 }
 
+/* 2+ encounters on the same cell: concentric rings so both colors register.
+   First-listed shadow is drawn on top, so the 0.75px inner ring sits inside
+   the 1.5px outer ring. 3rd+ encounters fall through to the hover text. */
+.cm-co-tracker-box--highlighted.cm-co-tracker-box--multi {
+  box-shadow:
+    inset 0 0 0 0.75px var(--encounter-color,   #8a7a2a),
+    inset 0 0 0 1.5px  var(--encounter-color-2, #8a7a2a);
+}
+
+/* Tracker cell hover tooltip — body-mounted list of encounters on that turn.
+   pointer-events:none so we never block mouseleave on the underlying cell. */
+.cm-co-tracker-tip {
+  position: fixed;
+  z-index: 20100;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px;
+  min-width: 140px;
+  background: #141420;
+  border: 1px solid #3a4a70;
+  border-radius: 4px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+}
+.cm-co-tracker-tip-row {
+  /* align-items: stretch is the default on flex columns, so each row
+     fills the tooltip's full width regardless of its own text length. */
+  padding: 3px 8px;
+  border-radius: 2px;
+  font-size: 11px;
+  color: #fff;
+  border-left: 3px solid var(--encounter-color, #8a7a2a);
+  background: color-mix(in srgb, var(--encounter-color, #8a7a2a) 55%, #14141a);
+}
+
 /* ── Tracker tab — full-day stacked view ── */
 .cm-co-tab-panel--tracker {
   padding: 8px 12px;
@@ -306,14 +342,111 @@
   font-style: italic;
 }
 
-/* Compact, square cells inside the Tracker tab only — keeps the above-tabs
-   strip at 14×14 while preventing flex-shrink compression in the tab. */
-.cm-co-tab-panel--tracker .cm-co-tracker-box         { width: 10px; height: 10px; flex-shrink: 0; }
-.cm-co-tab-panel--tracker .cm-co-tracker-group       { gap: 2px; }
+/* Larger square cells inside the Tracker tab — the strip stays at 14×14.
+   flex-shrink: 0 prevents narrow-pane compression. Flex centering lets the
+   clock icon (when a timer expires here) sit in the middle of the cell. */
+.cm-co-tab-panel--tracker .cm-co-tracker-box {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.cm-co-tab-panel--tracker .cm-co-tracker-box .fa-clock {
+  font-size: 11px;
+  color: #ddd;
+  opacity: 0.85;
+}
+/* Historical timer marker — dimmer than upcoming/active expiries. */
+.cm-co-tracker-box .cm-tm-icon-expired { opacity: 0.35; }
+.cm-co-tab-panel--tracker .cm-co-tracker-group       { gap: 3px; }
 .cm-co-tab-panel--tracker .cm-co-tracker-line-groups { gap: 6px; }
 .cm-co-tab-panel--tracker .cm-co-tracker-line        { padding: 3px 6px; gap: 8px; }
-.cm-co-tab-panel--tracker .cm-co-tracker-line-label  { width: 44px; font-size: 10px; }
+.cm-co-tab-panel--tracker .cm-co-tracker-line-label  { width: 24px; font-size: 11px; text-align: right; }
 .cm-co-tab-panel--tracker .cm-co-tracker-day         { gap: 4px; }
+
+/* Strip cells: still 14×14 but allow the clock icon to center cleanly too. */
+.cm-co-tracker-bar .cm-co-tracker-box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.cm-co-tracker-bar .cm-co-tracker-box .fa-clock {
+  font-size: 9px;
+  color: #ddd;
+  opacity: 0.85;
+}
+
+/* ── Timers pane (right side of the Tracker tab) ── */
+.cm-co-tracker-pane--right { padding-left: 12px; }
+.cm-tm-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 0 8px;
+  border-bottom: 1px solid #2a2a2a;
+  margin-bottom: 8px;
+}
+.cm-tm-title { font-size: 12px; font-weight: 600; color: #ccc; }
+.cm-tm-new {
+  font-size: 11px;
+  padding: 3px 10px;
+  background: #1a2a1a;
+  border: 1px solid #2a4a2a;
+  color: #7a7;
+  border-radius: 3px;
+  cursor: pointer;
+}
+.cm-tm-new:hover    { color: #9c9; border-color: #3a6a3a; }
+.cm-tm-new:disabled { opacity: 0.4; cursor: not-allowed; }
+.cm-tm-list  { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 4px; }
+.cm-tm-empty { font-size: 11px; color: #555; font-style: italic; padding: 8px 4px; text-align: center; }
+.cm-tm-row {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  background: #15151c;
+  border: 1px solid #2a2a2a;
+  border-radius: 3px;
+}
+.cm-tm-row--paused  { opacity: 0.55; }
+.cm-tm-row--expired { border-color: #b04040; background: #2a1414; }
+.cm-tm-name {
+  font-size: 12px;
+  color: #ccc;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cm-tm-remain {
+  font-size: 12px;
+  font-weight: 600;
+  color: #8ab;
+  font-variant-numeric: tabular-nums;
+  min-width: 44px;
+  text-align: right;
+}
+.cm-tm-row--expired .cm-tm-remain { color: #ff8080; }
+.cm-tm-controls { display: flex; gap: 2px; }
+.cm-tm-btn {
+  background: none;
+  border: none;
+  color: #777;
+  cursor: pointer;
+  padding: 2px 4px;
+  font-size: 11px;
+  border-radius: 2px;
+}
+.cm-tm-btn:hover    { color: #ddd; background: #222; }
+.cm-tm-btn:disabled { opacity: 0.3; cursor: not-allowed; }
+
+/* New-Timer dialog */
+.cm-tm-dlg-row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+.cm-tm-dlg-row label { width: 130px; font-size: 12px; color: #aaa; }
+.cm-tm-dlg-row input { flex: 1; }
 
 /* ── Tab bar ── */
 .cm-co-tab-bar {

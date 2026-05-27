@@ -8,6 +8,7 @@
    ============================================================ */
 
 import { addSessionNote } from "./co-sessions.js";
+import { purgeExpiredFromPreviousDays } from "./co-timers.js";
 
 const CM_EM = { watcher: null };
 
@@ -369,6 +370,8 @@ export function startEncounterWatcher(deps) {
     const newDay  = Math.floor(worldTime / secsPerDay);
     if (newDay > prevDay && isExploration && game.users.activeGM?.id === game.user.id) {
       addSessionNote({ text: `Day ${newDay + 1} started`, tags: ["TRACKER"] }).catch(() => {});
+      // Throw out yesterday's expired timers — historical clock icons reset with the day.
+      purgeExpiredFromPreviousDays().catch(() => {});
     }
 
     const result = _resolveForToken(token.document, token.x, token.y, deps);

@@ -253,7 +253,13 @@
       "TabCombat": "Combat",
       "TabCombatNote": "this tab activates during combat",
       "TabTracker": "Tracker",
-      "TabTrackerNote": "this tab activates in exploration scenes"
+      "TabTrackerNote": "this tab activates in exploration scenes",
+      "Timers": "Timers",
+      "NewTimer": "New Timer",
+      "TimerName": "Name",
+      "TimerDuration": "Duration (turns)",
+      "TimerExpired": "Expired",
+      "TimerEmpty": "No timers."
     },
     "ExplorationMovement": {
       "PartyWarning": "Your speed exceeds the party's. If you continue you will leave them behind.",

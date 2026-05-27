@@ -25,6 +25,7 @@ import {
 } from "./co-party.js";
 import { getExplorationConfig, getZones, getRooms, isInCombatMode } from "./exploration-manager.js";
 import { renderCombatTab, setupCombatHooks, teardownCombatHooks } from "./co-combat.js";
+import { renderTimersPane, timersByTurnOfDay, isExpired as _timerExpired, purgeExpiredFromPreviousDays } from "./co-timers.js";
 import { getCurrentLevelCells } from "./exploration-painter.js";
 import { migrateEncounterEntry } from "./encounter-ui.js";
 
@@ -130,6 +131,9 @@ function _show() {
   const el = _ensurePanel();
   el.style.display = "flex";
   CO.visible = true;
+  // Clear out timers that expired before today (covers world reloads that span
+  // a day boundary while the overview was closed). GM-gated internally.
+  purgeExpiredFromPreviousDays();
   _renderTrackerBar(el);
   _render();
   // Refresh tracker visuals whenever world time advances (covers both regular
@@ -142,6 +146,13 @@ function _show() {
   };
   CO.tracker.updateHookId    = Hooks.on("cmTurnTrackerUpdate", refreshTrackerSurfaces);
   CO.tracker.worldTimeHookId = Hooks.on("updateWorldTime",     refreshTrackerSurfaces);
+  // Refresh when the timer list mutates so the right pane + cell icons stay live.
+  // Uses .includes() to be tolerant of either Setting.key format Foundry might
+  // hand us ("namespace.trackerTimers" vs bare "trackerTimers"). Microtask defer
+  // ensures the in-memory settings cache is fully updated before we re-read it.
+  CO.tracker.timersHookId    = Hooks.on("updateSetting", (s) => {
+    if (s?.key?.includes("trackerTimers")) Promise.resolve().then(refreshTrackerSurfaces);
+  });
   CO.tracker.sceneHookId = Hooks.on("canvasReady", () => {
     if (!CO.visible || !CO.panelEl) return;
     _renderTrackerBar(CO.panelEl);
@@ -188,6 +199,10 @@ function _hide() {
   if (CO.tracker.worldTimeHookId != null) {
     Hooks.off("updateWorldTime", CO.tracker.worldTimeHookId);
     CO.tracker.worldTimeHookId = null;
+  }
+  if (CO.tracker.timersHookId != null) {
+    Hooks.off("updateSetting", CO.tracker.timersHookId);
+    CO.tracker.timersHookId = null;
   }
   if (CO.tracker.sceneHookId !== null) {
     Hooks.off("canvasReady", CO.tracker.sceneHookId);
@@ -339,25 +354,34 @@ function _getTrackerTurnEncounters() {
     ...(cfg.encounters ?? []),
     ...(zone ? (zones[zone.id]?.encounters ?? []) : []),
     ...(loc?.encounters ?? []),
-  ].map(migrateEncounterEntry);
+  ].map(migrateEncounterEntry).filter(e => e.eventType === "turn");
 
-  return all.filter(e => e.eventType === "turn");
+  // Dedupe by content signature — the encounter override/inheritance system can
+  // legitimately put the same entry at multiple levels (map + zone + location),
+  // which would otherwise stack identical rows in the cell tooltip. First wins
+  // (so map-level beats zone-level beats location-level on identical entries).
+  const seen = new Set();
+  return all.filter(e => {
+    const key = `${e.uuid ?? ""}|${e.name ?? ""}|${e.frequency ?? 1}|${e.color ?? ""}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 // count is passed directly when available to avoid reading a stale world-settings cache.
 // ── Turn tracker — world-time derived ─────────────────────────────────────────
 
-// Visual constant: every line (the above-tabs strip, and every row in the
-// Tracker tab) is 4 sub-groups × 6 cells = 24 cells. Each cell represents one
-// turn (minutesPerTurn minutes); the line therefore spans 24 turns. At the
-// default 10 min/turn that's 4 hours per line; a 24-hour day is 6 such lines.
+// Default line size for the above-tabs strip: 4 sub-groups × 6 cells = 24 turns
+// (4 hours at the default 10 min/turn). The Tracker tab calls _trackerState
+// with turnsPerLine = turns-per-hour for its 1-hour-per-line layout.
 const TURNS_PER_LINE = 24;
 
-function _trackerState() {
+function _trackerState(turnsPerLine = TURNS_PER_LINE) {
   const mpt         = game.settings.get(MODULE_ID, "minutesPerTurn") ?? 10;
   const hpd         = game.settings.get(MODULE_ID, "hoursPerDay")    ?? 24;
   const secsPerTurn = mpt * 60;
-  const secsPerLine = TURNS_PER_LINE * secsPerTurn;
+  const secsPerLine = turnsPerLine * secsPerTurn;
   const secsPerDay  = hpd * 3600;
   const linesPerDay = Math.max(1, Math.ceil(secsPerDay / secsPerLine));
   const wt          = game.time.worldTime;
@@ -366,7 +390,52 @@ function _trackerState() {
   const tInLine     = t - currentLine * secsPerLine;
   const filledTurns = Math.floor(tInLine / secsPerTurn);
   const day         = Math.floor(wt / secsPerDay) + 1;
-  return { mpt, hpd, secsPerTurn, secsPerLine, secsPerDay, linesPerDay, currentLine, filledTurns, day };
+  return { mpt, hpd, secsPerTurn, secsPerLine, secsPerDay,
+           turnsPerLine, linesPerDay, currentLine, filledTurns, day };
+}
+
+// ── Tracker hover tooltip ─────────────────────────────────────────────────────
+// Body-mounted, fixed-position list of encounters for the hovered cell. Each
+// row is a uniform-width colored bar matching the encounter's color. Falls
+// back to the native title attribute for accessibility.
+
+let _trackerTipEl    = null;
+let _trackerTipTimer = null;
+
+function _hideTrackerTip() {
+  if (_trackerTipTimer) { clearTimeout(_trackerTipTimer); _trackerTipTimer = null; }
+  if (_trackerTipEl)    { _trackerTipEl.remove(); _trackerTipEl = null; }
+}
+
+function _showTrackerTip(anchor, encs) {
+  _hideTrackerTip();
+  if (!document.body.contains(anchor)) return;   // box was re-rendered while timer pending
+  const el = document.createElement("div");
+  el.className = "cm-co-tracker-tip";
+  el.innerHTML = encs.map(e => {
+    const color  = e.color ?? "#8a7a2a";
+    const label  = e.name ?? e.uuid ?? "Encounter";
+    const prefix = e._timer ? `<i class="fa-solid fa-clock"></i> ` : "";
+    return `<div class="cm-co-tracker-tip-row" style="--encounter-color:${color}">${prefix}${escHtml(label)}</div>`;
+  }).join("");
+  document.body.appendChild(el);
+
+  // Position: prefer below the cell; flip above if it would clip; clamp horizontally.
+  const a  = anchor.getBoundingClientRect();
+  const tt = el.getBoundingClientRect();
+  let left = a.left;
+  let top  = a.bottom + 4;
+  if (left + tt.width > window.innerWidth - 4)  left = window.innerWidth - tt.width - 4;
+  if (left < 4)                                 left = 4;
+  if (top  + tt.height > window.innerHeight - 4) top = a.top - tt.height - 4;
+  el.style.left = `${left}px`;
+  el.style.top  = `${top}px`;
+  _trackerTipEl = el;
+}
+
+function _scheduleTrackerTip(anchor, encs) {
+  if (_trackerTipTimer) clearTimeout(_trackerTipTimer);
+  _trackerTipTimer = setTimeout(() => _showTrackerTip(anchor, encs), 220);
 }
 
 // Render one tracker line (24 cells) into rootEl. Used by both the strip and
@@ -374,45 +443,84 @@ function _trackerState() {
 // frequency-based logic, but evaluated absolutely across the day (so an
 // encounter with freq=6 hits turns 6, 12, 18, 24, 30… of the day).
 function _renderTrackerLine(rootEl, lineIdx, st, opts = {}) {
-  const { isCurrent = false } = opts;
+  const { isCurrent = false, timerMap = {} } = opts;
   rootEl.innerHTML = "";
   rootEl.classList.toggle("cm-co-tracker-line--current", isCurrent);
 
+  const cells   = st.turnsPerLine;
+  const groupsN = Math.max(1, Math.ceil(cells / 6));
+
+  // Encounter highlights: same frequency math as before, but scoped to this
+  // line's variable cell count.
   const turnEncs = _getTrackerTurnEncounters();
   const highlights = {};
   for (const enc of turnEncs) {
     const freq = enc.frequency ?? 1;
     if (freq <= 0) continue;
-    const lineStart = lineIdx * TURNS_PER_LINE;
-    const lineEnd   = lineStart + TURNS_PER_LINE;
+    const lineStart = lineIdx * cells;
+    const lineEnd   = lineStart + cells;
     for (let absTurn = Math.ceil((lineStart + 1) / freq) * freq; absTurn <= lineEnd; absTurn += freq) {
       const rel = absTurn - lineStart;
-      if (rel >= 1 && rel <= TURNS_PER_LINE) (highlights[rel] ??= []).push(enc);
+      if (rel >= 1 && rel <= cells) (highlights[rel] ??= []).push(enc);
     }
   }
 
-  const filled = lineIdx <  st.currentLine ? TURNS_PER_LINE
+  const filled = lineIdx <  st.currentLine ? cells
                : lineIdx === st.currentLine ? st.filledTurns
                : 0;
 
-  for (let g = 0; g < 4; g++) {
+  for (let g = 0; g < groupsN; g++) {
     const grpEl = document.createElement("div");
     grpEl.className = "cm-co-tracker-group";
     for (let b = 1; b <= 6; b++) {
-      const idx   = g * 6 + b;
-      const encs  = highlights[idx] ?? [];
-      const box   = document.createElement("div");
+      const idx = g * 6 + b;          // 1-based within line
+      if (idx > cells) break;          // partial trailing group
+      const absTurnOfDay = lineIdx * cells + (idx - 1); // 0-based turn-of-day
+      const encs = highlights[idx] ?? [];
+      const tmrs = timerMap[absTurnOfDay] ?? [];
+      const box  = document.createElement("div");
       box.className = [
         "cm-co-tracker-box",
-        idx <= filled ? "cm-co-tracker-box--filled"      : "",
-        encs.length   ? "cm-co-tracker-box--highlighted" : "",
+        idx <= filled    ? "cm-co-tracker-box--filled"      : "",
+        encs.length      ? "cm-co-tracker-box--highlighted" : "",
+        encs.length >= 2 ? "cm-co-tracker-box--multi"       : "",
+        tmrs.length      ? "cm-co-tracker-box--timer"       : "",
       ].join(" ").trim();
-      // First-color-wins for cells hit by multiple turn encounters; CSS falls
-      // back to the legacy gold when no encounter supplies a color.
       if (encs.length && encs[0].color) {
         box.style.setProperty("--encounter-color", encs[0].color);
       }
-      if (encs.length) box.title = encs.map(e => e.name ?? e.uuid ?? "Encounter").join("\n");
+      if (encs.length >= 2 && encs[1].color) {
+        box.style.setProperty("--encounter-color-2", encs[1].color);
+      }
+      // Clock icon for cells where one or more timers expire. Cells that hold
+      // only already-expired timers (historical markers for past turns) get a
+      // dimmed icon so they read as "this happened" instead of "this is coming".
+      if (tmrs.length) {
+        const allExpired = tmrs.every(_timerExpired);
+        box.innerHTML = `<i class="fa-solid fa-clock${allExpired ? " cm-tm-icon-expired" : ""}"></i>`;
+      }
+
+      // Merge encounter + timer hover rows. Timers are flagged so the styled
+      // tooltip can render them with a clock prefix (and a neutral gray color).
+      // Expired timers get an "(expired)" suffix + duller color so the user can
+      // tell historical entries apart from upcoming ones.
+      const tipItems = [
+        ...encs,
+        ...tmrs.map(t => {
+          const exp = _timerExpired(t);
+          return {
+            name:  exp ? `${t.name} (expired)` : t.name,
+            color: exp ? "#555555" : "#888888",
+            _timer: true,
+          };
+        }),
+      ];
+      if (tipItems.length) {
+        // No native `title` here — the styled popup is the source of truth.
+        // A browser tooltip from `title` would stack on top of our popup.
+        box.addEventListener("mouseenter", () => _scheduleTrackerTip(box, tipItems));
+        box.addEventListener("mouseleave", _hideTrackerTip);
+      }
       grpEl.appendChild(box);
     }
     rootEl.appendChild(grpEl);
@@ -426,8 +534,11 @@ function _renderTrackerBar(panel) {
   const isExplo = _isExplorScene();
   bar.style.display = isExplo ? "" : "none";
   if (!isExplo) return;
-  const st = _trackerState();
-  _renderTrackerLine(groups, st.currentLine, st, { isCurrent: false });
+  // Strip keeps the default 24-cell / 4-hour line; pass the timer map so any
+  // expiry landing in the current 24-cell window shows a clock icon.
+  const st   = _trackerState();
+  const tmap = timersByTurnOfDay();
+  _renderTrackerLine(groups, st.currentLine, st, { isCurrent: false, timerMap: tmap });
 }
 
 function _renderTrackerTab(panel) {
@@ -436,36 +547,35 @@ function _renderTrackerTab(panel) {
     panel.innerHTML = `<div class="cm-co-tracker-empty">Tracker is only active in exploration scenes.</div>`;
     return;
   }
-  const st  = _trackerState();
-  const hr  = Math.floor((game.time.worldTime / 3600) % st.hpd);
-  const min = Math.floor((game.time.worldTime / 60)   % 60);
-  const hoursPerLine = (TURNS_PER_LINE * st.mpt) / 60;
+  // Tab uses 1-hour-per-line layout (vs the strip's default 24-cell line).
+  const mpt          = game.settings.get(MODULE_ID, "minutesPerTurn") ?? 10;
+  const turnsPerHour = Math.max(1, Math.round(60 / mpt));
+  const st           = _trackerState(turnsPerHour);
+  const tmap         = timersByTurnOfDay();
+  const hr           = Math.floor((game.time.worldTime / 3600) % st.hpd);
+  const min          = Math.floor((game.time.worldTime / 60)   % 60);
   panel.innerHTML = `
     <div class="cm-co-tracker-day-header">
       Day ${st.day} · ${String(hr).padStart(2,"0")}:${String(min).padStart(2,"0")}
-      · Line ${st.currentLine + 1}/${st.linesPerDay}
+      · Hour ${st.currentLine}/${st.linesPerDay - 1}
     </div>
     <div class="cm-co-tracker-panes">
       <div class="cm-co-tracker-pane cm-co-tracker-pane--left">
         <div class="cm-co-tracker-day">
-          ${Array.from({length: st.linesPerDay}, (_, i) => {
-            const startHr = Math.floor(i * hoursPerLine) % st.hpd;
-            const endHr   = Math.min(st.hpd - 1, startHr + Math.ceil(hoursPerLine) - 1);
-            return `
+          ${Array.from({length: st.linesPerDay}, (_, i) => `
             <div class="cm-co-tracker-line" data-line="${i}">
-              <div class="cm-co-tracker-line-label">${startHr}-${endHr}</div>
+              <div class="cm-co-tracker-line-label">${i}</div>
               <div class="cm-co-tracker-line-groups"></div>
-            </div>`;
-          }).join("")}
+            </div>`).join("")}
         </div>
       </div>
-      <div class="cm-co-tracker-pane cm-co-tracker-pane--right">
-        <div class="cm-co-tracker-pane-empty">Reserved</div>
-      </div>
+      <div class="cm-co-tracker-pane cm-co-tracker-pane--right"></div>
     </div>`;
   panel.querySelectorAll(".cm-co-tracker-line").forEach((lineEl, i) =>
-    _renderTrackerLine(lineEl.querySelector(".cm-co-tracker-line-groups"), i, st, { isCurrent: i === st.currentLine })
+    _renderTrackerLine(lineEl.querySelector(".cm-co-tracker-line-groups"), i, st,
+      { isCurrent: i === st.currentLine, timerMap: tmap })
   );
+  renderTimersPane(panel.querySelector(".cm-co-tracker-pane--right"));
 }
 
 // ── Bind events ───────────────────────────────────────────────────────────────
