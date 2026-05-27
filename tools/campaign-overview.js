@@ -41,9 +41,9 @@ export class CampaignConfigApp extends FormApplication {
 
 // ── Tab config ────────────────────────────────────────────────────────────────
 
-const _ALL_TABS = ["sessions", "party", "location", "tracker", "combat"];
-const _TAB_LABELS = { sessions: "Sessions", party: "Party", location: "Location", tracker: "Tracker", combat: "Combat" };
-const _TAB_ICONS  = { sessions: "fa-scroll", party: "fa-users", location: "fa-map-location-dot", tracker: "fa-hourglass-half", combat: "fa-swords" };
+const _ALL_TABS = ["sessions", "combat", "party", "location", "tracker"];
+const _TAB_LABELS = { sessions: "Sessions", combat: "Combat", party: "Party", location: "Location", tracker: "Tracker" };
+const _TAB_ICONS  = { sessions: "fa-scroll", combat: "fa-swords", party: "fa-users", location: "fa-map-location-dot", tracker: "fa-hourglass-half" };
 // Optional i18n hint shown beside a tab row in the config dialog.
 const _TAB_NOTES  = {
   combat:  "CM.CampaignOverview.TabCombatNote",
@@ -250,6 +250,10 @@ function _ensurePanel() {
         <i class="fa-solid fa-scroll"></i>
         ${game.i18n.localize("CM.CampaignOverview.TabSessions")}
       </button>
+      <button class="cm-co-tab" data-tab="combat" style="display:none">
+        <i class="fa-solid fa-swords"></i>
+        ${game.i18n.localize("CM.CampaignOverview.TabCombat")}
+      </button>
       <button class="cm-co-tab" data-tab="party">
         <i class="fa-solid fa-users"></i>
         Party
@@ -261,10 +265,6 @@ function _ensurePanel() {
       <button class="cm-co-tab" data-tab="tracker" style="display:none">
         <i class="fa-solid fa-hourglass-half"></i>
         ${game.i18n.localize("CM.CampaignOverview.TabTracker")}
-      </button>
-      <button class="cm-co-tab" data-tab="combat" style="display:none">
-        <i class="fa-solid fa-swords"></i>
-        ${game.i18n.localize("CM.CampaignOverview.TabCombat")}
       </button>
     </div>
 
