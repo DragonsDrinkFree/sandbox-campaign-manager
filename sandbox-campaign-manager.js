@@ -10,6 +10,7 @@ import { toggleMapManagerUI, refreshPanelLists, closeMapManagerUI,
          toggleTerrainVisibility, toggleRegionVisibility, toggleFogVisibility } from "./tools/map-manager-ui.js";
 import { getActiveParty, getActivePartyId, getParties, saveParties, getPartyConfig, getActorStat } from "./tools/party-manager.js";
 import { startEncounterWatcher }                          from "./tools/encounter-manager.js";
+import { toggleEncountersPopup, closeEncountersPopup }   from "./tools/encounters-popup.js";
 import { runMigrationsIfNeeded }                          from "./tools/migrations.js";
 import { escHtml }                                        from "./tools/utils.js";
 import {
@@ -271,6 +272,21 @@ Hooks.on("getSceneControlButtons", (controls) => {
         button:  true,
         visible: game.user.isGM,
         onChange: () => toggleCampaignOverview(),
+      },
+      "encounters": {
+        name:    "encounters",
+        title:   game.i18n.localize("CM.Controls.Encounters"),
+        icon:    "fa-solid fa-eye cm-tool-encounters",
+        order:   6,
+        button:  true,
+        visible: game.user.isGM,
+        onChange: (event) => {
+          // Foundry V13 passes the click event; fall back to a DOM lookup if not.
+          const anchor = event?.currentTarget
+            ?? document.querySelector('[data-tool="encounters"]')
+            ?? null;
+          toggleEncountersPopup(anchor);
+        },
       },
     },
   };

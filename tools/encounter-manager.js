@@ -205,7 +205,16 @@ export async function rollEncounterCheck(enc, { tokenName, locationLabel }, subt
     doc = await fromUuid(enc.uuid).catch(() => null);
   }
 
-  // ── Draw from table / execute macro ───────────────────────────────────────
+  await _drawAndPostTable(doc, subtables);
+}
+
+/**
+ * Shared "draw a table (or execute a macro) + match keywords against subtables"
+ * tail used by rollEncounterCheck and rollEncounterTable. Posts results to chat
+ * via doc.draw() / subDoc.draw(); the subtable keyword-match also posts an
+ * announcement card before the subtable draws.
+ */
+async function _drawAndPostTable(doc, subtables = []) {
   let resultText = "";
   if (doc?.documentName === "RollTable") {
     // draw() is the canonical V13 method: posts to chat and returns rolled results.
@@ -256,6 +265,40 @@ export async function rollEncounterCheck(enc, { tokenName, locationLabel }, subt
     if (subDoc.documentName === "RollTable") await subDoc.draw({ rollMode: "gmroll" });
     else if (subDoc.documentName === "Macro") await subDoc.execute();
   }
+}
+
+/**
+ * Direct table roll for the manual encounter popup — skips the die-check entirely
+ * and draws either the encounter's UUID (single-type) or the explicit `tableUuid`
+ * (one of the entries in a list-type's `uuids[]`). Posts a small "manual roll"
+ * announcement card and then runs the shared draw+subtable pipeline.
+ */
+export async function rollEncounterTable(enc, { tokenName, locationLabel }, subtables = [], { tableUuid } = {}) {
+  const uuid = tableUuid || enc?.uuid;
+  if (!uuid) return;
+  const doc = await fromUuid(uuid).catch(() => null);
+  if (!doc) return;
+
+  const typeLabel = enc?.primary === true
+    ? game.i18n.localize("CM.Config.TypePrimary")
+    : game.i18n.localize("CM.Config.TypeSecondary");
+  const viaLabel  = enc?.inheritedFrom
+    ? `<span style="color:#555;font-size:10px;"> via ${enc.inheritedFrom}</span>` : "";
+  const tableName = doc.name ?? uuid;
+
+  ChatMessage.create({
+    content: `
+      <div style="border:1px solid #4a4a6a;border-radius:6px;padding:6px 10px;
+          background:#15151c;font-size:12px;line-height:1.7;color:#aaa;">
+        <b style="color:#9ab0dd;">🎲 ${game.i18n.localize("CM.Encounter.ManualRollTitle")}</b>
+        <div><span style="color:#666;">Token:</span> ${tokenName} → <b>${locationLabel}</b></div>
+        <div><span style="color:#666;">[${typeLabel}] ${game.i18n.localize("CM.Encounter.TableLabel")}</span> ${tableName}${viaLabel}</div>
+      </div>`,
+    speaker: { alias: game.i18n.localize("CM.Encounter.Speaker") },
+    whisper: ChatMessage.getWhisperRecipients("GM"),
+  });
+
+  await _drawAndPostTable(doc, subtables);
 }
 
 // ── Token center helper ───────────────────────────────────────────────────────

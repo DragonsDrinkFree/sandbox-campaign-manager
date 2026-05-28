@@ -20,7 +20,8 @@
       "MapManager": "Overland Map Manager",
       "ExplorationManager": "Exploration Manager",
       "PartyManager": "Party Manager",
-      "CampaignOverview": "Campaign Overview"
+      "CampaignOverview": "Campaign Overview",
+      "Encounters": "Encounters"
     },
     "SceneConfig": {
       "Title": "Campaign Manager Scene Settings",
@@ -176,7 +177,15 @@
       "SubTableTitle": "Sub-Table",
       "KeywordMatched": "keyword {keyword} matched",
       "BadDie": "Bad encounter die formula:",
-      "SubTableNotFound": "Sub-table UUID not found: \"{uuid}\""
+      "SubTableNotFound": "Sub-table UUID not found: \"{uuid}\"",
+      "ManualRollTitle": "Manual Roll",
+      "Popup": {
+        "Title": "Encounters",
+        "NoToken": "No token available for encounter context. Place or select a token on the canvas first.",
+        "NoEncounters": "No encounters configured for this location.",
+        "RollCheck": "Roll encounter check",
+        "RollTable": "Roll this table directly (no check)"
+      }
     },
     "PartyManager": {
       "Title": "Party Manager",
