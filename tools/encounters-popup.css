@@ -184,6 +184,13 @@
   margin-right: -4px;
 }
 
+/* Center the d6 button vertically against the nested list, instead of letting
+   it stretch the full brace height. */
+.cm-enc-popup-row--list .cm-enc-popup-check {
+  align-self: center;
+  height: 28px;
+}
+
 .cm-enc-popup-row--list .cm-enc-popup-table {
   padding: 5px 8px;
   font-size: 11px;

@@ -87,8 +87,9 @@ async function _showTableChoiceDialog(uuids, { tokenName, locationLabel }) {
       </button>`;
     }).join("");
 
-    const dlg = new Dialog({
-      title: `Encounter — choose table`,
+    const DialogV2 = foundry.applications.api.DialogV2;
+    const dlg = new DialogV2({
+      window: { title: `Encounter — choose table` },
       content: `
         <div class="cm-table-choice-dialog">
           <div class="cm-tcd-context">
@@ -97,27 +98,33 @@ async function _showTableChoiceDialog(uuids, { tokenName, locationLabel }) {
           </div>
           <div class="cm-tcd-list">${rows || "<p style='color:#555'>No tables configured.</p>"}</div>
         </div>`,
-      buttons: {
-        cancel: {
-          icon:  '<i class="fa-solid fa-times"></i>',
-          label: "Cancel",
-          callback: () => _resolve(null),
-        },
-      },
-      default: "cancel",
-      close: () => _resolve(null),
-      render: (html) => {
-        const el = html[0] ?? html;
-        el.querySelectorAll(".cm-tcd-pick[data-idx]").forEach(btn => {
-          btn.addEventListener("click", () => {
-            const idx = parseInt(btn.dataset.idx);
-            _resolve(entries[idx] ?? null);  // resolve before closing
-            dlg.close();
-          });
-        });
-      },
+      buttons: [{
+        action: "cancel",
+        icon: "fa-solid fa-times",
+        label: "Cancel",
+        default: true,
+        callback: () => null,
+      }],
+      submit: () => _resolve(null),
+      close:  () => _resolve(null),
     });
-    dlg.render(true);
+
+    // V2 has no per-instance render callback — hook the global event once and
+    // filter by app identity, then wire the custom in-content row buttons.
+    const hookId = Hooks.on("renderDialogV2", (app, html) => {
+      if (app !== dlg) return;
+      Hooks.off("renderDialogV2", hookId);
+      const el = html instanceof HTMLElement ? html : html[0];
+      el?.querySelectorAll(".cm-tcd-pick[data-idx]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const idx = parseInt(btn.dataset.idx);
+          _resolve(entries[idx] ?? null);  // resolve before closing
+          dlg.close();
+        });
+      });
+    });
+
+    dlg.render({ force: true });
   });
 }
 
