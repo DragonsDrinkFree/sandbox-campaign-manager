@@ -17,6 +17,7 @@
 - moved Campaign Settings from Campaign Overview into Foundry Game Settings.
 - Updated Onboarding design
 - Cleaned up visuals for exploration mode -> Locations and Zones.
+- Multiple CSS Improvements for window stacking.
 
 # v0.6.0
 

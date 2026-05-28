@@ -655,6 +655,7 @@ function _openPresetsDialog() {
         const made = await applyPreset(id);
         if (made?.length) {
           ui.notifications.info(`Applied ${p.name} (×${made.length})`);
+          dlg.close();
         }
       });
     },
