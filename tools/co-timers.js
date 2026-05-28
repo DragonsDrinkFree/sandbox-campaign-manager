@@ -94,10 +94,14 @@ export function timersByTurnOfDay() {
 
 // ── Light helpers ─────────────────────────────────────────────────────────────
 
-/** Available light animation options sourced from CONFIG.Canvas.lightAnimations. */
+/** Available light animation options sourced from CONFIG.Canvas.lightAnimations.
+ *  Foundry stores .label as a localization key, so resolve it to a display string. */
 function _lightAnimations() {
   const map = CONFIG?.Canvas?.lightAnimations ?? {};
-  return Object.entries(map).map(([id, v]) => ({ id, label: v.label ?? id }));
+  return Object.entries(map).map(([id, v]) => ({
+    id,
+    label: v.label ? game.i18n.localize(v.label) : id,
+  }));
 }
 
 /** Apply a LightSpec to a TokenDocument. */
