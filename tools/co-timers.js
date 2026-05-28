@@ -444,9 +444,9 @@ function _openTimerDialog({ mode = "createTimer", preset = null } = {}) {
   const isEdit = mode === "editPreset";
   const init = preset ?? {
     name: "", duration: 6, type: "basic",
-    light: { bright: 30, dim: 10, angle: 360, animation: "", color: "#ffaa44" },
+    light: { bright: 10, dim: 30, angle: 360, animation: "", color: "#ffaa44" },
   };
-  const initLight = init.light ?? { bright: 30, dim: 10, angle: 360, animation: "", color: "#ffaa44" };
+  const initLight = init.light ?? { bright: 10, dim: 30, angle: 360, animation: "", color: "#ffaa44" };
 
   const nameLabel = game.i18n.localize("CM.CampaignOverview.TimerName");
   const durLabel  = game.i18n.localize("CM.CampaignOverview.TimerDuration");
@@ -466,15 +466,15 @@ function _openTimerDialog({ mode = "createTimer", preset = null } = {}) {
   const content = `
     <div class="cm-tm-dlg">
       <div class="cm-tm-dlg-row">
+        <label>${escHtml(nameLabel)}</label>
+        <input type="text" id="cm-tm-dlg-name" placeholder="e.g. Torch" value="${escAttr(init.name ?? "")}">
+      </div>
+      <div class="cm-tm-dlg-row">
         <label>${escHtml(typeLabel)}</label>
         <select id="cm-tm-dlg-type">
           <option value="basic" ${init.type === "basic" ? "selected" : ""}>${escHtml(game.i18n.localize("CM.CampaignOverview.TimerTypeBasic"))}</option>
           <option value="light" ${init.type === "light" ? "selected" : ""}>${escHtml(game.i18n.localize("CM.CampaignOverview.TimerTypeLight"))}</option>
         </select>
-      </div>
-      <div class="cm-tm-dlg-row">
-        <label>${escHtml(nameLabel)}</label>
-        <input type="text" id="cm-tm-dlg-name" placeholder="e.g. Torch" value="${escAttr(init.name ?? "")}">
       </div>
       <div class="cm-tm-dlg-row">
         <label>${escHtml(durLabel)}</label>
