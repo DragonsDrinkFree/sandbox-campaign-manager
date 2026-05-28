@@ -215,10 +215,15 @@ export async function rollEncounterCheck(enc, { tokenName, locationLabel }, subt
  * announcement card before the subtable draws.
  */
 async function _drawAndPostTable(doc, subtables = []) {
+  // V14 restructured CONFIG.ChatMessage.modes — string mode keys like "gmroll"
+  // crash inside applyMode. Pass whisper recipients via messageData instead so
+  // we get a GM-only roll without going through the modes registry at all.
+  const gmWhisper = { whisper: ChatMessage.getWhisperRecipients("GM") };
+
   let resultText = "";
   if (doc?.documentName === "RollTable") {
     // draw() is the canonical V13 method: posts to chat and returns rolled results.
-    const drawn  = await doc.draw({ rollMode: "gmroll" });
+    const drawn  = await doc.draw({ messageData: gmWhisper });
     const results = drawn?.results ?? [];
 
     const textParts = [];
@@ -262,7 +267,7 @@ async function _drawAndPostTable(doc, subtables = []) {
       console.warn(`Campaign Master | Sub-table UUID not found: "${sub.uuid}"`);
       continue;
     }
-    if (subDoc.documentName === "RollTable") await subDoc.draw({ rollMode: "gmroll" });
+    if (subDoc.documentName === "RollTable") await subDoc.draw({ messageData: gmWhisper });
     else if (subDoc.documentName === "Macro") await subDoc.execute();
   }
 }

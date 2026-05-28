@@ -1185,10 +1185,11 @@ Hooks.on("updateToken", async (tokenDoc, changes) => {
 
 // ── Chat button listener ──────────────────────────────────────────────────────
 // Handles Allow / Cancel (exceed-limit prompt) and Undo (movement card).
-// Bound per-message via renderChatMessage so listeners are attached to the
-// actual DOM node — event delegation on #chat-log is unreliable in Foundry.
+// Bound per-message via renderChatMessageHTML (V13+; the older renderChatMessage
+// hook is deprecated) so listeners are attached to the actual DOM node — event
+// delegation on #chat-log is unreliable in Foundry.
 
-Hooks.on("renderChatMessage", (_message, html) => {
+Hooks.on("renderChatMessageHTML", (_message, html) => {
   const root = html instanceof HTMLElement ? html : html[0];
   if (!root) return;
 
