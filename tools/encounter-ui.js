@@ -544,7 +544,8 @@ export function openEncounterTablePicker(anchorEl, onSelect) {
   picker.className     = "cm-em-journal-picker";
   picker.style.left    = `${rect.left}px`;
   picker.style.top     = `${rect.bottom + 4}px`;
-  picker.style.zIndex  = "10200";
+  // Must sit above the Add Encounter dialog (lifted to 10300 above).
+  picker.style.zIndex  = "10400";
   picker.style.width   = "320px";
 
   const tables = [...(game.tables?.contents ?? [])].sort((a, b) => a.name.localeCompare(b.name));

@@ -1347,7 +1347,14 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
         const pdfOffsetInput   = el.querySelector("#dlg-pdf-offset");
 
         el.querySelector("#dlg-pdf-src-browse")?.addEventListener("click", () => {
-          new FilePicker({ type: "any", callback: (path) => { if (pdfSrcInput) pdfSrcInput.value = path; } }).render(true);
+          const fp = new FilePicker({ type: "any", callback: (path) => { if (pdfSrcInput) pdfSrcInput.value = path; } });
+          // Lift above the parent Map Config / Hex Config DialogV2.
+          Hooks.once("renderFilePicker", (app, html) => {
+            if (app !== fp) return;
+            const root = (html instanceof HTMLElement ? html : html[0])?.closest?.(".app, .application");
+            if (root) root.style.zIndex = "10500";
+          });
+          fp.render(true);
         });
 
         el.querySelector("#dlg-pdf-preview")?.addEventListener("click", () => {
@@ -1500,14 +1507,21 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
           if (opacitySlider) opacitySlider.value = clamped;
         });
         el.querySelector("#dlg-fog-image-browse")?.addEventListener("click", () => {
-          new FilePicker({
+          const fp = new FilePicker({
             type:     "image",
             current:  el.querySelector("#dlg-fog-image")?.value ?? "",
             callback: (path) => {
               const inp = el.querySelector("#dlg-fog-image");
               if (inp) inp.value = path;
             },
-          }).render(true);
+          });
+          // Lift above the parent Map Config / Hex Config DialogV2.
+          Hooks.once("renderFilePicker", (app, html) => {
+            if (app !== fp) return;
+            const root = (html instanceof HTMLElement ? html : html[0])?.closest?.(".app, .application");
+            if (root) root.style.zIndex = "10500";
+          });
+          fp.render(true);
         });
 
         // ── Hex journal link button ──────────────────────────────────────────
