@@ -10,6 +10,7 @@
 - Tracker tab added for tracking turns.
 - timers added to tracking tab.
 - Lights added as a type of Timer.
+- Encounters button added to the canvas tab to trigger encounter checks manually.
 
 
 

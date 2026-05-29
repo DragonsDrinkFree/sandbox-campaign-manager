@@ -207,3 +207,86 @@
   font-style: italic;
   padding: 2px 4px 0;
 }
+
+/* ── Raw catalogue (untracked exploration scenes) ─────────────────────────── */
+.cm-enc-popup--raw                       { max-height: 600px; }
+
+.cm-enc-popup-filter-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  background: #161616;
+  border-bottom: 1px solid #2a2a2a;
+  color: #888;
+  font-size: 11px;
+}
+.cm-enc-popup-filter-row i.fa-magnifying-glass { color: #666; }
+.cm-enc-popup-filter {
+  flex: 1;
+  background: #0e0e0e;
+  border: 1px solid #333;
+  color: #ddd;
+  padding: 4px 7px;
+  border-radius: 3px;
+  font-size: 12px;
+  outline: none;
+}
+.cm-enc-popup-filter:focus { border-color: #4a7c4e; }
+
+.cm-enc-popup-section { padding: 2px 6px; }
+.cm-enc-popup-section > summary {
+  font-weight: 600;
+  color: #ccc;
+  cursor: pointer;
+  padding: 4px 2px;
+  user-select: none;
+  list-style: none;
+}
+.cm-enc-popup-section > summary::-webkit-details-marker { display: none; }
+.cm-enc-popup-section > summary::before {
+  content: "\f078";  /* fa-chevron-down */
+  font-family: "Font Awesome 6 Free";
+  font-weight: 900;
+  font-size: 9px;
+  color: #666;
+  margin-right: 6px;
+  display: inline-block;
+  transition: transform 0.12s;
+}
+.cm-enc-popup-section:not([open]) > summary::before { transform: rotate(-90deg); }
+
+.cm-enc-popup-subgroup { padding: 2px 0 2px 10px; }
+.cm-enc-popup-subgroup > summary {
+  font-size: 11px;
+  color: #bbb;
+  cursor: pointer;
+  padding: 3px 0;
+  user-select: none;
+  list-style: none;
+}
+.cm-enc-popup-subgroup > summary::-webkit-details-marker { display: none; }
+.cm-enc-popup-subgroup > summary::before {
+  content: "\f078";
+  font-family: "Font Awesome 6 Free";
+  font-weight: 900;
+  font-size: 8px;
+  color: #555;
+  margin-right: 5px;
+  display: inline-block;
+  transition: transform 0.12s;
+}
+.cm-enc-popup-subgroup:not([open]) > summary::before { transform: rotate(-90deg); }
+.cm-enc-popup-subgroup-via {
+  color: #666;
+  font-size: 10px;
+  font-style: italic;
+  margin-left: 6px;
+}
+
+.cm-enc-popup-section-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 4px 0 6px 14px;
+}

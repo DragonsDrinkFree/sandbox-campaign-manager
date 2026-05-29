@@ -184,7 +184,13 @@
         "NoToken": "No token available for encounter context. Place or select a token on the canvas first.",
         "NoEncounters": "No encounters configured for this location.",
         "RollCheck": "Roll encounter check",
-        "RollTable": "Roll this table directly (no check)"
+        "RollTable": "Roll this table directly (no check)",
+        "RawTitle": "All Encounters",
+        "SectionMap": "Map",
+        "SectionZones": "Zones",
+        "SectionLocations": "Locations",
+        "Filter": "Filter…",
+        "NoMatches": "No matching encounters."
       }
     },
     "PartyManager": {
