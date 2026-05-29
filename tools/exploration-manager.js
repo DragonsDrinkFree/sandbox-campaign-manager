@@ -331,6 +331,17 @@ export async function onUpdateWorldTimeExploration(worldTime) {
 
   const turnSeconds  = (game.settings.get(MODULE_ID, "minutesPerTurn") ?? 10) * 60;
   let   turnStart    = game.settings.get(MODULE_ID, "explorationTurnStart") ?? 0;
+
+  // If the anchor is in the future (world time was rewound or jumped back),
+  // re-anchor to the current worldTime so forward turns count again. Without
+  // this, turnsElapsed stays negative until the user advances past the old
+  // anchor — meaning movement never resets across reloads.
+  if (turnStart > worldTime) {
+    turnStart = worldTime;
+    await game.settings.set(MODULE_ID, "explorationTurnStart", turnStart);
+    return;
+  }
+
   const turnsElapsed = Math.floor((worldTime - turnStart) / turnSeconds);
   if (turnsElapsed <= 0) return;
 
