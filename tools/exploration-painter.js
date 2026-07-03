@@ -70,6 +70,10 @@ export const EP = {
   _saveTimer: null,
   _saving:    false,
   _dirty:     false,   // true while there are unsaved paint changes
+  // Last-sent serialized flag strings — lets _flushSave skip flags that
+  // haven't changed (painting zones shouldn't rebroadcast the locations map).
+  _lastSentZone: null,
+  _lastSentLoc:  null,
 
   // Stored handlers for cleanup
   _onPointerDown:    null,
@@ -176,6 +180,9 @@ export function initExplorationPainter() {
   EP.currentLevel = _currentLevelKey();
   EP.localZoneCells     = _extractLevelCells(_readFlagMap("explorationZoneCells"),     EP.currentLevel);
   EP.localLocationCells = _extractLevelCells(_readFlagMap("explorationLocationCells"), EP.currentLevel);
+  // New scene/level context — force the next flush to send both flags fresh.
+  EP._lastSentZone = null;
+  EP._lastSentLoc  = null;
 
   refreshPaintVisibility();
 }
@@ -631,10 +638,19 @@ async function _flushSave() {
     // Serialize as JSON strings so Foundry's diff engine replaces flag values
     // atomically rather than deep-merging them.  String primitives are never
     // merged or pruned — erased cells are guaranteed to disappear from the server.
-    await canvas.scene.update({
-      [`flags.${MODULE_ID}.explorationZoneCells`]:     JSON.stringify(fullZone),
-      [`flags.${MODULE_ID}.explorationLocationCells`]: JSON.stringify(fullLoc),
-    });
+    // Only include flags whose serialized form actually changed since the last
+    // send — painting zones must not rebroadcast the whole locations map.
+    const zoneStr = JSON.stringify(fullZone);
+    const locStr  = JSON.stringify(fullLoc);
+    const update  = {};
+    if (zoneStr !== EP._lastSentZone) update[`flags.${MODULE_ID}.explorationZoneCells`]     = zoneStr;
+    if (locStr  !== EP._lastSentLoc)  update[`flags.${MODULE_ID}.explorationLocationCells`] = locStr;
+
+    if (Object.keys(update).length) {
+      await canvas.scene.update(update);
+      EP._lastSentZone = zoneStr;
+      EP._lastSentLoc  = locStr;
+    }
 
     _setDirty(false);
   } finally {
@@ -650,6 +666,10 @@ export function reloadExplorationPaintFromFlags() {
   EP._saveTimer = null;
   EP.localZoneCells     = _extractLevelCells(_readFlagMap("explorationZoneCells"),     EP.currentLevel);
   EP.localLocationCells = _extractLevelCells(_readFlagMap("explorationLocationCells"), EP.currentLevel);
+  // External update replaced the flags — invalidate the skip-cache so the next
+  // flush re-sends rather than comparing against a stale snapshot.
+  EP._lastSentZone = null;
+  EP._lastSentLoc  = null;
   _setDirty(false);
   renderExplorationPaint();
 }

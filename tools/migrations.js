@@ -7,7 +7,7 @@
 import { MODULE_ID } from "./map-manager.js";
 import { migrateEncounterArray } from "./encounter-ui.js";
 
-export const CURRENT_SCHEMA_VERSION = 3;
+export const CURRENT_SCHEMA_VERSION = 4;
 
 // ── Migration functions ───────────────────────────────────────────────────────
 // Each function migrates from the previous version to the named version.
@@ -170,6 +170,31 @@ async function _migrate_v3() {
   }
 }
 
+// v3 → v4: split the "sessions" world setting into active ("sessions") and
+// archive ("sessionsArchive") stores. Completed sessions move to the archive
+// so note writes stop re-serializing all campaign history.
+async function _migrate_v4() {
+  const all = game.settings.get(MODULE_ID, "sessions") ?? {};
+  const active  = {};
+  const archive = {};
+  let moved = 0;
+  for (const [id, sess] of Object.entries(all)) {
+    // "archived" never shipped as a status but handle it defensively alongside
+    // the real terminal status "completed".
+    if (sess?.status === "completed" || sess?.status === "archived") {
+      archive[id] = sess;
+      moved++;
+    } else {
+      active[id] = sess;
+    }
+  }
+  if (!moved) return;
+  const existingArchive = game.settings.get(MODULE_ID, "sessionsArchive") ?? {};
+  await game.settings.set(MODULE_ID, "sessionsArchive", { ...existingArchive, ...archive });
+  await game.settings.set(MODULE_ID, "sessions", active);
+  console.log(`SCM | v4 migration: moved ${moved} completed session(s) to the archive store`);
+}
+
 // ── Runner ────────────────────────────────────────────────────────────────────
 
 export async function runMigrationsIfNeeded() {
@@ -182,6 +207,7 @@ export async function runMigrationsIfNeeded() {
   if (stored < 1) await _migrate_v1();
   if (stored < 2) await _migrate_v2();
   if (stored < 3) await _migrate_v3();
+  if (stored < 4) await _migrate_v4();
 
   await game.settings.set(MODULE_ID, "schemaVersion", CURRENT_SCHEMA_VERSION);
   console.log(`SCM | Migration complete. Schema version: ${CURRENT_SCHEMA_VERSION}`);

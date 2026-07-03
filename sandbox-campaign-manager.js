@@ -3,7 +3,7 @@
    FoundryVTT V13 — Entry point
    ============================================================ */
 
-import { refreshCampaignOverview, toggleCampaignOverview, closeCampaignOverview, CampaignConfigApp } from "./tools/campaign-overview.js";
+import { refreshCampaignOverview, toggleCampaignOverview, closeCampaignOverview, resetCampaignOverviewPosition, CampaignConfigApp } from "./tools/campaign-overview.js";
 import { addSessionNote, getActiveSession } from "./tools/co-sessions.js";
 import { startTracker, stopTracker }                     from "./tools/token-tracker.js";
 import { toggleMapManagerUI, refreshPanelLists, closeMapManagerUI,
@@ -129,6 +129,12 @@ Hooks.once("init", () => {
   game.settings.register(MODULE_ID, "sessions", {
     scope: "world", config: false, type: Object, default: {},
   });
+  // Completed sessions live in a separate setting so that every note write
+  // (which re-serializes the whole active store) stops scaling with campaign
+  // history. Sessions move between the two stores on complete/reopen.
+  game.settings.register(MODULE_ID, "sessionsArchive", {
+    scope: "world", config: false, type: Object, default: {},
+  });
   game.settings.register(MODULE_ID, "campaignOverviewTabs", {
     scope: "client", config: false, type: Object, default: {},
   });
@@ -173,6 +179,14 @@ Hooks.once("init", () => {
     name: "CM.Keybinding.ToggleCampaignOverview",
     editable: [{ key: "KeyF", modifiers: ["Control"] }],
     onDown: () => { toggleCampaignOverview(); return true; },
+  });
+  // Escape hatch for a Campaign Overview window dragged out of the visible
+  // viewport (and thus persisted somewhere unreachable). Unbound by default —
+  // discoverable via Configure Controls, works regardless of panel position.
+  game.keybindings.register(MODULE_ID, "resetCampaignOverviewPosition", {
+    name: "CM.Keybinding.ResetCampaignOverviewPosition",
+    editable: [],
+    onDown: () => { resetCampaignOverviewPosition(); return true; },
   });
   game.keybindings.register(MODULE_ID, "toggleMapManager", {
     name: "CM.Keybinding.ToggleMapManager",
@@ -464,11 +478,19 @@ Hooks.on("combatEnd", () => {
   if (_isExplorationScene()) setCombatMode(_anyCombatActive());
 });
 
+// Drag-HUD throttle: refreshToken fires every animation frame during a drag,
+// but the HUD (path measurement + DOM + PIXI line) only needs ~20Hz. Committed
+// movement values come from preUpdateToken/updateToken, never from this hook.
+let _mvHudLastTick = 0;
+
 Hooks.on("refreshToken", (token) => {
   if (!_isExplorationScene() || getExplorationMovementType() !== "tracked") return;
 
   // Only act on preview (dragged) clones — real tokens are not in canvas.tokens.preview
   if (!canvas.tokens?.preview?.children?.includes(token)) return;
+
+  if (performance.now() - _mvHudLastTick < 50) return;
+  _mvHudLastTick = performance.now();
 
   const original = token._original;
   if (!original) return;
@@ -649,6 +671,9 @@ Hooks.on("updateSetting", async (setting) => {
   _prevActivePartyId = newPartyId;
 
   if (_isOverlandScene() && game.user.isGM && oldPartyId !== newPartyId) {
+    // Land any queued movement/position patches before we read + rewrite the
+    // parties blob, so the outgoing party's state isn't lost to a stale read.
+    await flushPartyPatches();
     const allParties = foundry.utils.deepClone(getParties());
 
     // ── Save outgoing party token position and remove it from the scene ──────
@@ -803,12 +828,57 @@ Hooks.on("renderSceneConfig", (app, html) => {
 
 const _partyMovementCache = new Map();
 
+// ── Party-write coalescer ─────────────────────────────────────────────────────
+// A single overland party move can hit two updateToken handlers (movement
+// deduction + auto-vision position tracking), each of which used to issue its
+// own full "parties" settings.set. Patches are merged per party and flushed in
+// one write ~100ms after the last patch. _partyMovementCache stays the
+// in-session authority for movementRemaining; the flush reads it last so a
+// queued tokenGridPos can never stomp a concurrent deduction.
+
+const _pendingPartyPatches = new Map();   // partyId → merged patch object
+let _partyFlushTimer = null;
+
+function queuePartyPatch(partyId, patch) {
+  _pendingPartyPatches.set(partyId, { ..._pendingPartyPatches.get(partyId), ...patch });
+  clearTimeout(_partyFlushTimer);
+  _partyFlushTimer = setTimeout(flushPartyPatches, 100);
+}
+
+async function flushPartyPatches() {
+  clearTimeout(_partyFlushTimer);
+  _partyFlushTimer = null;
+  if (!_pendingPartyPatches.size) return;
+  const patches = new Map(_pendingPartyPatches);
+  _pendingPartyPatches.clear();
+
+  const allParties = foundry.utils.deepClone(getParties());
+  let changed = false;
+  for (const [partyId, patch] of patches) {
+    if (!allParties[partyId]) continue;
+    Object.assign(allParties[partyId], patch);
+    // Movement cache is authoritative in-session — apply it last.
+    if (_partyMovementCache.has(partyId)) {
+      allParties[partyId].movementRemaining = _partyMovementCache.get(partyId);
+    }
+    changed = true;
+  }
+  if (changed) await saveParties(allParties);
+}
+
 // Tracks the active party ID from the previous tick so we know which party we
 // are switching *away from* when activePartyId changes.
 let _prevActivePartyId = "";
 
 Hooks.on("cm:partyRest", (partyId) => {
   _partyMovementCache.delete(partyId);
+  // Drop any queued pre-rest movement patch so a pending flush can't overwrite
+  // the freshly-reset value (tokenGridPos, if queued, is still valid).
+  const pending = _pendingPartyPatches.get(partyId);
+  if (pending && "movementRemaining" in pending) {
+    delete pending.movementRemaining;
+    if (!Object.keys(pending).length) _pendingPartyPatches.delete(partyId);
+  }
 });
 
 // Pending exceed-limit prompts: key -> { tokenId, changes, totalCost, partyId }
@@ -857,6 +927,7 @@ function _ensureMvLine() {
 function _hideMvHud() {
   if (_mvHudEl) _mvHudEl.style.display = "none";
   if (_mvLineGfx && !_mvLineGfx.destroyed) _mvLineGfx.clear();
+  _mvHudLastTick = 0;   // next drag's first frame renders immediately
 }
 
 function _canvasToScreen(x, y) {
@@ -1145,12 +1216,8 @@ Hooks.on("updateToken", async (tokenDoc, changes) => {
   const remaining       = Math.max(0, remainingBefore - totalCost);
   _partyMovementCache.set(party.id, remaining);
 
-  // Persist to party data (fire-and-forget; cache is authoritative)
-  const allParties = foundry.utils.deepClone(getParties());
-  if (allParties[party.id]) {
-    allParties[party.id].movementRemaining = remaining;
-    saveParties(allParties);
-  }
+  // Persist to party data (coalesced; cache is authoritative)
+  queuePartyPatch(party.id, { movementRemaining: remaining });
 
   // Store undo data; a new move for the same token invalidates the previous entry
   const prevKey = _tokenUndoKey.get(tokenDoc.id);
@@ -1262,11 +1329,8 @@ Hooks.on("renderChatMessageHTML", (_message, html) => {
 
       // Refund movement immediately so the cache is correct before the return trip
       _partyMovementCache.set(undo.partyId, undo.remainingBefore);
-      const allParties = foundry.utils.deepClone(getParties());
-      if (allParties[undo.partyId]) {
-        allParties[undo.partyId].movementRemaining = undo.remainingBefore;
-        saveParties(allParties);
-      }
+      queuePartyPatch(undo.partyId, { movementRemaining: undo.remainingBefore });
+      await flushPartyPatches();
 
       // Move token back — bypass flag prevents deduction on the return trip
       _moveBypass.add(undo.tokenId);
@@ -1295,17 +1359,10 @@ Hooks.on("updateToken", async (tokenDoc, changes) => {
 
   // Keep the party's stored grid position current so it is available when
   // another party is switched in (and this party's token needs to be re-placed).
+  // Coalesced with the movement-deduction write into a single settings.set.
   const prev = party.tokenGridPos;
   if (prev?.i !== hex.i || prev?.j !== hex.j) {
-    const allParties = foundry.utils.deepClone(getParties());
-    if (allParties[party.id]) {
-      allParties[party.id].tokenGridPos = { i: hex.i, j: hex.j };
-      // Preserve in-memory movement remaining so this save doesn't overwrite a concurrent deduction
-      if (_partyMovementCache.has(party.id)) {
-        allParties[party.id].movementRemaining = _partyMovementCache.get(party.id);
-      }
-      saveParties(allParties); // fire-and-forget
-    }
+    queuePartyPatch(party.id, { tokenGridPos: { i: hex.i, j: hex.j } });
   }
 
   await applyAutoVision(party.id, hex.i, hex.j);

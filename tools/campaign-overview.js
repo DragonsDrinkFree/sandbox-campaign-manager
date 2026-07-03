@@ -28,9 +28,17 @@ import { renderCombatTab, setupCombatHooks, teardownCombatHooks } from "./co-com
 import {
   renderTimersPane, timersByTurnOfDay, isExpired as _timerExpired,
   purgeExpiredFromPreviousDays, processPendingExpirations, processTimerExpirations,
+  getTimers, remainingTurns,
 } from "./co-timers.js";
 import { getCurrentLevelCells } from "./exploration-painter.js";
 import { migrateEncounterEntry } from "./encounter-ui.js";
+
+// Single source of truth for the panel's default position/size — used both as
+// the initial placement and as the reset target for resetCampaignOverviewPosition().
+const CO_DEFAULT_POS = { left: 120, top: 80, width: 620, height: 480 };
+// Minimum strip of the header (drag handle) kept on-screen when restoring a
+// saved position, so the panel can never become fully unreachable.
+const CO_HEADER_MARGIN = 40;
 
 // ── Settings menu wrapper ─────────────────────────────────────────────────────
 
@@ -139,17 +147,24 @@ function _show() {
   // Restore any light timers whose endsAt was crossed while the world was
   // closed (no updateWorldTime fired for that span). GM-gated internally.
   processPendingExpirations();
+  _invalidateTrackerRender();
   _renderTrackerBar(el);
   _render();
   // Refresh tracker visuals whenever world time advances (covers both regular
   // ticks and instantaneous jumps); also keep listening to cmTurnTrackerUpdate
   // so any external callers continue to drive a redraw if they fire it.
+  // World-time ticks go through render memoization (a tick that doesn't change
+  // any visible cell is a no-op); explicit invalidation hooks force a repaint.
   const refreshTrackerSurfaces = () => {
     if (!CO.visible || !CO.panelEl) return;
     _renderTrackerBar(CO.panelEl);
     if (CO.activeTab === "tracker") _renderTrackerTab(CO.panelEl.querySelector("#cm-co-panel-tracker"));
   };
-  CO.tracker.updateHookId    = Hooks.on("cmTurnTrackerUpdate", refreshTrackerSurfaces);
+  const forceRefreshTrackerSurfaces = () => {
+    _invalidateTrackerRender();
+    refreshTrackerSurfaces();
+  };
+  CO.tracker.updateHookId    = Hooks.on("cmTurnTrackerUpdate", forceRefreshTrackerSurfaces);
   CO.tracker.worldTimeHookId = Hooks.on("updateWorldTime", (worldTime, delta) => {
     // Forward-crossing light-timer cleanup runs here, before the redraw, so
     // the next render reflects the post-expiry state.
@@ -162,10 +177,11 @@ function _show() {
   // is fully updated before we re-read it. The `trackerTimers` match also
   // covers `trackerTimerPresets` thanks to the shared prefix.
   CO.tracker.timersHookId    = Hooks.on("updateSetting", (s) => {
-    if (s?.key?.includes("trackerTimers")) Promise.resolve().then(refreshTrackerSurfaces);
+    if (s?.key?.includes("trackerTimers")) Promise.resolve().then(forceRefreshTrackerSurfaces);
   });
   CO.tracker.sceneHookId = Hooks.on("canvasReady", () => {
     if (!CO.visible || !CO.panelEl) return;
+    _invalidateTrackerRender();
     _renderTrackerBar(CO.panelEl);
   });
 
@@ -306,12 +322,24 @@ function _ensurePanel() {
     <!-- ── Resize handle ── -->
     <div class="cm-co-resize-handle" id="cm-co-resize"></div>`;
 
-  // Restore position / size
-  const pos = game.settings.get(MODULE_ID, "campaignOverviewPos") ?? {};
-  el.style.left   = `${pos.left   ?? 120}px`;
-  el.style.top    = `${pos.top    ?? 80}px`;
-  el.style.width  = `${pos.width  ?? 620}px`;
-  el.style.height = `${pos.height ?? 480}px`;
+  // Restore position / size — clamped so the header (drag handle) always has
+  // a graspable strip on-screen, even if the saved position predates a window
+  // resize or was dragged out of view before this clamp existed.
+  const pos    = game.settings.get(MODULE_ID, "campaignOverviewPos") ?? {};
+  const width  = pos.width  ?? CO_DEFAULT_POS.width;
+  const height = pos.height ?? CO_DEFAULT_POS.height;
+  const left = Math.min(
+    Math.max(pos.left ?? CO_DEFAULT_POS.left, -(width - CO_HEADER_MARGIN)),
+    window.innerWidth - CO_HEADER_MARGIN
+  );
+  const top = Math.min(
+    Math.max(pos.top ?? CO_DEFAULT_POS.top, 0),
+    window.innerHeight - CO_HEADER_MARGIN
+  );
+  el.style.left   = `${left}px`;
+  el.style.top    = `${top}px`;
+  el.style.width  = `${width}px`;
+  el.style.height = `${height}px`;
 
   document.body.appendChild(el);
   CO.panelEl = el;
@@ -538,17 +566,44 @@ function _renderTrackerLine(rootEl, lineIdx, st, opts = {}) {
   }
 }
 
+// ── Tracker render memoization ────────────────────────────────────────────────
+// updateWorldTime can fire far more often than the tracker visibly changes
+// (clock modules tick every game second). Each render derives a signature of
+// everything that affects the DOM; when it matches the last-drawn signature
+// the innerHTML rebuild is skipped. Explicit invalidation hooks (timer edits,
+// cmTurnTrackerUpdate, canvasReady, opening the panel/tab) clear the sigs.
+
+function _invalidateTrackerRender() {
+  CO.tracker._lastBarSig = null;
+  CO.tracker._lastTabSig = null;
+}
+
+/** Shared portion of the signature: line state + timer icons + encounter highlights. */
+function _trackerSharedSig(st, tmap) {
+  const tSig = Object.entries(tmap)
+    .map(([turn, arr]) => `${turn}:${arr.map(t => `${t.id}${_timerExpired(t) ? "x" : ""}`).join("+")}`)
+    .join("|");
+  const eSig = _getTrackerTurnEncounters()
+    .map(e => `${e.uuid ?? ""}~${e.name ?? ""}~${e.frequency ?? 1}~${e.color ?? ""}`)
+    .join("|");
+  return [st.day, st.currentLine, st.filledTurns, st.turnsPerLine, st.linesPerDay,
+          CO.loc.currentLocationId ?? "", tSig, eSig].join("§");
+}
+
 function _renderTrackerBar(panel) {
   const bar    = panel.querySelector("#cm-co-tracker-bar");
   const groups = panel.querySelector("#cm-co-tracker-groups");
   if (!bar || !groups) return;
   const isExplo = _isExplorScene();
   bar.style.display = isExplo ? "" : "none";
-  if (!isExplo) return;
+  if (!isExplo) { CO.tracker._lastBarSig = null; return; }
   // Strip keeps the default 24-cell / 4-hour line; pass the timer map so any
   // expiry landing in the current 24-cell window shows a clock icon.
   const st   = _trackerState();
   const tmap = timersByTurnOfDay();
+  const sig  = _trackerSharedSig(st, tmap);
+  if (sig === CO.tracker._lastBarSig && groups.childElementCount) return;
+  CO.tracker._lastBarSig = sig;
   _renderTrackerLine(groups, st.currentLine, st, { isCurrent: false, timerMap: tmap });
 }
 
@@ -561,6 +616,14 @@ function _renderTrackerTab(panel) {
   const tmap         = timersByTurnOfDay();
   const hr           = Math.floor((game.time.worldTime / 3600) % st.hpd);
   const min          = Math.floor((game.time.worldTime / 60)   % 60);
+  // Tab signature adds the displayed clock and the timers pane content
+  // (remaining-turn counts change independently of the day-grid cells).
+  const paneSig = getTimers()
+    .map(t => `${t.id}:${t.paused ? "p" : ""}${remainingTurns(t)}`)
+    .join("|");
+  const tabSig = `${_trackerSharedSig(st, tmap)}§${hr}:${min}§${paneSig}`;
+  if (tabSig === CO.tracker._lastTabSig && panel.childElementCount) return;
+  CO.tracker._lastTabSig = tabSig;
   panel.innerHTML = `
     <div class="cm-co-tracker-day-header">
       Day ${st.day} · ${String(hr).padStart(2,"0")}:${String(min).padStart(2,"0")}
@@ -1016,9 +1079,26 @@ function _openJournalPicker(anchorEl, uuidInput, previewFn) {
 
 function _savePos(panel) {
   game.settings.set(MODULE_ID, "campaignOverviewPos", {
-    left:   parseInt(panel.style.left)  || 120,
-    top:    parseInt(panel.style.top)   || 80,
+    left:   parseInt(panel.style.left)  || CO_DEFAULT_POS.left,
+    top:    parseInt(panel.style.top)   || CO_DEFAULT_POS.top,
     width:  panel.offsetWidth,
     height: panel.offsetHeight,
   });
+}
+
+/**
+ * Escape hatch for a panel dragged out of reach: clears the saved position
+ * (so the next open falls back to CO_DEFAULT_POS) and, if the panel is
+ * currently mounted, snaps it back immediately. Exposed via a keybinding so
+ * it works even when the header itself is unreachable.
+ */
+export function resetCampaignOverviewPosition() {
+  game.settings.set(MODULE_ID, "campaignOverviewPos", {});
+  if (CO.panelEl) {
+    CO.panelEl.style.left   = `${CO_DEFAULT_POS.left}px`;
+    CO.panelEl.style.top    = `${CO_DEFAULT_POS.top}px`;
+    CO.panelEl.style.width  = `${CO_DEFAULT_POS.width}px`;
+    CO.panelEl.style.height = `${CO_DEFAULT_POS.height}px`;
+  }
+  ui.notifications.info(game.i18n.localize("CM.Notify.PositionReset"));
 }

@@ -240,10 +240,14 @@
     },
     "Keybinding": {
       "ToggleCampaignOverview": "Toggle Campaign Overview",
+      "ResetCampaignOverviewPosition": "Reset Campaign Overview Position",
       "ToggleMapManager": "Toggle Overland Map Manager",
       "ToggleTerrainVis": "Toggle Terrain Visibility",
       "ToggleRegionVis": "Toggle Region Visibility",
       "ToggleFogVis": "Toggle Fog Visibility (GM)"
+    },
+    "Notify": {
+      "PositionReset": "Campaign Overview position reset."
     },
     "CampaignOverview": {
       "Title": "Campaign Overview",

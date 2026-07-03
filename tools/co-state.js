@@ -44,5 +44,9 @@ export const CO = {
   tracker: {
     updateHookId: null,   // cmTurnTrackerUpdate hook
     sceneHookId:  null,   // canvasReady / updateScene hook
+    // Render memoization — signatures of the last-drawn strip/tab state so
+    // updateWorldTime ticks that change nothing visible skip the DOM rebuild.
+    _lastBarSig:  null,
+    _lastTabSig:  null,
   },
 };
