@@ -60,6 +60,12 @@ export async function setSceneFlag(key, value, prevValue = undefined) {
   // prevValue is passed by callers who track their own "last sent" snapshot,
   // avoiding stale flag reads during rapid painting.  For non-painting saves
   // (type edits, etc.) prevValue is omitted and we fall back to the flag.
+  //
+  // NOTE: the emitted dotted keys (flags.<mod>.<key>.<k> = obj) also MERGE one
+  // level deeper server-side. Safe today — no caller deletes a subkey *inside*
+  // a value object (arrays are replaced wholesale by mergeObject) — but
+  // deleting e.g. a single property off a hex record would need its own
+  // nested -=subkey handling.
   if (value !== null && typeof value === "object" && !Array.isArray(value)) {
     const existing = prevValue !== undefined
       ? prevValue
@@ -68,7 +74,12 @@ export async function setSceneFlag(key, value, prevValue = undefined) {
         && typeof existing === "object" && !Array.isArray(existing)) {
       const update = {};
       for (const [k, v] of Object.entries(value)) {
-        if (existing[k] !== v) update[`flags.${MODULE_ID}.${key}.${k}`] = v;
+        // Reference check is the fast path (callers keep unchanged keys
+        // reference-stable); the deep compare is a safety net so a caller that
+        // clones equal values doesn't blow the diff up to the whole map.
+        if (existing[k] !== v && !foundry.utils.objectsEqual(existing[k], v)) {
+          update[`flags.${MODULE_ID}.${key}.${k}`] = v;
+        }
       }
       for (const k of Object.keys(existing)) {
         if (!(k in value)) update[`flags.${MODULE_ID}.${key}.-=${k}`] = null;
@@ -778,9 +789,13 @@ export function stopPainting() {
 }
 
 function _initPendingCells() {
-  if (MM._pendingTerrain   === null) MM._pendingTerrain   = foundry.utils.deepClone(MM._sentTerrain   ?? getTerrainCells());
-  if (MM._pendingRegion    === null) MM._pendingRegion    = foundry.utils.deepClone(MM._sentRegion    ?? getRegionCells());
-  if (MM._pendingHexConfig === null) MM._pendingHexConfig = foundry.utils.deepClone(MM._sentHexConfig ?? getHexConfigs());
+  // Shallow copies: _applyBrush only ever replaces/deletes top-level keys
+  // (hexConfig values are replaced immutably), so untouched entries keep
+  // their references — setSceneFlag's reference diff then emits only the
+  // painted cells instead of the whole map on every 200ms flush.
+  if (MM._pendingTerrain   === null) MM._pendingTerrain   = { ...(MM._sentTerrain   ?? getTerrainCells()) };
+  if (MM._pendingRegion    === null) MM._pendingRegion    = { ...(MM._sentRegion    ?? getRegionCells()) };
+  if (MM._pendingHexConfig === null) MM._pendingHexConfig = { ...(MM._sentHexConfig ?? getHexConfigs()) };
 }
 
 function _applyBrush(pos) {
@@ -1048,7 +1063,10 @@ export async function applyAutoVision(partyId, centerI, centerJ) {
   if (!visionStatusId && !(enteredEnabled && enteredStatusId)) return;
 
   const statusOptions = getMapStatusOptions();
-  const configs     = foundry.utils.deepClone(getHexConfigs());
+  // Shallow copy — _tryUpgrade creates a fresh object per changed key, so
+  // untouched hexes keep live-flag references and setSceneFlag's diff only
+  // emits the upgraded hexes (deepClone here made every hex look changed).
+  const configs     = { ...getHexConfigs() };
   let changed       = false;
   const changedKeys = new Set();
 
@@ -1194,8 +1212,12 @@ export function getHexData(i, j) {
  * Pass null as data to delete the cell's record entirely.
  */
 export async function setHexData(i, j, data) {
-  const key     = cellKey(i, j);
-  const configs = foundry.utils.deepClone(getHexConfigs());
+  const key = cellKey(i, j);
+  // Shallow top-level copy with a new object for only the touched key:
+  // untouched keys keep their live-flag references, so setSceneFlag's diff
+  // emits exactly one dotted key instead of re-sending every hex. (A full
+  // deepClone here made every hex a fresh reference, defeating the diff.)
+  const configs = { ...getHexConfigs() };
   if (data === null) {
     delete configs[key];
   } else {
@@ -1215,11 +1237,16 @@ export async function setHexData(i, j, data) {
  * @returns {Array} The updated notes array
  */
 export async function addHexNote(i, j, text, partyId = null, partyName = null, tags = []) {
-  const key     = cellKey(i, j);
-  const configs = foundry.utils.deepClone(getHexConfigs());
-  if (!configs[key]) configs[key] = {};
-  if (!Array.isArray(configs[key].notes)) configs[key].notes = [];
-  configs[key].notes.push({ id: foundry.utils.randomID(8), worldTime: game.time.worldTime, partyId, partyName, text, tags });
+  const key = cellKey(i, j);
+  // Same single-key immutable update pattern as setHexData — never mutate the
+  // live flag object, and never clone untouched hexes (keeps the diff minimal).
+  const configs  = { ...getHexConfigs() };
+  const existing = configs[key] ?? {};
+  const notes    = [
+    ...(Array.isArray(existing.notes) ? existing.notes : []),
+    { id: foundry.utils.randomID(8), worldTime: game.time.worldTime, partyId, partyName, text, tags },
+  ];
+  configs[key] = { ...existing, notes };
   await setSceneFlag("hexConfigs", configs);
-  return configs[key].notes;
+  return notes;
 }

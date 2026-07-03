@@ -3,17 +3,29 @@
    FoundryVTT V13 — Entry point
    ============================================================ */
 
-import { refreshCampaignOverview, toggleCampaignOverview, closeCampaignOverview } from "./tools/campaign-overview.js";
+import { refreshCampaignOverview, toggleCampaignOverview, closeCampaignOverview, resetCampaignOverviewPosition, CampaignConfigApp } from "./tools/campaign-overview.js";
 import { addSessionNote, getActiveSession } from "./tools/co-sessions.js";
 import { startTracker, stopTracker }                     from "./tools/token-tracker.js";
 import { toggleMapManagerUI, refreshPanelLists, closeMapManagerUI,
          toggleTerrainVisibility, toggleRegionVisibility, toggleFogVisibility } from "./tools/map-manager-ui.js";
-import { getActiveParty, getActivePartyId, getParties, saveParties, getPartyConfig } from "./tools/party-manager.js";
+import { getActiveParty, getActivePartyId, getParties, saveParties, getPartyConfig, getActorStat } from "./tools/party-manager.js";
 import { startEncounterWatcher }                          from "./tools/encounter-manager.js";
+import { toggleEncountersPopup, closeEncountersPopup }   from "./tools/encounters-popup.js";
 import { runMigrationsIfNeeded }                          from "./tools/migrations.js";
+import { escHtml }                                        from "./tools/utils.js";
 import {
   toggleExplorationManagerUI, closeExplorationManagerUI,
   getResolvedExplorationConfig, getZones, getRooms,
+  getExplorationMovementType,
+  getPartyExplorationStats,
+  clearExplorationMovementCache,
+  resolveExplMax,
+  setExplMovementEntry,
+  deductExplMovement,
+  syncExplorationTurnStart,
+  onUpdateWorldTimeExploration,
+  isInCombatMode,
+  setCombatMode,
 } from "./tools/exploration-manager.js";
 import {
   initExplorationPainter, destroyExplorationPainter,
@@ -39,35 +51,36 @@ import {
   applyAutoVision,
 } from "./tools/map-manager.js";
 
+// ── Onboarding version ────────────────────────────────────────────────────────
+// Bump this string when new onboarding content is added. Leave it alone for
+// patch releases that don't introduce new guided features.
+const ONBOARDING_VERSION = "0.6.1";
+
 // ── Settings ──────────────────────────────────────────────────────────────────
 
 Hooks.once("init", () => {
-  // ── Configure Settings (config: true — visible in the settings UI) ───────────
-  // ── Time Management settings ──────────────────────────────────────────────
   game.settings.register(MODULE_ID, "hoursPerDay", {
-    name:  "CM.Settings.HoursPerDay",
-    hint:  "CM.Settings.HoursPerDayHint",
-    group: "CM.Settings.TimeManagement",
-    scope:   "world",
-    config:  true,
-    type:    Number,
-    default: 24,
-    range:   { min: 1, max: 48, step: 1 },
+    scope: "world", config: false, type: Number, default: 24,
   });
-
   game.settings.register(MODULE_ID, "minutesPerTurn", {
-    name:  "CM.Settings.MinutesPerTurn",
-    hint:  "CM.Settings.MinutesPerTurnHint",
-    group: "CM.Settings.TimeManagement",
-    scope:   "world",
-    config:  true,
-    type:    Number,
-    default: 10,
-    range:   { min: 1, max: 60, step: 1 },
+    scope: "world", config: false, type: Number, default: 10,
   });
 
+  // DEPRECATED: the turn tracker is now derived from game.time.worldTime in
+  // tools/campaign-overview.js. Registration kept so existing world saves don't
+  // emit a "missing setting" warning, but the value is no longer read or written.
   game.settings.register(MODULE_ID, "turnTrackerCount", {
     scope: "world", config: false, type: Number, default: 0,
+  });
+  // List of named countdown timers shown in the Tracker tab's right pane.
+  // Shape: [{ id, name, duration, endsAt, paused, remainingAtPause?, type?, light?, cleanedUp? }, …]
+  game.settings.register(MODULE_ID, "trackerTimers", {
+    scope: "world", config: false, type: Object, default: [],
+  });
+  // Saved timer presets (basic or light). Re-applied to any selected token(s).
+  // Shape: [{ id, name, duration, type, light? }, …]
+  game.settings.register(MODULE_ID, "trackerTimerPresets", {
+    scope: "world", config: false, type: Object, default: [],
   });
 
   // ── Internal settings (config: false) ────────────────────────────────────────
@@ -116,18 +129,64 @@ Hooks.once("init", () => {
   game.settings.register(MODULE_ID, "sessions", {
     scope: "world", config: false, type: Object, default: {},
   });
+  // Completed sessions live in a separate setting so that every note write
+  // (which re-serializes the whole active store) stops scaling with campaign
+  // history. Sessions move between the two stores on complete/reopen.
+  game.settings.register(MODULE_ID, "sessionsArchive", {
+    scope: "world", config: false, type: Object, default: {},
+  });
   game.settings.register(MODULE_ID, "campaignOverviewTabs", {
     scope: "client", config: false, type: Object, default: {},
   });
   game.settings.register(MODULE_ID, "schemaVersion", {
     scope: "world", config: false, type: Number, default: 0,
   });
-
+  game.settings.register(MODULE_ID, "explorationTurnStart", {
+    scope: "world", config: false, type: Number, default: 0,
+  });
+  game.settings.register(MODULE_ID, "onboardingVersion", {
+    scope: "world", config: false, type: String, default: "",
+  });
+  // Visible mirror of the onboarding dialog's "Don't show" checkbox. Toggling
+  // this propagates to onboardingVersion via onChange, so the GM can flip
+  // between seeing and not seeing the popup without waiting for a version bump.
+  game.settings.register(MODULE_ID, "suppressOnboarding", {
+    name: "CM.Settings.SuppressOnboardingName",
+    hint: "CM.Settings.SuppressOnboardingHint",
+    scope: "world", config: true, type: Boolean, default: false,
+    onChange: (value) => {
+      const next = value ? ONBOARDING_VERSION : "";
+      if (game.settings.get(MODULE_ID, "onboardingVersion") !== next) {
+        game.settings.set(MODULE_ID, "onboardingVersion", next);
+      }
+    },
+  });
+  game.settings.register(MODULE_ID, "syncWithDynamicJournal", {
+    name: "CM.Settings.SyncDJName", hint: "CM.Settings.SyncDJHint",
+    scope: "world", config: true, type: Boolean, default: false,
+  });
+  // ── Settings menus ───────────────────────────────────────────────────────────
+  game.settings.registerMenu(MODULE_ID, "campaignConfiguration", {
+    name:       "CM.Settings.CampaignConfiguration",
+    label:      "CM.CampaignOverview.ConfigureButton",
+    hint:       "CM.CampaignOverview.ConfigureHint",
+    icon:       "fa-solid fa-book-open",
+    type:       CampaignConfigApp,
+    restricted: false,
+  });
   // ── Keybindings ─────────────────────────────────────────────────────────────
   game.keybindings.register(MODULE_ID, "toggleCampaignOverview", {
     name: "CM.Keybinding.ToggleCampaignOverview",
     editable: [{ key: "KeyF", modifiers: ["Control"] }],
     onDown: () => { toggleCampaignOverview(); return true; },
+  });
+  // Escape hatch for a Campaign Overview window dragged out of the visible
+  // viewport (and thus persisted somewhere unreachable). Unbound by default —
+  // discoverable via Configure Controls, works regardless of panel position.
+  game.keybindings.register(MODULE_ID, "resetCampaignOverviewPosition", {
+    name: "CM.Keybinding.ResetCampaignOverviewPosition",
+    editable: [],
+    onDown: () => { resetCampaignOverviewPosition(); return true; },
   });
   game.keybindings.register(MODULE_ID, "toggleMapManager", {
     name: "CM.Keybinding.ToggleMapManager",
@@ -228,6 +287,21 @@ Hooks.on("getSceneControlButtons", (controls) => {
         visible: game.user.isGM,
         onChange: () => toggleCampaignOverview(),
       },
+      "encounters": {
+        name:    "encounters",
+        title:   game.i18n.localize("CM.Controls.Encounters"),
+        icon:    "fa-solid fa-eye cm-tool-encounters",
+        order:   6,
+        button:  true,
+        visible: game.user.isGM,
+        onChange: (event) => {
+          // Foundry V13 passes the click event; fall back to a DOM lookup if not.
+          const anchor = event?.currentTarget
+            ?? document.querySelector('[data-tool="encounters"]')
+            ?? null;
+          toggleEncountersPopup(anchor);
+        },
+      },
     },
   };
 });
@@ -238,6 +312,84 @@ Hooks.on("getSceneControlButtons", (controls) => {
 function _setTrackerActive(active) {
   game.settings.set(MODULE_ID, "trackerActive", active);
   if (active) _startTracker(); else stopTracker();
+}
+
+/** Create the Campaign Journal if missing. Returns the new journal's name, or null. */
+async function _ensureCampaignJournal() {
+  const existingId = game.settings.get(MODULE_ID, "campaignJournalId") ?? "";
+  if (existingId) return null;
+  const doc = await JournalEntry.create({ name: "Campaign Journal" });
+  if (!doc) return null;
+  await game.settings.set(MODULE_ID, "campaignJournalId", doc.id);
+  return doc.name;
+}
+
+/**
+ * Build the checklist of setup items shown by the onboarding dialog. Each item
+ * is always rendered; `verified` decides whether it gets the green check or the
+ * red X. Add new items here as the module's required setup grows.
+ */
+function _gatherOnboardingItems() {
+  const journalId = game.settings.get(MODULE_ID, "campaignJournalId") ?? "";
+  const journal   = journalId ? game.journal.get(journalId) : null;
+  return [
+    {
+      label:    game.i18n.localize("CM.Onboarding.ItemJournal"),
+      verified: !!journal,
+      hint:     journal
+        ? game.i18n.format("CM.Onboarding.ItemJournalConfigured", { name: journal.name })
+        : game.i18n.localize("CM.Onboarding.ItemJournalMissing"),
+    },
+  ];
+}
+
+function _onboardingItemHtml(item) {
+  const icon = item.verified
+    ? `<i class="fa-solid fa-circle-check cm-onb-ok" title="${game.i18n.localize("CM.Onboarding.Verified")}"></i>`
+    : `<i class="fa-solid fa-circle-xmark cm-onb-bad" title="${game.i18n.localize("CM.Onboarding.NeedsAttention")}"></i>`;
+  return `<li class="cm-onb-item">
+    ${icon}
+    <div class="cm-onb-item-body">
+      <div class="cm-onb-item-label">${escHtml(item.label)}</div>
+      <div class="cm-onb-item-hint">${item.hint}</div>
+    </div>
+  </li>`;
+}
+
+/**
+ * Show the onboarding dialog. It pops every GM ready until the user ticks the
+ * "Don't show again" checkbox — that writes the current ONBOARDING_VERSION,
+ * which the ready-hook gate compares against. Bumping ONBOARDING_VERSION
+ * resurrects the dialog once for users who previously dismissed it.
+ */
+function _showOnboardingDialog() {
+  const items = _gatherOnboardingItems();
+  const itemsHtml = items.map(_onboardingItemHtml).join("");
+
+  new Dialog({
+    title: game.i18n.localize("CM.Onboarding.Title"),
+    content: `
+      <div class="cm-onboarding">
+        <p>${game.i18n.localize("CM.Onboarding.Welcome")}</p>
+        <ul class="cm-onb-list">${itemsHtml}</ul>
+        <label class="cm-onboarding-dontshow">
+          <input type="checkbox" name="cm-onb-dontshow">
+          ${game.i18n.localize("CM.Onboarding.DontShow")}
+        </label>
+      </div>`,
+    buttons: {
+      ok: { label: game.i18n.localize("CM.Onboarding.GotIt"), icon: '<i class="fa-solid fa-check"></i>' },
+    },
+    default: "ok",
+    close: (html) => {
+      // Reading the checkbox in close (rather than the button callback) means
+      // ticking-then-Escape silences the dialog the same as ticking-then-Got-It.
+      // Write through suppressOnboarding so the visible settings toggle mirrors
+      // the dismissal — its onChange cascades to onboardingVersion.
+      const checked = html.find('input[name="cm-onb-dontshow"]').is(":checked");
+      if (checked) game.settings.set(MODULE_ID, "suppressOnboarding", true);
+    },
+  }).render(true);
 }
 
 Hooks.once("ready", async () => {
@@ -269,7 +421,29 @@ Hooks.once("ready", async () => {
   };
 
   await runMigrationsIfNeeded();
+  if (game.user.isGM) {
+    const stored = game.settings.get(MODULE_ID, "onboardingVersion");
+    // Keep the visible "suppress" toggle in sync with reality. After a version
+    // bump, a stale-true visible toggle would be confusing while the popup
+    // returns; pulling it back to false also clears the stored version via
+    // its onChange cascade, so all paths agree.
+    const actuallySuppressed = (stored === ONBOARDING_VERSION);
+    if (game.settings.get(MODULE_ID, "suppressOnboarding") !== actuallySuppressed) {
+      await game.settings.set(MODULE_ID, "suppressOnboarding", actuallySuppressed);
+    }
+    // True first run = never dismissed AND no journal yet. Gate journal creation
+    // on this so we don't auto-recreate one the GM has since deleted.
+    if (stored === "" && (game.settings.get(MODULE_ID, "campaignJournalId") ?? "") === "") {
+      await _ensureCampaignJournal();
+    }
+    if (stored !== ONBOARDING_VERSION) {
+      _showOnboardingDialog();
+    }
+  }
   _prevActivePartyId = getActivePartyId();
+  // syncExplorationTurnStart guards against pre-ready writes; call again now that game is ready
+  // to handle the initial-load case where canvasReady fires before ready.
+  if (_isExplorationScene()) syncExplorationTurnStart();
   if (_isOverlandScene()) { game.settings.set(MODULE_ID, "trackerActive", true); _startTracker(); }
   startEncounterWatcher({
     getResolvedConfig,
@@ -284,6 +458,116 @@ Hooks.once("ready", async () => {
 
 // ── Canvas hooks ──────────────────────────────────────────────────────────────
 
+Hooks.on("updateWorldTime", (worldTime) => {
+  onUpdateWorldTimeExploration(worldTime);
+});
+
+// Combat mode stays on while ANY combat in the world is started — checking only
+// game.combat (the viewed combat) would drop us out when an inactive combat ends.
+const _anyCombatActive = () => game.combats?.contents.some(c => c.started) ?? false;
+
+Hooks.on("combatStart", () => {
+  if (_isExplorationScene()) setCombatMode(true);
+});
+
+Hooks.on("deleteCombat", () => {
+  if (_isExplorationScene()) setCombatMode(_anyCombatActive());
+});
+
+Hooks.on("combatEnd", () => {
+  if (_isExplorationScene()) setCombatMode(_anyCombatActive());
+});
+
+// Drag-HUD throttle: refreshToken fires every animation frame during a drag,
+// but the HUD (path measurement + DOM + PIXI line) only needs ~20Hz. Committed
+// movement values come from preUpdateToken/updateToken, never from this hook.
+let _mvHudLastTick = 0;
+
+Hooks.on("refreshToken", (token) => {
+  if (!_isExplorationScene() || getExplorationMovementType() !== "tracked") return;
+
+  // Only act on preview (dragged) clones — real tokens are not in canvas.tokens.preview
+  if (!canvas.tokens?.preview?.children?.includes(token)) return;
+
+  if (performance.now() - _mvHudLastTick < 50) return;
+  _mvHudLastTick = performance.now();
+
+  const original = token._original;
+  if (!original) return;
+  const actor = original.document?.actor;
+  if (!actor) return;
+
+  const party = getActiveParty();
+  if (!party) return;
+  if (!party.members?.includes(actor.id) && party.partyTokenId !== actor.id) return;
+
+  const gs   = canvas.grid.size;
+  const w    = token.document.width  * gs;
+  const h    = token.document.height * gs;
+  const from = _tokenPreMoveCenter.get(original.document.id)
+    ?? { x: original.document.x + w / 2, y: original.document.y + h / 2 };
+  const toCX = token.document.x + w / 2;
+  const toCY = token.document.y + h / 2;
+
+  // Read the drag context's foundPath — Foundry's own computed path including all
+  // Ctrl+drag waypoints and pathfinding intermediate steps.
+  let dist = 0;
+  try {
+    const context = canvas.tokens._draggedToken
+      ?.mouseInteractionManager?.interactionData?.contexts?.[original.document.id];
+    if (context?.foundPath?.length >= 2) {
+      dist = original.measureMovementPath(context.foundPath).distance;
+    } else {
+      dist = canvas.grid.measurePath([from, { x: toCX, y: toCY }])?.distance ?? 0;
+    }
+  } catch { dist = 0; }
+
+  let budgetMax, budgetRemaining, wouldExceed;
+  if (isInCombatMode()) {
+    const cfg         = getPartyConfig();
+    const combatField = (cfg.derivedFields ?? []).find(f => f.id === "combat") ?? { path: "" };
+    const rawMax      = cfg.overrideCombat && cfg.combatMax
+      ? Number(cfg.combatMax)
+      : Number(getActorStat(actor, combatField.path) ?? 0);
+    budgetMax       = rawMax > 0 ? rawMax : null;
+    budgetRemaining = budgetMax;   // no "used" tracking in combat mode
+    wouldExceed     = false;
+  } else {
+    const entry   = resolveExplMax(actor.id);
+    budgetMax       = entry.max > 0 ? entry.max : null;
+    budgetRemaining = budgetMax !== null ? (entry.max - entry.used - dist) : null;
+    wouldExceed     = budgetMax !== null && dist > (entry.max - entry.used);
+  }
+
+  // Position HUD at upper-right corner of the dragged token
+  const hud    = _ensureMvHud();
+  const screen = _canvasToScreen(token.document.x + w, token.document.y);
+  hud.style.left    = `${screen.x + 4}px`;
+  hud.style.top     = `${screen.y}px`;
+  hud.style.display = "block";
+  hud.className     = wouldExceed ? "cm-mv-hud--over" : "";
+
+  if (budgetMax !== null) {
+    const afterRemaining = isInCombatMode()
+      ? (budgetMax - dist)
+      : budgetRemaining;
+    hud.textContent = `(${Math.round(afterRemaining)}/${budgetMax})`;
+  } else {
+    hud.textContent = `−${dist} ft`;
+  }
+
+  // Draw drag line
+  const line = _ensureMvLine();
+  line.clear();
+  line.lineStyle(2, wouldExceed ? 0xff4444 : 0xaaaaff, wouldExceed ? 0.85 : 0.55);
+  line.moveTo(from.x, from.y);
+  line.lineTo(toCX, toCY);
+});
+
+// Hide movement HUD on any pointer release — covers cancelled drags where updateToken never fires.
+// For committed moves updateToken already hid it; calling _hideMvHud twice is harmless.
+document.addEventListener("pointerup", () => requestAnimationFrame(_hideMvHud), { capture: true });
+
 Hooks.on("canvasReady", async () => {
   destroyMapGfx();           // null zombie refs first (try-catch safe)
   destroyExplorationPainter();
@@ -292,6 +576,22 @@ Hooks.on("canvasReady", async () => {
   initExplorationPainter();
   restoreGmVisibility();
   renderExplorationPaint();
+  clearExplorationMovementCache();
+  _hideMvHud();
+  if (_isExplorationScene()) {
+    // Pre-populate every token's center position so updateToken can compute accurate
+    // move distances on all clients, not just the one that initiated the move.
+    const gs = canvas.grid.size;
+    for (const td of canvas.scene?.tokens?.contents ?? []) {
+      _tokenPreMoveCenter.set(td.id, {
+        x: td.x + td.width  * gs / 2,
+        y: td.y + td.height * gs / 2,
+      });
+    }
+    syncExplorationTurnStart();
+  }
+
+  setCombatMode(_isExplorationScene() && _anyCombatActive());
 
   await migrateIfNeeded();
 
@@ -371,6 +671,9 @@ Hooks.on("updateSetting", async (setting) => {
   _prevActivePartyId = newPartyId;
 
   if (_isOverlandScene() && game.user.isGM && oldPartyId !== newPartyId) {
+    // Land any queued movement/position patches before we read + rewrite the
+    // parties blob, so the outgoing party's state isn't lost to a stale read.
+    await flushPartyPatches();
     const allParties = foundry.utils.deepClone(getParties());
 
     // ── Save outgoing party token position and remove it from the scene ──────
@@ -426,10 +729,11 @@ Hooks.on("renderSceneConfig", (app, html) => {
   const scene = app.document ?? app.object;
   if (!root || !scene) return;
 
-  const ss       = scene.getFlag(MODULE_ID, "sceneSettings") ?? {};
-  const enabled  = !!ss.enabled;
-  const sType    = ss.sceneType      ?? "overland";
-  const movLims  = ss.movementLimits ?? "untracked";
+  const ss        = scene.getFlag(MODULE_ID, "sceneSettings") ?? {};
+  const enabled   = !!ss.enabled;
+  const sType     = ss.sceneType                ?? "overland";
+  const movLims   = ss.movementLimits           ?? "untracked";
+  const exMovLims = ss.explorationMovementLimits ?? "untracked";
 
   const fieldset = document.createElement("fieldset");
   fieldset.className = "cm-scene-fieldset";
@@ -465,9 +769,15 @@ Hooks.on("renderSceneConfig", (app, html) => {
         </div>
       </div>
       <div id="cm-ss-exploration" ${sType !== "exploration" ? 'style="display:none"' : ""}>
-        <p style="font-size:0.85em;color:#888;margin:4px 0;">
-          Enable Map Manager and set scene type to Exploration to activate the Exploration Manager.
-        </p>
+        <div class="form-group">
+          <label>${game.i18n.localize("CM.SceneConfig.MovementLimits")}</label>
+          <div class="form-fields">
+            <select id="cm-ss-expl-movement">
+              <option value="untracked" ${exMovLims === "untracked" ? "selected" : ""}>${game.i18n.localize("CM.SceneConfig.MovementLimitsUntracked")}</option>
+              <option value="tracked"   ${exMovLims === "tracked"   ? "selected" : ""}>${game.i18n.localize("CM.SceneConfig.MovementLimitsTracked")}</option>
+            </select>
+          </div>
+        </div>
       </div>
     </div>`;
 
@@ -485,21 +795,28 @@ Hooks.on("renderSceneConfig", (app, html) => {
     exEl.style.display = typeEl.value === "exploration" ? "" : "none";
   });
 
-  // Inject before footer
-  const footer = root.querySelector("footer")
-    ?? root.querySelector(".form-footer")
-    ?? root.querySelector(".sheet-footer");
-  if (footer) footer.before(fieldset);
-  else (root.querySelector("form") ?? root).appendChild(fieldset);
+  // Inject at the end of the "Basics" tab only (not every tab).
+  const basicsTab = root.querySelector('.tab[data-tab="basics"]')
+    ?? root.querySelector('[data-tab="basics"]');
+  if (basicsTab) basicsTab.appendChild(fieldset);
+  else {
+    // Fallback: inject before footer if tab structure isn't found.
+    const footer = root.querySelector("footer")
+      ?? root.querySelector(".form-footer")
+      ?? root.querySelector(".sheet-footer");
+    if (footer) footer.before(fieldset);
+    else (root.querySelector("form") ?? root).appendChild(fieldset);
+  }
 
   // Save when the config form submits
   const form = root.querySelector("form") ?? root.closest("form");
   if (form) {
     form.addEventListener("submit", () => {
       scene.setFlag(MODULE_ID, "sceneSettings", {
-        enabled:        enabledCb.checked,
-        sceneType:      typeEl.value,
-        movementLimits: fieldset.querySelector("#cm-ss-movement")?.value ?? "untracked",
+        enabled:                   enabledCb.checked,
+        sceneType:                 typeEl.value,
+        movementLimits:            fieldset.querySelector("#cm-ss-movement")?.value      ?? "untracked",
+        explorationMovementLimits: fieldset.querySelector("#cm-ss-expl-movement")?.value ?? "untracked",
       });
     });
   }
@@ -511,12 +828,57 @@ Hooks.on("renderSceneConfig", (app, html) => {
 
 const _partyMovementCache = new Map();
 
+// ── Party-write coalescer ─────────────────────────────────────────────────────
+// A single overland party move can hit two updateToken handlers (movement
+// deduction + auto-vision position tracking), each of which used to issue its
+// own full "parties" settings.set. Patches are merged per party and flushed in
+// one write ~100ms after the last patch. _partyMovementCache stays the
+// in-session authority for movementRemaining; the flush reads it last so a
+// queued tokenGridPos can never stomp a concurrent deduction.
+
+const _pendingPartyPatches = new Map();   // partyId → merged patch object
+let _partyFlushTimer = null;
+
+function queuePartyPatch(partyId, patch) {
+  _pendingPartyPatches.set(partyId, { ..._pendingPartyPatches.get(partyId), ...patch });
+  clearTimeout(_partyFlushTimer);
+  _partyFlushTimer = setTimeout(flushPartyPatches, 100);
+}
+
+async function flushPartyPatches() {
+  clearTimeout(_partyFlushTimer);
+  _partyFlushTimer = null;
+  if (!_pendingPartyPatches.size) return;
+  const patches = new Map(_pendingPartyPatches);
+  _pendingPartyPatches.clear();
+
+  const allParties = foundry.utils.deepClone(getParties());
+  let changed = false;
+  for (const [partyId, patch] of patches) {
+    if (!allParties[partyId]) continue;
+    Object.assign(allParties[partyId], patch);
+    // Movement cache is authoritative in-session — apply it last.
+    if (_partyMovementCache.has(partyId)) {
+      allParties[partyId].movementRemaining = _partyMovementCache.get(partyId);
+    }
+    changed = true;
+  }
+  if (changed) await saveParties(allParties);
+}
+
 // Tracks the active party ID from the previous tick so we know which party we
 // are switching *away from* when activePartyId changes.
 let _prevActivePartyId = "";
 
 Hooks.on("cm:partyRest", (partyId) => {
   _partyMovementCache.delete(partyId);
+  // Drop any queued pre-rest movement patch so a pending flush can't overwrite
+  // the freshly-reset value (tokenGridPos, if queued, is still valid).
+  const pending = _pendingPartyPatches.get(partyId);
+  if (pending && "movementRemaining" in pending) {
+    delete pending.movementRemaining;
+    if (!Object.keys(pending).length) _pendingPartyPatches.delete(partyId);
+  }
 });
 
 // Pending exceed-limit prompts: key -> { tokenId, changes, totalCost, partyId }
@@ -529,6 +891,56 @@ const _tokenUndoKey = new Map();
 const _moveAllowed  = new Set();
 // Token IDs whose next updateToken deduction should be skipped entirely (undo return trip)
 const _moveBypass   = new Set();
+
+// ── Exploration movement tracking ─────────────────────────────────────────────
+// Pending exploration exceed-limit prompts: key -> { tokenId, changes }
+const _explPendingMoves = new Map();
+// Token IDs whose next exploration preUpdateToken check should be skipped (Allow button)
+const _explMoveAllowed  = new Set();
+// Pre-computed move distance from preUpdateToken (tokenId → distance).
+// Consumed by updateToken on the initiating client so we don't need to
+// re-derive the old position from tokenDoc (which is already updated there).
+const _explPreMoveDist  = new Map();
+
+// ── Movement preview HUD ──────────────────────────────────────────────────────
+let _mvHudEl   = null;   // DOM div shown near cursor during drag
+let _mvLineGfx = null;   // PIXI.Graphics drag line on canvas.interface
+
+function _ensureMvHud() {
+  if (!_mvHudEl) {
+    _mvHudEl = document.createElement("div");
+    _mvHudEl.id = "cm-mv-hud";
+    _mvHudEl.style.display = "none";
+    document.body.appendChild(_mvHudEl);
+  }
+  return _mvHudEl;
+}
+
+function _ensureMvLine() {
+  if (!_mvLineGfx || _mvLineGfx.destroyed) {
+    _mvLineGfx = new PIXI.Graphics();
+    (canvas.interface ?? canvas.stage).addChild(_mvLineGfx);
+  }
+  return _mvLineGfx;
+}
+
+function _hideMvHud() {
+  if (_mvHudEl) _mvHudEl.style.display = "none";
+  if (_mvLineGfx && !_mvLineGfx.destroyed) _mvLineGfx.clear();
+  _mvHudLastTick = 0;   // next drag's first frame renders immediately
+}
+
+function _canvasToScreen(x, y) {
+  const t = canvas.stage.worldTransform;
+  return { x: t.a * x + t.c * y + t.tx, y: t.b * x + t.d * y + t.ty };
+}
+
+function _measureExplDist(tokenDoc, changes) {
+  const gs   = canvas.grid.size;
+  const from = { x: tokenDoc.x + tokenDoc.width  * gs / 2, y: tokenDoc.y + tokenDoc.height * gs / 2 };
+  const to   = { x: (changes.x ?? tokenDoc.x) + tokenDoc.width  * gs / 2, y: (changes.y ?? tokenDoc.y) + tokenDoc.height * gs / 2 };
+  try { return canvas.grid.measurePath([from, to])?.distance ?? 0; } catch { return 0; }
+}
 
 
 // Sample pixel positions along the move line and convert to unique grid offsets.
@@ -552,10 +964,86 @@ const _tokenPreMoveCenter = new Map();
 Hooks.on("preUpdateToken", (tokenDoc, changes) => {
   if (changes.x === undefined && changes.y === undefined) return;
 
-  // Undo return trips bypass everything — skip center storage and limit check
+  // Undo return trips bypass everything
   if (_moveBypass.has(tokenDoc.id)) return;
 
-  // No movement tracking on non-overland scenes
+  // ── Exploration movement limit check (all users) ───────────────────────────
+  if (_isExplorationScene() && getExplorationMovementType() === "tracked") {
+    if (isInCombatMode()) return;
+
+    // Capture old center before any early-return — updateToken on ALL clients
+    // needs this because tokenDoc.x/y is already new by the time that hook fires.
+    const _preGs = canvas.grid.size;
+    _tokenPreMoveCenter.set(tokenDoc.id, {
+      x: tokenDoc.x + tokenDoc.width  * _preGs / 2,
+      y: tokenDoc.y + tokenDoc.height * _preGs / 2,
+    });
+
+    const actor = tokenDoc.actor;
+    const party = getActiveParty();
+    if (actor && party && (party.members?.includes(actor.id) || party.partyTokenId === actor.id)) {
+
+      if (_explMoveAllowed.has(tokenDoc.id)) { _explMoveAllowed.delete(tokenDoc.id); return; }
+
+      const dist = _measureExplDist(tokenDoc, changes);
+      if (dist > 0) {
+        const entry   = resolveExplMax(actor.id);
+        const newUsed = entry.used + dist;
+
+        // Individual cap (hard block): always cancel; only GM sees the Allow/Cancel prompt.
+        // Players are silently blocked — they never get the override option.
+        if (entry.max > 0 && newUsed > entry.max) {
+          if (game.user.isGM) {
+            const label     = game.i18n.localize("CM.ExplorationMovement.WarningTitle");
+            const remaining = Math.max(0, entry.max - entry.used);
+            const key       = foundry.utils.randomID(8);
+            _explPendingMoves.set(key, { tokenId: tokenDoc.id, changes: { x: changes.x, y: changes.y } });
+            ChatMessage.create({
+              content: `<div style="border:1px solid #a06020;border-radius:6px;padding:6px 10px;background:#1a1000;font-size:12px;line-height:1.8;color:#aaa;">
+                <b style="color:#e8a040;">${label}</b>
+                <div><span style="color:#666;">${game.i18n.localize("CM.Movement.Token")}</span> ${tokenDoc.name}
+                  &nbsp;·&nbsp; <span style="color:#666;">${game.i18n.localize("CM.Movement.Cost")}</span> <b style="color:#ccc;">${dist}</b>
+                  &nbsp;·&nbsp; <span style="color:#666;">${game.i18n.localize("CM.Movement.Remaining")}</span> <b style="color:#ccc;">${remaining}</b>
+                </div>
+                <div style="display:flex;gap:6px;margin-top:5px;">
+                  <button data-cm-expl-allow="${key}" style="padding:2px 12px;background:#1a3a1a;border:1px solid #4a7c4e;color:#8bc78e;border-radius:3px;cursor:pointer;">${game.i18n.localize("CM.Movement.Allow")}</button>
+                  <button data-cm-expl-cancel="${key}" style="padding:2px 12px;background:#2a1a1a;border:1px solid #7c4a4a;color:#c78b8b;border-radius:3px;cursor:pointer;">${game.i18n.localize("CM.Movement.Cancel")}</button>
+                </div>
+              </div>`,
+              whisper: ChatMessage.getWhisperRecipients("GM"),
+              speaker: { alias: game.i18n.localize("CM.TokenTracker.Speaker") },
+            });
+          }
+          return false;
+        }
+
+        // Party frontier warning (one-time whisper to the mover).
+        // Compare against the highest usage by OTHER members — fires only once
+        // an established frontier exists and this member would move ahead of it.
+        if (party.partyTokenId !== actor.id) {
+          const stats = getPartyExplorationStats(party);
+          const otherMaxUsed = (party.members ?? [])
+            .filter(id => id !== actor.id)
+            .reduce((mx, id) => Math.max(mx, resolveExplMax(id).used), 0);
+          if (stats.max > 0 && otherMaxUsed > 0 && newUsed > otherMaxUsed && !entry.warned) {
+            entry.warned = true;
+            setExplMovementEntry(actor.id, { ...entry }).catch(() => {});
+            ChatMessage.create({
+              content: game.i18n.localize("CM.ExplorationMovement.PartyWarning"),
+              whisper: [game.userId],
+              speaker: { alias: game.i18n.localize("CM.TokenTracker.Speaker") },
+            });
+          }
+        }
+      }
+      // Store distance for updateToken on this client — cancelled moves (return false)
+      // never reach this line, so only successful moves are recorded.
+      if (dist > 0) _explPreMoveDist.set(tokenDoc.id, dist);
+    }
+    return; // don't fall through to overland path
+  }
+
+  // No overland tracking on non-overland scenes
   if (!_isOverlandScene()) return;
 
   const gs = canvas.grid.size;
@@ -628,9 +1116,51 @@ Hooks.on("preUpdateToken", (tokenDoc, changes) => {
 Hooks.on("updateToken", async (tokenDoc, changes) => {
   // Undo return trips bypass all movement logic
   if (_moveBypass.has(tokenDoc.id)) { _moveBypass.delete(tokenDoc.id); return; }
-
-  if (!game.user.isGM) return;
   if (changes.x === undefined && changes.y === undefined) return;
+
+  // ── Exploration movement deduction (ALL clients update cache) ─────────────
+  // deductExplMovement handles flag persistence only from GM.
+  if (_isExplorationScene() && getExplorationMovementType() === "tracked") {
+    if (isInCombatMode()) return;
+    const gs    = canvas.grid.size;
+    const newCX = tokenDoc.x + tokenDoc.width  * gs / 2;
+    const newCY = tokenDoc.y + tokenDoc.height * gs / 2;
+
+    // On the initiating client, use the distance computed in preUpdateToken
+    // (where tokenDoc.x/y was still the OLD position — guaranteed correct).
+    // On non-initiating clients, derive from the last-known position stored
+    // in _tokenPreMoveCenter (seeded at canvasReady and updated after each move).
+    const storedDist = _explPreMoveDist.get(tokenDoc.id);
+    _explPreMoveDist.delete(tokenDoc.id);
+    let dist;
+    if (storedDist !== undefined) {
+      dist = storedDist;
+    } else {
+      const old = _tokenPreMoveCenter.get(tokenDoc.id) ?? { x: newCX, y: newCY };
+      try { dist = canvas.grid.measurePath([old, { x: newCX, y: newCY }])?.distance ?? 0; } catch { dist = 0; }
+    }
+    // Always advance the stored position so the next non-initiating-client move
+    // computes the correct delta.
+    _tokenPreMoveCenter.set(tokenDoc.id, { x: newCX, y: newCY });
+
+    const actor = tokenDoc.actor;
+    const party = getActiveParty();
+    if (actor && party && (party.members?.includes(actor.id) || party.partyTokenId === actor.id)) {
+      if (dist > 0) {
+        deductExplMovement(actor.id, dist);
+        // If party token moved, deduct from all members too
+        if (party.partyTokenId === actor.id) {
+          for (const memberId of party.members ?? []) deductExplMovement(memberId, dist);
+        }
+        Hooks.callAll("cm:explorationMovementChanged");
+        _hideMvHud();
+      }
+    }
+    return;
+  }
+
+  // Overland and other deductions are GM-only
+  if (!game.user.isGM) return;
 
   // No movement deduction on non-overland scenes
   if (!_isOverlandScene()) return;
@@ -686,12 +1216,8 @@ Hooks.on("updateToken", async (tokenDoc, changes) => {
   const remaining       = Math.max(0, remainingBefore - totalCost);
   _partyMovementCache.set(party.id, remaining);
 
-  // Persist to party data (fire-and-forget; cache is authoritative)
-  const allParties = foundry.utils.deepClone(getParties());
-  if (allParties[party.id]) {
-    allParties[party.id].movementRemaining = remaining;
-    saveParties(allParties);
-  }
+  // Persist to party data (coalesced; cache is authoritative)
+  queuePartyPatch(party.id, { movementRemaining: remaining });
 
   // Store undo data; a new move for the same token invalidates the previous entry
   const prevKey = _tokenUndoKey.get(tokenDoc.id);
@@ -726,12 +1252,40 @@ Hooks.on("updateToken", async (tokenDoc, changes) => {
 
 // ── Chat button listener ──────────────────────────────────────────────────────
 // Handles Allow / Cancel (exceed-limit prompt) and Undo (movement card).
-// Bound per-message via renderChatMessage so listeners are attached to the
-// actual DOM node — event delegation on #chat-log is unreliable in Foundry.
+// Bound per-message via renderChatMessageHTML (V13+; the older renderChatMessage
+// hook is deprecated) so listeners are attached to the actual DOM node — event
+// delegation on #chat-log is unreliable in Foundry.
 
-Hooks.on("renderChatMessage", (_message, html) => {
+Hooks.on("renderChatMessageHTML", (_message, html) => {
   const root = html instanceof HTMLElement ? html : html[0];
   if (!root) return;
+
+  // ── Exploration Allow: re-apply a move that was cancelled ────────────────
+  const explAllowBtn = root.querySelector("[data-cm-expl-allow]");
+  if (explAllowBtn) {
+    explAllowBtn.addEventListener("click", async () => {
+      if (explAllowBtn.disabled) return;
+      const key     = explAllowBtn.dataset.cmExplAllow;
+      const pending = _explPendingMoves.get(key);
+      if (!pending) { explAllowBtn.disabled = true; explAllowBtn.style.opacity = "0.4"; return; }
+      _explPendingMoves.delete(key);
+      root.querySelectorAll("[data-cm-expl-allow], [data-cm-expl-cancel]")
+        .forEach(b => { b.disabled = true; b.style.opacity = "0.4"; });
+      _explMoveAllowed.add(pending.tokenId);
+      await canvas.scene?.tokens.get(pending.tokenId)?.update(pending.changes);
+    });
+  }
+
+  // ── Exploration Cancel: dismiss the exceed-limit prompt ────────────────────
+  const explCancelBtn = root.querySelector("[data-cm-expl-cancel]");
+  if (explCancelBtn) {
+    explCancelBtn.addEventListener("click", () => {
+      if (explCancelBtn.disabled) return;
+      _explPendingMoves.delete(explCancelBtn.dataset.cmExplCancel);
+      root.querySelectorAll("[data-cm-expl-allow], [data-cm-expl-cancel]")
+        .forEach(b => { b.disabled = true; b.style.opacity = "0.4"; });
+    });
+  }
 
   // ── Allow: re-apply a move that was cancelled for exceeding the limit ──────
   const allowBtn = root.querySelector("[data-cm-allow]");
@@ -775,11 +1329,8 @@ Hooks.on("renderChatMessage", (_message, html) => {
 
       // Refund movement immediately so the cache is correct before the return trip
       _partyMovementCache.set(undo.partyId, undo.remainingBefore);
-      const allParties = foundry.utils.deepClone(getParties());
-      if (allParties[undo.partyId]) {
-        allParties[undo.partyId].movementRemaining = undo.remainingBefore;
-        saveParties(allParties);
-      }
+      queuePartyPatch(undo.partyId, { movementRemaining: undo.remainingBefore });
+      await flushPartyPatches();
 
       // Move token back — bypass flag prevents deduction on the return trip
       _moveBypass.add(undo.tokenId);
@@ -808,17 +1359,10 @@ Hooks.on("updateToken", async (tokenDoc, changes) => {
 
   // Keep the party's stored grid position current so it is available when
   // another party is switched in (and this party's token needs to be re-placed).
+  // Coalesced with the movement-deduction write into a single settings.set.
   const prev = party.tokenGridPos;
   if (prev?.i !== hex.i || prev?.j !== hex.j) {
-    const allParties = foundry.utils.deepClone(getParties());
-    if (allParties[party.id]) {
-      allParties[party.id].tokenGridPos = { i: hex.i, j: hex.j };
-      // Preserve in-memory movement remaining so this save doesn't overwrite a concurrent deduction
-      if (_partyMovementCache.has(party.id)) {
-        allParties[party.id].movementRemaining = _partyMovementCache.get(party.id);
-      }
-      saveParties(allParties); // fire-and-forget
-    }
+    queuePartyPatch(party.id, { tokenGridPos: { i: hex.i, j: hex.j } });
   }
 
   await applyAutoVision(party.id, hex.i, hex.j);

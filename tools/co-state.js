@@ -8,7 +8,8 @@ export const CO = {
   activeTab:        "sessions",
   activeSessionId:  null,   // currently selected session ID
   noteFilter:       "",     // current note filter string
-  _settingHookId:  null,
+  _settingHookId:    null,
+  _combatTabHookId:  null,
   // Party tab hooks
   party: {
     timeHookId:       null,
@@ -43,5 +44,9 @@ export const CO = {
   tracker: {
     updateHookId: null,   // cmTurnTrackerUpdate hook
     sceneHookId:  null,   // canvasReady / updateScene hook
+    // Render memoization — signatures of the last-drawn strip/tab state so
+    // updateWorldTime ticks that change nothing visible skip the DOM rebuild.
+    _lastBarSig:  null,
+    _lastTabSig:  null,
   },
 };

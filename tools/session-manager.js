@@ -25,8 +25,71 @@ import { MODULE_ID } from "./map-manager.js";
 
 // ── Getters / setters ─────────────────────────────────────────────────────────
 
+// Two stores: "sessions" holds prep/active sessions (all frequent writes land
+// here), "sessionsArchive" holds completed ones. Splitting them keeps the cost
+// of a note write proportional to the current sessions, not campaign history.
+
 export function getSessions()          { return game.settings.get(MODULE_ID, "sessions") ?? {}; }
 export async function saveSessions(s)  { return game.settings.set(MODULE_ID, "sessions", s); }
+
+export function getArchivedSessions()          { return game.settings.get(MODULE_ID, "sessionsArchive") ?? {}; }
+export async function saveArchivedSessions(s)  { return game.settings.set(MODULE_ID, "sessionsArchive", s); }
+
+/** Merged view of both stores (active keys win on id collision). Read-only use. */
+export function getAllSessions() {
+  return { ...getArchivedSessions(), ...getSessions() };
+}
+
+/** Look up a single session in either store. */
+export function getSessionById(id) {
+  return getSessions()[id] ?? getArchivedSessions()[id] ?? null;
+}
+
+/**
+ * Move a session from the active store to the archive (status → completed).
+ * If `record` is given it replaces the stored session wholesale (the complete
+ * flow slims the record — notes live on in the generated journal page);
+ * otherwise the session moves as-is with status set to "completed".
+ */
+export async function completeSession(id, record = null) {
+  const active = { ...getSessions() };
+  const sess   = active[id];
+  if (!sess && !record) return;
+  delete active[id];
+  const archive = { ...getArchivedSessions() };
+  archive[id] = record ?? { ...sess, status: "completed" };
+  await saveArchivedSessions(archive);
+  await saveSessions(active);
+}
+
+/** Delete session records by id from whichever store holds them. */
+export async function deleteSessionRecords(ids) {
+  const idList  = Array.isArray(ids) ? ids : [ids];
+  const active  = { ...getSessions() };
+  const archive = { ...getArchivedSessions() };
+  let activeChanged = false, archiveChanged = false;
+  for (const id of idList) {
+    if (id in active)  { delete active[id];  activeChanged  = true; }
+    if (id in archive) { delete archive[id]; archiveChanged = true; }
+  }
+  if (activeChanged)  await saveSessions(active);
+  if (archiveChanged) await saveArchivedSessions(archive);
+}
+
+/**
+ * Move a session out of the archive back into the active store (e.g. the GM
+ * reopens a completed session). `status` is the new non-completed status.
+ */
+export async function reopenSession(id, status = "active", patch = {}) {
+  const archive = { ...getArchivedSessions() };
+  const sess    = archive[id];
+  if (!sess) return;
+  delete archive[id];
+  const active = { ...getSessions() };
+  active[id] = { ...sess, ...patch, status };
+  await saveSessions(active);
+  await saveArchivedSessions(archive);
+}
 
 export function newSessionId() { return foundry.utils.randomID(8); }
 export function newNoteId()    { return foundry.utils.randomID(8); }
@@ -57,7 +120,7 @@ export function formatSessionDelta(deltaSecs) {
  * or creation order via id string comparison as a tiebreaker).
  */
 export function getSessionsForParty(partyId) {
-  const all = getSessions();
+  const all = getAllSessions();
   return Object.values(all)
     .filter(s => s.partyId === partyId)
     .sort((a, b) => {

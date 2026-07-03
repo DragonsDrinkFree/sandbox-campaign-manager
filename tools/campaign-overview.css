@@ -242,14 +242,312 @@
 }
 
 .cm-co-tracker-box--highlighted {
-  border-color: #6a5a1a;
-  box-shadow: inset 0 0 0 1px #8a7a2a;
+  /* Encounter color is a thin inset ring — sits inside the existing border so
+     the cell's underlying gray/green fill (and its border) remain intact. */
+  box-shadow: inset 0 0 0 1.5px var(--encounter-color, #8a7a2a);
 }
 
-.cm-co-tracker-box--filled.cm-co-tracker-box--highlighted {
-  background: #3a3a1a;
-  border-color: #8a7a2a;
+/* 2+ encounters on the same cell: concentric rings so both colors register.
+   First-listed shadow is drawn on top, so the 0.75px inner ring sits inside
+   the 1.5px outer ring. 3rd+ encounters fall through to the hover text. */
+.cm-co-tracker-box--highlighted.cm-co-tracker-box--multi {
+  box-shadow:
+    inset 0 0 0 0.75px var(--encounter-color,   #8a7a2a),
+    inset 0 0 0 1.5px  var(--encounter-color-2, #8a7a2a);
 }
+
+/* Tracker cell hover tooltip — body-mounted list of encounters on that turn.
+   pointer-events:none so we never block mouseleave on the underlying cell. */
+.cm-co-tracker-tip {
+  position: fixed;
+  z-index: 20100;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px;
+  min-width: 140px;
+  background: #141420;
+  border: 1px solid #3a4a70;
+  border-radius: 4px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+}
+.cm-co-tracker-tip-row {
+  /* align-items: stretch is the default on flex columns, so each row
+     fills the tooltip's full width regardless of its own text length. */
+  padding: 3px 8px;
+  border-radius: 2px;
+  font-size: 11px;
+  color: #fff;
+  border-left: 3px solid var(--encounter-color, #8a7a2a);
+  background: color-mix(in srgb, var(--encounter-color, #8a7a2a) 55%, #14141a);
+}
+
+/* ── Tracker tab — full-day stacked view ── */
+.cm-co-tab-panel--tracker {
+  padding: 8px 12px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.cm-co-tracker-day-header {
+  font-size: 12px;
+  color: #aaa;
+  font-weight: 600;
+}
+.cm-co-tracker-panes {
+  display: flex;
+  gap: 12px;
+  min-height: 0;
+  flex: 1;
+}
+.cm-co-tracker-pane         { display: flex; flex-direction: column; min-height: 0; }
+.cm-co-tracker-pane--left   { flex: 0 0 auto; }
+.cm-co-tracker-pane--right  { flex: 1 1 auto; border-left: 1px solid #2a2a2a; padding-left: 12px; min-width: 0; }
+.cm-co-tracker-pane-empty   { font-size: 11px; color: #555; font-style: italic; padding: 8px 4px; }
+
+.cm-co-tracker-day {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.cm-co-tracker-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 6px;
+  border: 1px solid #2a2a2a;
+  border-radius: 4px;
+  background: #111;
+}
+.cm-co-tracker-line--current {
+  border-color: #5fbf6f;
+  box-shadow: inset 0 0 0 1px #2a3a2a;
+}
+.cm-co-tracker-line-label {
+  width: 56px;
+  font-size: 11px;
+  color: #888;
+  font-variant-numeric: tabular-nums;
+}
+.cm-co-tracker-line-groups {
+  display: flex;
+  gap: 8px;
+}
+.cm-co-tracker-empty {
+  padding: 16px;
+  text-align: center;
+  color: #777;
+  font-style: italic;
+}
+
+/* Larger square cells inside the Tracker tab — the strip stays at 14×14.
+   flex-shrink: 0 prevents narrow-pane compression. Flex centering lets the
+   clock icon (when a timer expires here) sit in the middle of the cell. */
+.cm-co-tab-panel--tracker .cm-co-tracker-box {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.cm-co-tab-panel--tracker .cm-co-tracker-box .fa-clock {
+  font-size: 11px;
+  color: #ddd;
+  opacity: 0.85;
+}
+/* Historical timer marker — dimmer than upcoming/active expiries. */
+.cm-co-tracker-box .cm-tm-icon-expired { opacity: 0.35; }
+.cm-co-tab-panel--tracker .cm-co-tracker-group       { gap: 3px; }
+.cm-co-tab-panel--tracker .cm-co-tracker-line-groups { gap: 6px; }
+.cm-co-tab-panel--tracker .cm-co-tracker-line        { padding: 3px 6px; gap: 8px; }
+.cm-co-tab-panel--tracker .cm-co-tracker-line-label  { width: 24px; font-size: 11px; text-align: right; }
+.cm-co-tab-panel--tracker .cm-co-tracker-day         { gap: 4px; }
+
+/* Strip cells: still 14×14 but allow the clock icon to center cleanly too. */
+.cm-co-tracker-bar .cm-co-tracker-box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.cm-co-tracker-bar .cm-co-tracker-box .fa-clock {
+  font-size: 9px;
+  color: #ddd;
+  opacity: 0.85;
+}
+
+/* ── Timers pane (right side of the Tracker tab) ── */
+.cm-co-tracker-pane--right { padding-left: 12px; }
+.cm-tm-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 0 8px;
+  border-bottom: 1px solid #2a2a2a;
+  margin-bottom: 8px;
+}
+.cm-tm-title { font-size: 12px; font-weight: 600; color: #ccc; }
+.cm-tm-new {
+  font-size: 11px;
+  padding: 3px 10px;
+  background: #1a2a1a;
+  border: 1px solid #2a4a2a;
+  color: #7a7;
+  border-radius: 3px;
+  cursor: pointer;
+}
+.cm-tm-new:hover    { color: #9c9; border-color: #3a6a3a; }
+.cm-tm-new:disabled { opacity: 0.4; cursor: not-allowed; }
+.cm-tm-list  { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 4px; }
+.cm-tm-empty { font-size: 11px; color: #555; font-style: italic; padding: 8px 4px; text-align: center; }
+.cm-tm-row,
+.cm-tm-col-headers {
+  display: grid;
+  grid-template-columns: 1fr 56px 92px;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  background: #15151c;
+  border: 1px solid #2a2a2a;
+  border-radius: 3px;
+}
+.cm-tm-row--paused  { opacity: 0.55; }
+.cm-tm-row--expired { border-color: #b04040; background: #2a1414; }
+.cm-tm-name {
+  font-size: 12px;
+  color: #ccc;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cm-tm-remain {
+  font-size: 12px;
+  font-weight: 600;
+  color: #8ab;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.cm-tm-col-headers {
+  padding: 2px 6px 4px;
+  font-size: 10px;
+  color: #888;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  border-bottom: 1px solid #2a2a2a;
+  margin-bottom: 4px;
+  gap: 8px;
+}
+.cm-tm-col-headers .cm-tm-col-dur {
+  text-align: right;
+  cursor: help;
+}
+.cm-tm-row--expired .cm-tm-remain { color: #ff8080; }
+.cm-tm-controls { display: flex; gap: 2px; }
+.cm-tm-btn {
+  background: none;
+  border: none;
+  color: #777;
+  cursor: pointer;
+  padding: 2px 4px;
+  font-size: 11px;
+  border-radius: 2px;
+}
+.cm-tm-btn:hover    { color: #ddd; background: #222; }
+.cm-tm-btn:disabled { opacity: 0.3; cursor: not-allowed; }
+
+/* New-Timer / Edit-Preset dialog */
+.cm-tm-dlg-row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+.cm-tm-dlg-row label { width: 130px; font-size: 12px; color: #aaa; }
+.cm-tm-dlg-row input,
+.cm-tm-dlg-row select { flex: 1; }
+.cm-tm-dlg-pair  { display: flex; gap: 8px; flex: 1; }
+.cm-tm-dlg-pair label {
+  display: flex; align-items: center; gap: 4px;
+  width: auto; font-size: 11px; color: #aaa; flex: 1;
+}
+.cm-tm-dlg-pair label input { width: 60px; flex: 0 0 60px; }
+.cm-tm-dlg-light { border-top: 1px solid #2a2a2a; padding-top: 6px; margin-top: 6px; }
+.cm-tm-dlg-preset {
+  margin-top: 10px;
+  border-top: 1px solid #2a2a2a;
+  padding-top: 8px;
+}
+.cm-tm-dlg-preset label { width: auto; }
+.cm-tm-dlg-preset input { flex: 0 0 auto; }
+
+/* Header buttons (Presets + New Timer) */
+.cm-tm-header-btns { display: flex; gap: 6px; }
+.cm-tm-presets {
+  font-size: 11px;
+  padding: 3px 10px;
+  background: #1a1a2a;
+  border: 1px solid #2a2a4a;
+  color: #88c;
+  border-radius: 3px;
+  cursor: pointer;
+}
+.cm-tm-presets:hover    { color: #aac; border-color: #3a3a6a; }
+.cm-tm-presets:disabled { opacity: 0.4; cursor: not-allowed; }
+
+/* Type icon (light) on timer row name */
+.cm-tm-type-icon { margin-right: 4px; color: #d8c060; font-size: 10px; }
+
+/* Presets dialog */
+.cm-tm-presets-wrap { padding: 4px 0; }
+.cm-tm-presets-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 360px;
+  overflow-y: auto;
+}
+.cm-tm-presets-list .cm-tm-empty {
+  font-size: 11px; color: #555; font-style: italic;
+  padding: 10px 6px; text-align: center;
+}
+.cm-tm-presets-row,
+.cm-tm-presets-col-headers {
+  display: grid;
+  grid-template-columns: 18px 1fr 48px 30px 30px;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  background: #15151c;
+  border: 1px solid #2a2a2a;
+  border-radius: 3px;
+  cursor: pointer;
+}
+.cm-tm-presets-row:hover { background: #1c1c25; border-color: #3a3a4a; }
+.cm-tm-presets-icon  { font-size: 14px; color: #88c; text-align: center; }
+.cm-tm-presets-name  { font-size: 12px; color: #ccc; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cm-tm-presets-dur   { font-size: 11px; color: #888; font-variant-numeric: tabular-nums; text-align: right; }
+.cm-tm-presets-col-headers {
+  padding: 2px 8px 6px;
+  font-size: 10px;
+  color: #888;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  border-bottom: 1px solid #2a2a2a;
+  margin-bottom: 4px;
+  gap: 8px;
+}
+.cm-tm-presets-col-headers .cm-tm-col-dur {
+  text-align: right;
+  cursor: help;
+}
+.cm-tm-presets-edit, .cm-tm-presets-del {
+  background: none; border: none; color: #777; cursor: pointer;
+  padding: 2px 6px; font-size: 11px; border-radius: 2px;
+}
+.cm-tm-presets-edit:hover { color: #ddd; background: #222; }
+.cm-tm-presets-del:hover  { color: #ff8080; background: #2a1414; }
+.cm-tm-presets-edit:disabled,
+.cm-tm-presets-del:disabled { opacity: 0.3; cursor: not-allowed; }
 
 /* ── Tab bar ── */
 .cm-co-tab-bar {
@@ -465,6 +763,32 @@
   font-size: 11px;
   color: #555;
   margin-top: 2px;
+}
+.cm-co-cfg-field-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.cm-co-cfg-field-label {
+  font-size: 12px;
+  color: #aaa;
+  flex: 1;
+}
+.cm-co-cfg-number {
+  width: 60px;
+  text-align: center;
+  flex-shrink: 0;
+}
+.cm-co-cfg-note {
+  font-size: 11px;
+  color: #8a9ab5;
+  line-height: 1.4;
+  margin-bottom: 6px;
+  padding: 6px 8px;
+  background: rgba(255,255,255,0.03);
+  border-radius: 3px;
+  border-left: 2px solid #3a5a8a;
 }
 
 /* ── Journal picker ── */
@@ -805,6 +1129,49 @@
   padding: 1px 6px;
 }
 
+/* ── Dynamic Journal tag link ── */
+.cm-sess-note-tag.cm-dj-colored {
+  border-color: var(--tag-color, #3a3a55);
+  color: var(--tag-color, #8899cc);
+  background: color-mix(in srgb, var(--tag-color) 16%, #14141c);
+}
+
+.cm-dj-tag-ac {
+  position: fixed;
+  z-index: 10200;
+  max-height: 200px;
+  overflow-y: auto;
+  background: #15151c;
+  border: 1px solid #3a3a55;
+  border-radius: 4px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+  padding: 2px;
+}
+.cm-dj-tag-ac-opt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  font-size: 11px;
+  color: #ccc;
+  border-radius: 3px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.cm-dj-tag-ac-opt::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--dj-tag-color, #888);
+  flex-shrink: 0;
+}
+.cm-dj-tag-ac-opt:hover,
+.cm-dj-tag-ac-opt.active {
+  background: #2a2a3a;
+  color: #fff;
+}
+
 .cm-sess-note-actions {
   display: flex;
   gap: 3px;
@@ -1036,6 +1403,13 @@
   font-size: 12px;
   color: #ccc;
   flex: 1;
+}
+.cm-co-cfg-tab-note {
+  font-size: 10px;
+  color: #777;
+  font-style: italic;
+  margin-left: 8px;
+  flex-shrink: 0;
 }
 
 /* ── Status pill ── */
@@ -1441,4 +1815,98 @@
   font-size: 10px;
   color: #6a7a9a;
   font-family: monospace;
+}
+
+/* ── Embedded native combat tracker ── */
+#cm-campaign-overview .tab.sidebar-tab.combat-sidebar {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+  margin: 0;
+}
+#cm-campaign-overview .combat-tracker {
+  flex: 1 1 0;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+
+/* Dialog buttons — horizontal layout for all cm-config dialogs */
+.cm-config-dialog-app .dialog-buttons {
+  display: flex !important;
+  flex-direction: row !important;
+  gap: 6px;
+  flex-shrink: 0;
+  padding: 6px 8px;
+  background: #0e0e0e;
+  border-top: 1px solid #2a2a2a;
+}
+.cm-config-dialog-app .dialog-buttons button {
+  flex: 1;
+  font-size: 11px;
+  padding: 3px 10px;
+  height: 24px;
+  border-radius: 4px;
+  cursor: pointer;
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  background: #1a1a1a;
+  border: 1px solid #333;
+  color: #888;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+.cm-config-dialog-app .dialog-buttons button:hover {
+  background: #222;
+  border-color: #555;
+  color: #bbb;
+}
+.cm-config-dialog-app .dialog-buttons button[data-button="save"] {
+  background: #12201a;
+  border-color: #2a4a35;
+  color: #7ab89a;
+}
+.cm-config-dialog-app .dialog-buttons button[data-button="save"]:hover {
+  background: #1a2e22;
+  border-color: #3d6b4e;
+  color: #9dd0b2;
+}
+
+/* ── Onboarding checklist ── */
+.cm-onb-list {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0;
+}
+.cm-onb-item {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 6px 0;
+  border-top: 1px solid #2a2a2a;
+}
+.cm-onb-item:first-child {
+  border-top: none;
+}
+.cm-onb-item > i {
+  font-size: 16px;
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+.cm-onb-ok  { color: #5fbf6f; }
+.cm-onb-bad { color: #d04848; }
+.cm-onb-item-body { flex: 1; min-width: 0; }
+.cm-onb-item-label { font-weight: 600; }
+.cm-onb-item-hint  { font-size: 12px; opacity: 0.85; margin-top: 2px; }
+.cm-onboarding-dontshow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  font-size: 12px;
+  opacity: 0.85;
 }

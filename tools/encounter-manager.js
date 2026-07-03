@@ -8,20 +8,11 @@
    ============================================================ */
 
 import { addSessionNote } from "./co-sessions.js";
+import { purgeExpiredFromPreviousDays } from "./co-timers.js";
 
 const CM_EM = { watcher: null };
 
 const _MODULE_ID = "sandbox-campaign-manager";
-
-function _incrementTracker() {
-  let count = (game.settings.get(_MODULE_ID, "turnTrackerCount") ?? 0) + 1;
-  if (count > 24) {
-    addSessionNote({ text: "24 turns completed", tags: ["TRACKER"] }).catch(() => {});
-    count = 0;
-  }
-  game.settings.set(_MODULE_ID, "turnTrackerCount", count);
-  return count;
-}
 
 // ── Threshold parser ──────────────────────────────────────────────────────────
 // ""  / null  → [] (always trigger)
@@ -96,8 +87,9 @@ async function _showTableChoiceDialog(uuids, { tokenName, locationLabel }) {
       </button>`;
     }).join("");
 
-    const dlg = new Dialog({
-      title: `Encounter — choose table`,
+    const DialogV2 = foundry.applications.api.DialogV2;
+    const dlg = new DialogV2({
+      window: { title: `Encounter — choose table` },
       content: `
         <div class="cm-table-choice-dialog">
           <div class="cm-tcd-context">
@@ -106,27 +98,33 @@ async function _showTableChoiceDialog(uuids, { tokenName, locationLabel }) {
           </div>
           <div class="cm-tcd-list">${rows || "<p style='color:#555'>No tables configured.</p>"}</div>
         </div>`,
-      buttons: {
-        cancel: {
-          icon:  '<i class="fa-solid fa-times"></i>',
-          label: "Cancel",
-          callback: () => _resolve(null),
-        },
-      },
-      default: "cancel",
-      close: () => _resolve(null),
-      render: (html) => {
-        const el = html[0] ?? html;
-        el.querySelectorAll(".cm-tcd-pick[data-idx]").forEach(btn => {
-          btn.addEventListener("click", () => {
-            const idx = parseInt(btn.dataset.idx);
-            _resolve(entries[idx] ?? null);  // resolve before closing
-            dlg.close();
-          });
-        });
-      },
+      buttons: [{
+        action: "cancel",
+        icon: "fa-solid fa-times",
+        label: "Cancel",
+        default: true,
+        callback: () => null,
+      }],
+      submit: () => _resolve(null),
+      close:  () => _resolve(null),
     });
-    dlg.render(true);
+
+    // V2 has no per-instance render callback — hook the global event once and
+    // filter by app identity, then wire the custom in-content row buttons.
+    const hookId = Hooks.on("renderDialogV2", (app, html) => {
+      if (app !== dlg) return;
+      Hooks.off("renderDialogV2", hookId);
+      const el = html instanceof HTMLElement ? html : html[0];
+      el?.querySelectorAll(".cm-tcd-pick[data-idx]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const idx = parseInt(btn.dataset.idx);
+          _resolve(entries[idx] ?? null);  // resolve before closing
+          dlg.close();
+        });
+      });
+    });
+
+    dlg.render({ force: true });
   });
 }
 
@@ -214,11 +212,25 @@ export async function rollEncounterCheck(enc, { tokenName, locationLabel }, subt
     doc = await fromUuid(enc.uuid).catch(() => null);
   }
 
-  // ── Draw from table / execute macro ───────────────────────────────────────
+  await _drawAndPostTable(doc, subtables);
+}
+
+/**
+ * Shared "draw a table (or execute a macro) + match keywords against subtables"
+ * tail used by rollEncounterCheck and rollEncounterTable. Posts results to chat
+ * via doc.draw() / subDoc.draw(); the subtable keyword-match also posts an
+ * announcement card before the subtable draws.
+ */
+async function _drawAndPostTable(doc, subtables = []) {
+  // V14 restructured CONFIG.ChatMessage.modes — string mode keys like "gmroll"
+  // crash inside applyMode. Pass whisper recipients via messageData instead so
+  // we get a GM-only roll without going through the modes registry at all.
+  const gmWhisper = { whisper: ChatMessage.getWhisperRecipients("GM") };
+
   let resultText = "";
   if (doc?.documentName === "RollTable") {
     // draw() is the canonical V13 method: posts to chat and returns rolled results.
-    const drawn  = await doc.draw({ rollMode: "gmroll" });
+    const drawn  = await doc.draw({ messageData: gmWhisper });
     const results = drawn?.results ?? [];
 
     const textParts = [];
@@ -262,9 +274,43 @@ export async function rollEncounterCheck(enc, { tokenName, locationLabel }, subt
       console.warn(`Campaign Master | Sub-table UUID not found: "${sub.uuid}"`);
       continue;
     }
-    if (subDoc.documentName === "RollTable") await subDoc.draw({ rollMode: "gmroll" });
+    if (subDoc.documentName === "RollTable") await subDoc.draw({ messageData: gmWhisper });
     else if (subDoc.documentName === "Macro") await subDoc.execute();
   }
+}
+
+/**
+ * Direct table roll for the manual encounter popup — skips the die-check entirely
+ * and draws either the encounter's UUID (single-type) or the explicit `tableUuid`
+ * (one of the entries in a list-type's `uuids[]`). Posts a small "manual roll"
+ * announcement card and then runs the shared draw+subtable pipeline.
+ */
+export async function rollEncounterTable(enc, { tokenName, locationLabel }, subtables = [], { tableUuid } = {}) {
+  const uuid = tableUuid || enc?.uuid;
+  if (!uuid) return;
+  const doc = await fromUuid(uuid).catch(() => null);
+  if (!doc) return;
+
+  const typeLabel = enc?.primary === true
+    ? game.i18n.localize("CM.Config.TypePrimary")
+    : game.i18n.localize("CM.Config.TypeSecondary");
+  const viaLabel  = enc?.inheritedFrom
+    ? `<span style="color:#555;font-size:10px;"> via ${enc.inheritedFrom}</span>` : "";
+  const tableName = doc.name ?? uuid;
+
+  ChatMessage.create({
+    content: `
+      <div style="border:1px solid #4a4a6a;border-radius:6px;padding:6px 10px;
+          background:#15151c;font-size:12px;line-height:1.7;color:#aaa;">
+        <b style="color:#9ab0dd;">🎲 ${game.i18n.localize("CM.Encounter.ManualRollTitle")}</b>
+        <div><span style="color:#666;">Token:</span> ${tokenName} → <b>${locationLabel}</b></div>
+        <div><span style="color:#666;">[${typeLabel}] ${game.i18n.localize("CM.Encounter.TableLabel")}</span> ${tableName}${viaLabel}</div>
+      </div>`,
+    speaker: { alias: game.i18n.localize("CM.Encounter.Speaker") },
+    whisper: ChatMessage.getWhisperRecipients("GM"),
+  });
+
+  await _drawAndPostTable(doc, subtables);
 }
 
 // ── Token center helper ───────────────────────────────────────────────────────
@@ -369,11 +415,18 @@ export function startEncounterWatcher(deps) {
     const turnCrossed  = _crossedTurnTime(prevTime, worldTime, secsPerTurn);
     const isExploration = deps.getSceneSettings?.()?.sceneType === "exploration";
 
-    // Increment tracker once per turn crossing in exploration mode
-    let trackerCount = null;
+    // Tracker is now world-time-derived; we just notify listeners on each turn
+    // boundary so they refresh. Also post a session note when the day rolls
+    // over — the new equivalent of the old "24 turns completed" wrap note.
     if (turnCrossed && isExploration) {
-      trackerCount = _incrementTracker();
-      Hooks.callAll("cmTurnTrackerUpdate", trackerCount);
+      Hooks.callAll("cmTurnTrackerUpdate");
+    }
+    const prevDay = Math.floor(prevTime / secsPerDay);
+    const newDay  = Math.floor(worldTime / secsPerDay);
+    if (newDay > prevDay && isExploration && game.users.activeGM?.id === game.user.id) {
+      addSessionNote({ text: `Day ${newDay + 1} started`, tags: ["TRACKER"] }).catch(() => {});
+      // Throw out yesterday's expired timers — historical clock icons reset with the day.
+      purgeExpiredFromPreviousDays().catch(() => {});
     }
 
     const result = _resolveForToken(token.document, token.x, token.y, deps);

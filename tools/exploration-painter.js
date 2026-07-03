@@ -21,7 +21,9 @@ import { MODULE_ID } from "./map-manager.js";
 // ── Constants ─────────────────────────────────────────────────────────────────
 
 const CELL           = 16;         // paint cell size in canvas pixels
-const FILL_ALPHA     = 0.45;       // zone/location fill opacity
+const FILL_ALPHA     = 0.08;       // very faint interior tint behind the outline
+const OUTLINE_WIDTH  = 2;          // canvas px — perimeter stroke thickness
+const OUTLINE_ALPHA  = 0.9;        // perimeter stroke opacity
 const SAVE_DELAY     = 400;        // ms debounce before flushing to server
 const MIN_STROKE     = CELL * 0.4; // min canvas pixels before adding brush point
 const MAX_FLOOD_CELLS = 25000;     // safety cap for paint-bucket flood fill
@@ -68,6 +70,10 @@ export const EP = {
   _saveTimer: null,
   _saving:    false,
   _dirty:     false,   // true while there are unsaved paint changes
+  // Last-sent serialized flag strings — lets _flushSave skip flags that
+  // haven't changed (painting zones shouldn't rebroadcast the locations map).
+  _lastSentZone: null,
+  _lastSentLoc:  null,
 
   // Stored handlers for cleanup
   _onPointerDown:    null,
@@ -174,6 +180,9 @@ export function initExplorationPainter() {
   EP.currentLevel = _currentLevelKey();
   EP.localZoneCells     = _extractLevelCells(_readFlagMap("explorationZoneCells"),     EP.currentLevel);
   EP.localLocationCells = _extractLevelCells(_readFlagMap("explorationLocationCells"), EP.currentLevel);
+  // New scene/level context — force the next flush to send both flags fresh.
+  EP._lastSentZone = null;
+  EP._lastSentLoc  = null;
 
   refreshPaintVisibility();
 }
@@ -198,27 +207,52 @@ function _renderLayer(gfx, cells, entityMap) {
   if (!gfx || gfx.destroyed) return;
   gfx.clear();
 
-  // Group cell keys by entity id so we do one beginFill per entity.
-  // PIXI merges all rects drawn in a single beginFill block into one polygon,
-  // giving a seamless fill even for complex shapes.
+  // Group cell keys by entity id so each entity gets one merged fill + outline pass.
   const byId = {};
   for (const [key, id] of Object.entries(cells)) {
-    if (!byId[id]) byId[id] = [];
-    byId[id].push(key);
+    (byId[id] ??= []).push(key);
   }
+
+  const half = CELL / 2;
 
   for (const [id, keys] of Object.entries(byId)) {
     const entity = entityMap[id];
     if (!entity) continue;
-    const color = _hexColor(entity.color);
+    const color   = _hexColor(entity.color);
+    const cellSet = new Set(keys);
+
+    // 1) Faint interior fill — PIXI merges adjacent rects into one polygon,
+    //    so disconnected sub-regions tint correctly without explicit grouping.
     gfx.beginFill(color, FILL_ALPHA);
     gfx.lineStyle(0);
     for (const key of keys) {
       const [cx, cy] = _parseKey(key);
-      // Expand by 0.5px each side to close seams between adjacent cells
-      gfx.drawRect(cx - CELL / 2 - 0.5, cy - CELL / 2 - 0.5, CELL + 1, CELL + 1);
+      // Expand by 0.5px each side to close seams between adjacent cells.
+      gfx.drawRect(cx - half - 0.5, cy - half - 0.5, CELL + 1, CELL + 1);
     }
     gfx.endFill();
+
+    // 2) Outline — emit each boundary edge (one whose neighbor is not in the
+    //    same entity's cell set) as a line segment. Endpoints coincide exactly
+    //    at junctions, so the perimeter reads as continuous; this also handles
+    //    disconnected islands and interior "donut" holes for free.
+    gfx.lineStyle(OUTLINE_WIDTH, color, OUTLINE_ALPHA, 0.5);
+    for (const key of keys) {
+      const [cx, cy] = _parseKey(key);
+      if (!cellSet.has(_cellKey(cx, cy - CELL))) {
+        gfx.moveTo(cx - half, cy - half); gfx.lineTo(cx + half, cy - half);
+      }
+      if (!cellSet.has(_cellKey(cx + CELL, cy))) {
+        gfx.moveTo(cx + half, cy - half); gfx.lineTo(cx + half, cy + half);
+      }
+      if (!cellSet.has(_cellKey(cx, cy + CELL))) {
+        gfx.moveTo(cx - half, cy + half); gfx.lineTo(cx + half, cy + half);
+      }
+      if (!cellSet.has(_cellKey(cx - CELL, cy))) {
+        gfx.moveTo(cx - half, cy - half); gfx.lineTo(cx - half, cy + half);
+      }
+    }
+    gfx.lineStyle(0);
   }
 }
 
@@ -604,10 +638,19 @@ async function _flushSave() {
     // Serialize as JSON strings so Foundry's diff engine replaces flag values
     // atomically rather than deep-merging them.  String primitives are never
     // merged or pruned — erased cells are guaranteed to disappear from the server.
-    await canvas.scene.update({
-      [`flags.${MODULE_ID}.explorationZoneCells`]:     JSON.stringify(fullZone),
-      [`flags.${MODULE_ID}.explorationLocationCells`]: JSON.stringify(fullLoc),
-    });
+    // Only include flags whose serialized form actually changed since the last
+    // send — painting zones must not rebroadcast the whole locations map.
+    const zoneStr = JSON.stringify(fullZone);
+    const locStr  = JSON.stringify(fullLoc);
+    const update  = {};
+    if (zoneStr !== EP._lastSentZone) update[`flags.${MODULE_ID}.explorationZoneCells`]     = zoneStr;
+    if (locStr  !== EP._lastSentLoc)  update[`flags.${MODULE_ID}.explorationLocationCells`] = locStr;
+
+    if (Object.keys(update).length) {
+      await canvas.scene.update(update);
+      EP._lastSentZone = zoneStr;
+      EP._lastSentLoc  = locStr;
+    }
 
     _setDirty(false);
   } finally {
@@ -623,6 +666,10 @@ export function reloadExplorationPaintFromFlags() {
   EP._saveTimer = null;
   EP.localZoneCells     = _extractLevelCells(_readFlagMap("explorationZoneCells"),     EP.currentLevel);
   EP.localLocationCells = _extractLevelCells(_readFlagMap("explorationLocationCells"), EP.currentLevel);
+  // External update replaced the flags — invalidate the skip-cache so the next
+  // flush re-sends rather than comparing against a stale snapshot.
+  EP._lastSentZone = null;
+  EP._lastSentLoc  = null;
   _setDirty(false);
   renderExplorationPaint();
 }

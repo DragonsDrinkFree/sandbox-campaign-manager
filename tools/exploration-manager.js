@@ -6,8 +6,9 @@
    Syncs with linked Journal: Zones category → Zones, Locations category → Locations.
    ============================================================ */
 
-import { MODULE_ID } from "./map-manager.js";
-import { escHtml, makeDraggable, safeFromUuid, uid } from "./utils.js";
+import { MODULE_ID, getSceneSettings } from "./map-manager.js";
+import { escHtml, makeDraggable, safeFromUuid, uid, showInfoPopup } from "./utils.js";
+import { getActiveParty, getPartyConfig, getActorStat } from "./party-manager.js";
 import {
   EP,
   activatePainting, deactivatePainting,
@@ -21,6 +22,53 @@ import {
   migrateEncounterEntry,
   migrateEncounterArray,
 } from "./encounter-ui.js";
+
+// ── Help-popup support (mirrors map-manager-ui.js) ────────────────────────────
+
+const _infoBadge = (id) =>
+  `<button type="button" class="cm-info-badge" id="${id}" title="Help"><i class="fa-solid fa-circle-info"></i></button>`;
+
+const _INFO_PANEL = {
+  "cm-em-panel-info-btn": `
+    <p><strong>Exploration Manager</strong></p>
+    <ul>
+      <li><strong>Toggles (top icons)</strong> — Toggle GM visibility of zone and location painting, and whether those paints are visible to players.</li>
+      <li><strong>Map Config</strong> — Opens the configuration dialog for this Adventure Map (journal source, PDF, encounter tables).</li>
+      <li><strong>Zones and Locations</strong> — Created from the journal selected in Map Config. The manager will automatically import any journal pages with a category of <em>Zones</em> or <em>Locations</em>.
+        <ul><li><em>Recommended:</em> set up your journal first and use it to import your zones and locations.</li></ul>
+      </li>
+      <li><strong>Zones</strong> — High-level organizational structures that cover multiple sub-locations (e.g. <em>"Floor 1"</em>, <em>"The Basement"</em>). Areas that have multiple rooms grouped into an overarching theme or sharing an encounter table.</li>
+      <li><strong>Locations</strong> — Your adventure's main points of interest: rooms in a dungeon, areas on the surface — the places that get individual descriptions as players move through them.</li>
+      <li><strong>Paint Tools</strong> — Paint different shapes on the map using a Zone or a Location as the selected "color".
+        <ul>
+          <li>By default different zones, and different locations, share a color — same color does <em>not</em> mean same entity.</li>
+          <li>Zones and Locations can overlay each other. Multiple zones, or multiple locations, cannot overlap.</li>
+        </ul>
+      </li>
+      <li><strong>Clears</strong>
+        <ul>
+          <li><strong>Clear Entity</strong> — Clears all painted instances of the selected zone or location, and only that selection.</li>
+          <li><strong>Clear Layer</strong> — Opens a dialog to choose Zones or Locations and clears all of the selected layer. Use as a hard reset for the map.</li>
+        </ul>
+      </li>
+      <li><strong>Overwrite</strong> — When enabled, painting a location or zone can overwrite an already painted section.</li>
+      <li><strong>Level</strong> — Displays the Foundry V14 map <em>level</em> currently selected for painting.
+        <ul><li><em>Note:</em> this tool does not currently support painting on multiple levels at once — informational only.</li></ul>
+      </li>
+    </ul>`,
+};
+
+const _INFO_DIALOG = {
+  "em-cfg-journal-info-btn": `
+    <p><strong>Exploration Journal</strong></p>
+    <ul>
+      <li><strong>Journal UUID</strong> — Select the journal to be used for details about this map.
+        <ul><li><em>Note:</em> this module organizes information using Journal <em>Categories</em>. The categories used are <strong>Zones</strong> and <strong>Locations</strong>. These are not created automatically — they must be configured from the Foundry journal first.</li></ul>
+      </li>
+      <li><strong>PDF Source</strong> — Select a PDF to use as an information source for this map. Each Zone or Location can have pages configured in its own configuration, or from the Campaign Overview's Location tab as players explore.</li>
+      <li><strong>Encounter Tables</strong> — Link encounter Rollable Tables and set encounter roll rules at the map level.</li>
+    </ul>`,
+};
 
 // ── Panel lifecycle hook IDs ──────────────────────────────────────────────────
 
@@ -137,6 +185,184 @@ export function getResolvedExplorationConfig(zoneId, roomId) {
   const subtables   = [...mapEncs, ...zoneEncs, ...roomEncs].filter(isSubtable);
 
   return { primary, secondaries, subtables };
+}
+
+/**
+ * Returns "tracked" when the scene's exploration movement limit is set to tracked,
+ * "untracked" otherwise.
+ */
+export function getExplorationMovementType() {
+  const ss = getSceneSettings();
+  return (ss.enabled && ss.sceneType === "exploration" && ss.explorationMovementLimits === "tracked")
+    ? "tracked" : "untracked";
+}
+
+// ── Exploration Movement Cache ─────────────────────────────────────────────────
+// In-memory cache: actorId → { used: number, max: number, warned: boolean }
+// Persistent store: actor flag "explorationMovement" { used, warned }
+// Cache is cleared on canvasReady; max is resolved fresh from actor data each scene.
+
+const _explorationMovementCache = new Map();
+
+// ── Combat mode state ─────────────────────────────────────────────────────────
+
+let _combatMode = false;
+
+export function isInCombatMode() { return _combatMode; }
+
+export function setCombatMode(active) {
+  if (_combatMode === active) return;
+  _combatMode = active;
+  Hooks.callAll("cm:combatModeChanged", active);
+}
+
+export function clearExplorationMovementCache() {
+  _explorationMovementCache.clear();
+}
+
+// When the GM writes updated flag data (e.g. turn reset), sync every client's cache
+// so preUpdateToken sees the correct used/warned values without a scene reload.
+Hooks.on("updateActor", (actor, changes) => {
+  const mv = foundry.utils.getProperty(changes, `flags.${MODULE_ID}.explorationMovement`);
+  if (!mv || typeof mv !== "object") return;
+  const existing = _explorationMovementCache.get(actor.id);
+  if (!existing) return; // not yet cached — will load fresh from flag on next access
+  if (mv.used    !== undefined) existing.used    = mv.used;
+  if (mv.warned  !== undefined) existing.warned  = mv.warned;
+});
+
+export function getExplMovementEntry(actorId) {
+  if (!_explorationMovementCache.has(actorId)) {
+    const stored = game.actors.get(actorId)?.getFlag(MODULE_ID, "explorationMovement") ?? {};
+    _explorationMovementCache.set(actorId, { used: stored.used ?? 0, max: 0, warned: stored.warned ?? false });
+  }
+  return _explorationMovementCache.get(actorId);
+}
+
+export async function setExplMovementEntry(actorId, data) {
+  _explorationMovementCache.set(actorId, data);
+  await game.actors.get(actorId)?.setFlag(MODULE_ID, "explorationMovement", { used: data.used, warned: data.warned });
+}
+
+function _getExplMax(actor) {
+  if (!actor) return 0;
+  const cfg = getPartyConfig();
+  if (cfg.overrideExploration && cfg.explorationMax) return Number(cfg.explorationMax);
+  const derivedFields = cfg.derivedFields ?? [];
+  const explField = derivedFields.find(f => f.id === "exploration");
+  const path = explField?.path?.trim();
+  if (!path) return 0;
+  return Number(getActorStat(actor, path) ?? 0);
+}
+
+export function resolveExplMax(actorId) {
+  const entry = getExplMovementEntry(actorId);
+  if (entry.max === 0) {
+    const actor = game.actors.get(actorId);
+    entry.max = _getExplMax(actor);
+  }
+  return entry;
+}
+
+/**
+ * Deduct dist from an actor's exploration movement on ALL clients.
+ * Flag persistence is restricted to the GM so only one client writes to the database.
+ */
+export function deductExplMovement(actorId, dist) {
+  const entry = resolveExplMax(actorId);
+  entry.used = entry.max > 0 ? Math.min(entry.max, entry.used + dist) : entry.used + dist;
+  _explorationMovementCache.set(actorId, entry);
+  if (game.user.isGM) {
+    game.actors.get(actorId)
+      ?.setFlag(MODULE_ID, "explorationMovement", { used: entry.used, warned: entry.warned })
+      .catch(() => {});
+  }
+}
+
+function _derive(values, mode) {
+  if (!values.length) return 0;
+  if (mode === "lowest")  return Math.min(...values);
+  if (mode === "max")     return Math.max(...values);
+  if (mode === "total")   return values.reduce((a, b) => a + b, 0);
+  return Math.round(values.reduce((a, b) => a + b, 0) / values.length);
+}
+
+export function getPartyExplorationStats(party) {
+  if (!party) return { max: 0, used: 0, mode: "lowest", members: [] };
+  const cfg = getPartyConfig();
+  const derivedFields = cfg.derivedFields ?? [];
+  const explField = derivedFields.find(f => f.id === "exploration") ?? { derivation: "lowest" };
+  const mode = explField.derivation ?? "lowest";
+
+  const members = (party.members ?? []).map(id => {
+    const actor = game.actors.get(id);
+    const max   = _getExplMax(actor);
+    const entry = actor ? resolveExplMax(id) : { used: 0, max };
+    return { name: actor?.name ?? "?", used: entry.used, max };
+  });
+
+  let partyMax;
+  if (cfg.overrideExploration && cfg.explorationMax) {
+    partyMax = Number(cfg.explorationMax);
+  } else {
+    const maxes = members.map(m => m.max).filter(v => v > 0);
+    partyMax = maxes.length ? _derive(maxes, mode) : 0;
+  }
+  // Party "used" is always the highest individual usage — one member moving
+  // far advances the whole party's frontier regardless of derivation mode.
+  const partyUsed = members.length ? Math.max(...members.map(m => m.used)) : 0;
+  const remaining = Math.max(0, partyMax - partyUsed);
+
+  return { max: partyMax, used: partyUsed, remaining, mode, members };
+}
+
+export async function syncExplorationTurnStart() {
+  if (!game.user.isGM) return;
+  if (!game.ready) return;   // world-level settings writes are not allowed before ready
+  const current = game.settings.get(MODULE_ID, "explorationTurnStart") ?? 0;
+  if (current === 0) {
+    await game.settings.set(MODULE_ID, "explorationTurnStart", game.time.worldTime);
+  }
+}
+
+export async function onUpdateWorldTimeExploration(worldTime) {
+  if (!game.user.isGM) return;
+  if (getExplorationMovementType() !== "tracked") return;
+
+  const turnSeconds  = (game.settings.get(MODULE_ID, "minutesPerTurn") ?? 10) * 60;
+  let   turnStart    = game.settings.get(MODULE_ID, "explorationTurnStart") ?? 0;
+
+  // If the anchor is in the future (world time was rewound or jumped back),
+  // re-anchor to the current worldTime so forward turns count again. Without
+  // this, turnsElapsed stays negative until the user advances past the old
+  // anchor — meaning movement never resets across reloads.
+  if (turnStart > worldTime) {
+    turnStart = worldTime;
+    await game.settings.set(MODULE_ID, "explorationTurnStart", turnStart);
+    return;
+  }
+
+  const turnsElapsed = Math.floor((worldTime - turnStart) / turnSeconds);
+  if (turnsElapsed <= 0) return;
+
+  turnStart += turnsElapsed * turnSeconds;
+  await game.settings.set(MODULE_ID, "explorationTurnStart", turnStart);
+
+  const party = getActiveParty();
+  for (const id of party?.members ?? []) {
+    const entry = getExplMovementEntry(id);
+    entry.used   = 0;
+    entry.warned = false;
+    await setExplMovementEntry(id, entry);
+  }
+
+  Hooks.callAll("cm:explorationMovementChanged");
+
+  ChatMessage.create({
+    content: game.i18n.localize("CM.ExplorationMovement.ResetLabel"),
+    whisper: ChatMessage.getWhisperRecipients("GM"),
+    speaker: { alias: game.i18n.localize("CM.TokenTracker.Speaker") },
+  });
 }
 
 // ── Journal integration helpers ────────────────────────────────────────────────
@@ -444,6 +670,7 @@ function _configureTabHTML() {
       <button id="cm-em-map-config-btn" class="cm-map-config-btn">
         <i class="fa-solid fa-gear"></i> Map Config
       </button>
+      ${_infoBadge("cm-em-panel-info-btn")}
     </div>
 
     <!-- ── Zones Section ── -->
@@ -681,6 +908,12 @@ function _bindEvents(panel) {
 
   // Map Config
   panel.querySelector("#cm-em-map-config-btn").addEventListener("click", () => _openMapConfig(panel));
+
+  // Help icon (next to Map Config)
+  panel.querySelector("#cm-em-panel-info-btn")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    showInfoPopup(e.currentTarget, _INFO_PANEL["cm-em-panel-info-btn"]);
+  });
 
   // Section collapse toggles
   panel.querySelectorAll(".cm-em-section-toggle").forEach(btn => {
@@ -994,7 +1227,7 @@ function _openMapConfig(panel) {
     content: `
       <div class="cm-config-dialog">
         <!-- ── Journal ── -->
-        <div class="cm-config-section-title">Exploration Journal</div>
+        <div class="cm-config-section-title">Exploration Journal ${_infoBadge("em-cfg-journal-info-btn")}</div>
         <div class="cm-config-row cm-journal-row">
           <label>Journal UUID</label>
           <div class="cm-journal-input-group">
@@ -1072,6 +1305,11 @@ function _openMapConfig(panel) {
 
   const hookId = Hooks.on("renderDialog", (app) => {
     if (app === dlg) {
+      // Lift above the Exploration Manager panel (z-index 10000) — this dialog
+      // is opened from inside the panel and must visually layer on top of it.
+      const root = app.element?.[0] ?? app.element;
+      if (root) root.style.zIndex = "10200";
+
       const el = document.querySelector(".cm-config-dialog-app .cm-config-dialog");
       if (!el) return;
 
@@ -1122,6 +1360,13 @@ function _openMapConfig(panel) {
       });
 
       _wireEncounterSection(el, "#em-cfg-enc-list", "#em-cfg-enc-add", cfg.encounters ?? []);
+
+      // Help icon (next to "Exploration Journal" label)
+      el.querySelector("#em-cfg-journal-info-btn")?.addEventListener("click", (e) => {
+        e.stopPropagation();
+        showInfoPopup(e.currentTarget, _INFO_DIALOG["em-cfg-journal-info-btn"]);
+      });
+
       Hooks.off("renderDialog", hookId);
     }
   });
@@ -1227,6 +1472,9 @@ function _editZone(panel, id) {
   dlg.render(true);
   const hookId = Hooks.on("renderDialog", (app) => {
     if (app === dlg) {
+      // Lift above the Exploration Manager panel (z-index 10000).
+      const root = app.element?.[0] ?? app.element;
+      if (root) root.style.zIndex = "10200";
       const el = document.querySelector(".cm-config-dialog-app .cm-config-dialog");
       if (el) {
         _wireEncounterSection(el, "#em-zone-enc-list", "#em-zone-enc-add", z.encounters ?? []);
@@ -1357,6 +1605,9 @@ function _editRoom(panel, id) {
   dlg.render(true);
   const hookId = Hooks.on("renderDialog", (app) => {
     if (app === dlg) {
+      // Lift above the Exploration Manager panel (z-index 10000).
+      const root = app.element?.[0] ?? app.element;
+      if (root) root.style.zIndex = "10200";
       const el = document.querySelector(".cm-config-dialog-app .cm-config-dialog");
       if (el) {
         _wireEncounterSection(el, "#em-room-enc-list", "#em-room-enc-add", r.encounters ?? []);

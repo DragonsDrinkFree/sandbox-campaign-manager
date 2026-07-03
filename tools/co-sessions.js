@@ -6,11 +6,16 @@ import { CO } from "./co-state.js";
 import { MODULE_ID } from "./map-manager.js";
 import { escHtml, escAttr, enterToSave } from "./utils.js";
 import {
+  isDJLinkEnabled, normalizeTagPath, buildTagBlockHTML,
+  djTagBadge, attachTagAutocomplete,
+} from "./dj-link.js";
+import {
   getActiveParty, getActivePartyId,
 } from "./party-manager.js";
 import {
   getSessions, saveSessions, newSessionId, newNoteId,
   SESSION_STATUSES, formatSessionDelta, getSessionsForParty,
+  getSessionById, completeSession, deleteSessionRecords,
 } from "./session-manager.js";
 
 // ── Sessions tab ──────────────────────────────────────────────────────────────
@@ -119,7 +124,7 @@ function _bindSessionEvents(panel) {
       ui.notifications.warn(game.i18n.localize("CM.PartyManager.NoActivePartyWarning"));
       return;
     }
-    const all = foundry.utils.deepClone(getSessions());
+    const all = { ...getSessions() };
     const id  = newSessionId();
     all[id] = {
       id, title: game.i18n.localize("CM.Sessions.DefaultTitle"),
@@ -418,9 +423,7 @@ function _showSessionSearchDialog(panel) {
                     }
                   }
                 }
-                const all = foundry.utils.deepClone(getSessions());
-                for (const id of ids) delete all[id];
-                await saveSessions(all);
+                await deleteSessionRecords(ids);   // removes from active + archive stores
                 if (ids.includes(CO.activeSessionId)) CO.activeSessionId = null;
                 CO.noteFilter = "";
                 _refreshSessionList(panel);
@@ -680,8 +683,7 @@ function _refreshNotesList(panel) {
 function _noteCardHTML(note, sess) {
   const delta   = note.worldTimestampDelta != null ? `+${formatSessionDelta(note.worldTimestampDelta)}` : "—";
   const worldTs = note.worldTime != null ? _formatWorldTimeOnly(note.worldTime) : "";
-  const tagsHtml = (note.tags ?? []).map(t =>
-    `<span class="cm-sess-note-tag">${escHtml(t)}</span>`).join("");
+  const tagsHtml = (note.tags ?? []).map(t => djTagBadge(t)).join("");
   const ref = note.locationRef;
   const locationBadge = ref
     ? `<span class="cm-sess-note-location">
@@ -773,6 +775,9 @@ function _openNoteEditor(panel, noteId) {
       if (saveBtn) saveBtn.click();
     });
   }
+
+  // DJ tag autocomplete on the tags input (no-op when DJ link is off)
+  attachTagAutocomplete(log.querySelector(".cm-sess-editor-tags"));
 }
 
 function _cancelNoteEditor(panel) {
@@ -801,10 +806,12 @@ async function _saveNoteEditor(panel, noteId) {
   // Remove editor before refreshing so the preservation logic doesn't re-insert it
   editor.remove();
 
-  const all  = foundry.utils.deepClone(getSessions());
-  const s    = all[sess.id];
-  if (!s) return;
-  s.notes ??= [];
+  // Targeted clone — only the touched session and its notes array are copied.
+  const all = { ...getSessions() };
+  const cur = all[sess.id];
+  if (!cur) return;
+  const s = { ...cur, notes: [...(cur.notes ?? [])] };
+  all[sess.id] = s;
 
   const isNew = !noteId;
   if (isNew) {
@@ -827,10 +834,10 @@ async function _deleteNote(panel, noteId) {
   const sess = _getActiveSession();
   if (!sess) return;
 
-  const all  = foundry.utils.deepClone(getSessions());
-  const s    = all[sess.id];
-  if (!s) return;
-  s.notes = (s.notes ?? []).filter(n => n.id !== noteId);
+  const all = { ...getSessions() };
+  const cur = all[sess.id];
+  if (!cur) return;
+  all[sess.id] = { ...cur, notes: (cur.notes ?? []).filter(n => n.id !== noteId) };
   await saveSessions(all);
   _refreshNotesList(panel);
 }
@@ -916,10 +923,8 @@ function _deleteSession(panel) {
       if (page) await page.parent?.deleteEmbeddedDocuments("JournalEntryPage", [page.id]);
     }
 
-    // Remove session record
-    const all = foundry.utils.deepClone(getSessions());
-    delete all[sess.id];
-    await saveSessions(all);
+    // Remove session record (from whichever store holds it)
+    await deleteSessionRecords(sess.id);
 
     CO.activeSessionId = null;
     CO.noteFilter = "";
@@ -969,9 +974,9 @@ async function _completeSession(panel) {
     ui.notifications.warn("No Campaign Journal configured. Session completed without a journal page.");
   }
 
-  // Slim down the session data — keep only what we need
-  const all = foundry.utils.deepClone(getSessions());
-  all[sess.id] = {
+  // Slim down the session data (notes live on in the journal page) and move
+  // it to the archive store so it stops weighing on every future note write.
+  await completeSession(sess.id, {
     id:               sess.id,
     title:            sess.title,
     partyId:          sess.partyId,
@@ -981,8 +986,7 @@ async function _completeSession(panel) {
     realWorldStart:   sess.realWorldStart ?? null,
     realWorldEnd,
     journalPageUuid:  journalPageUuid ?? "",
-  };
-  await saveSessions(all);
+  });
 
   _refreshSessionList(panel);
 }
@@ -1025,6 +1029,7 @@ function _buildSessionJournalHTML(sess, partyName, completedAt, endWorldTs, real
   // Notes
   const notes = sess.notes ?? [];
   if (notes.length > 0) {
+    const djMode = isDJLinkEnabled();
     html += `\n<hr>\n<h2>Session Notes</h2>`;
 
     // Group by location if any have a locationRef
@@ -1041,29 +1046,45 @@ function _buildSessionJournalHTML(sess, partyName, completedAt, endWorldTs, real
       });
 
       for (const { ref, notes: locNotes } of Object.values(locGroups)) {
-        const locLabel = ref.hexName && ref.hexName !== "Unknown"
-          ? escHtml(ref.hexName)
-          : `[${ref.i ?? "?"},${ref.j ?? "?"}]`;
-        html += `\n<h3><i class="fa-solid fa-map-location-dot"></i> ${locLabel}</h3>`;
-        locNotes.forEach(n => {
-          const delta = n.worldTimestampDelta != null ? `[+${formatSessionDelta(n.worldTimestampDelta)}] ` : "";
-          const tags  = (n.tags ?? []).length ? ` <em>(${n.tags.map(t => escHtml(t)).join(", ")})</em>` : "";
-          html += `\n<p><strong>${escHtml(delta)}</strong>${tags}<br>${escHtml(n.text)}</p>`;
-        });
+        const realName = (ref.hexName && ref.hexName !== "Unknown") ? ref.hexName
+                       : (ref.locationName && ref.locationName !== "Unknown") ? ref.locationName
+                       : null;
+        const locName = realName ?? `[${ref.i ?? "?"},${ref.j ?? "?"}]`;
+        html += `\n<h3><i class="fa-solid fa-map-location-dot"></i> ${escHtml(locName)}</h3>`;
+        // Skip a location: tag for unnamed locations (coords aren't a valid tag path)
+        const locTag = (djMode && realName) ? `location:${normalizeTagPath(realName)}` : null;
+        locNotes.forEach(n => { html += "\n" + _noteJournalHtml(n, djMode, locTag); });
       }
     }
 
     if (withoutLoc.length > 0) {
       if (withLoc.length > 0) html += `\n<h3>General Notes</h3>`;
-      withoutLoc.forEach(n => {
-        const delta = n.worldTimestampDelta != null ? `[+${formatSessionDelta(n.worldTimestampDelta)}] ` : "";
-        const tags  = (n.tags ?? []).length ? ` <em>(${n.tags.map(t => escHtml(t)).join(", ")})</em>` : "";
-        html += `\n<p><strong>${escHtml(delta)}</strong>${tags}<br>${escHtml(n.text)}</p>`;
-      });
+      withoutLoc.forEach(n => { html += "\n" + _noteJournalHtml(n, djMode, null); });
     }
   }
 
   return html;
+}
+
+/**
+ * Render a single session note for the journal page. In DJ-link mode each note
+ * becomes a .dj-tag-block (so Dynamic Journal indexes it by tag); otherwise the
+ * original plain paragraph format is preserved. Untagged notes fall back to the
+ * plain paragraph even in DJ mode.
+ */
+function _noteJournalHtml(n, djMode, locTag) {
+  const delta = n.worldTimestampDelta != null ? `[+${formatSessionDelta(n.worldTimestampDelta)}] ` : "";
+
+  if (djMode) {
+    const tags = [...(n.tags ?? [])];
+    if (locTag) tags.push(locTag);
+    const body  = escHtml(delta) + escHtml(n.text ?? "");
+    const block = buildTagBlockHTML(tags, body);
+    if (block) return block;
+  }
+
+  const tags = (n.tags ?? []).length ? ` <em>(${n.tags.map(t => escHtml(t)).join(", ")})</em>` : "";
+  return `<p><strong>${escHtml(delta)}</strong>${tags}<br>${escHtml(n.text ?? "")}</p>`;
 }
 
 function _formatRealDateTime(ms) {
@@ -1134,15 +1155,20 @@ async function _renderCompletedSession(panel, sess) {
 
 async function _patchSession(panel, patch) {
   if (!CO.activeSessionId) return;
-  const all = foundry.utils.deepClone(getSessions());
-  if (!all[CO.activeSessionId]) return;
-  Object.assign(all[CO.activeSessionId], patch);
+  // Active store only — completed (archived) sessions are read-only and every
+  // caller already guards on status !== "completed".
+  const all = { ...getSessions() };
+  const cur = all[CO.activeSessionId];
+  if (!cur) return;
+  all[CO.activeSessionId] = { ...cur, ...patch };
   await saveSessions(all);
 }
 
 export function getActiveSession() {
   if (!CO.activeSessionId) return null;
-  return getSessions()[CO.activeSessionId] ?? null;
+  // Checks both stores — completed sessions live in the archive but can still
+  // be selected/viewed. All mutation paths guard on status !== "completed".
+  return getSessionById(CO.activeSessionId);
 }
 
 // Keep internal alias
@@ -1202,23 +1228,24 @@ export async function addSessionNote({ text, tags = [] } = {}) {
     normalizedTags.push("prep");
   }
 
-  const all = foundry.utils.deepClone(getSessions());
-  const s   = all[sess.id];
-  if (!s) return false;
-
-  s.notes ??= [];
+  const all = { ...getSessions() };
+  const cur = all[sess.id];
+  if (!cur) return false;
 
   const delta = sess.worldTimestamp != null
     ? (game.time.worldTime - sess.worldTimestamp)
     : null;
 
-  s.notes.unshift({
-    id:                   newNoteId(),
-    worldTimestampDelta:  delta,
-    worldTime:            game.time.worldTime,
-    tags:                 normalizedTags,
-    text:                 normalizedText,
-  });
+  all[sess.id] = {
+    ...cur,
+    notes: [{
+      id:                   newNoteId(),
+      worldTimestampDelta:  delta,
+      worldTime:            game.time.worldTime,
+      tags:                 normalizedTags,
+      text:                 normalizedText,
+    }, ...(cur.notes ?? [])],
+  };
 
   await saveSessions(all);
 

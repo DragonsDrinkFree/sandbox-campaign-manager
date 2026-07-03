@@ -1,3 +1,45 @@
+#v0.7.2
+
+## Minor
+- Fixed a bug where the Campaign Overview window could accidently get stuck semi-off screen
+- Introduced un-keyed hotkey to reset Campaign Overview window position(in case previous fix isn't foolproof)
+- 
+
+# v0.7.0 -> v0.7.1
+
+## Major
+- Combat Mode Tab Added
+- Initial framework for Onboarding Window
+- Setup for Dynamic Journal tag integration.
+- Added Help Buttons to Exploration manager.
+- Combat Tab added to settings, allow user to enable/disable combat tabs use.
+- new zone tab inside Location viewer for referencing zone information.
+- Tracker tab added for tracking turns.
+- timers added to tracking tab.
+- Lights added as a type of Timer.
+- Encounters button added to the canvas tab to trigger encounter checks manually.
+
+
+
+## Minor
+- moved Campaign Settings from Campaign Overview into Foundry Game Settings.
+- Updated Onboarding design
+- Cleaned up visuals for exploration mode -> Locations and Zones.
+- Multiple CSS Improvements for window stacking.
+- Fixed bug introduced in the tracker tab that caused exploration movement to break.
+
+# v0.6.0
+
+## Major
+- Exploration mode Foundations: Tracked party movement, Individually and as a group, Resets in turn increments.
+- "combat Mode" framework set up for exploration mode. Movement tracking paused.
+- Party Attributes can be wrapped in formulas now. IE: (system.movement) / 2
+- Exploration/Combat Ruler interface.
+
+## Minor
+- Party Configuration UI Tweaks.
+
+
 # v0.5.5
 
 ## Minor
