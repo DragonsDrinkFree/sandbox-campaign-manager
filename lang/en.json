@@ -249,7 +249,9 @@
       "MovementModeMount": "Mount",
       "AddMovement": "Add 1 movement",
       "SubtractMovement": "Subtract 1 movement",
-      "RefreshMovementFirst": "Refresh party movement before adjusting it."
+      "RefreshMovementFirst": "Refresh party movement before adjusting it.",
+      "ToggleExplored": "Toggle Explored",
+      "ToggleExploredHint": "Multiply (or divide, when toggled off) every party member's exploration movement by the configured Previously Explored Multiplier."
     },
     "Keybinding": {
       "ToggleCampaignOverview": "Toggle Campaign Overview",
@@ -391,7 +393,9 @@
       "InspectTitle": "Browse Token Attributes",
       "MovementStandard": "Standard",
       "MovementMount": "Mount/Vehicle",
-      "MovementMountHint": "Used when a member's or the party token's Movement Mode is set to Mount. The fixed-maximum override here is independent of the Standard tab's."
+      "MovementMountHint": "Used when a member's or the party token's Movement Mode is set to Mount. The fixed-maximum override here is independent of the Standard tab's.",
+      "ExploredMultiplier": "Previously Explored Multiplier — scales this tab's exploration budget while \"Toggle Explored\" is active on the party token.",
+      "ExploredMultiplierLabel": "Movement Multiplier for Previously Explored Areas:"
     }
   }
 }

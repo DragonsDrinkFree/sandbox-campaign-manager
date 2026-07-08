@@ -965,6 +965,76 @@
 }
 .cm-pm-movement-mode:hover { border-color: #555; color: #ccc; }
 
+/* ── "Toggle Explored" party-wide terrain-bonus switch (party token row) ──
+   Bordered box, dull grey/white when off, gold when on. The color swap is
+   pure CSS (:has()) so it always matches the checkbox's actual state,
+   including on first render. ── */
+.cm-pm-explored-toggle-wrap {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  padding: 2px 6px;
+  border: 1px solid #555;
+  border-radius: 10px;
+  background: #1a1a1a;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.cm-pm-explored-toggle-label {
+  font-size: 9px;
+  color: #999;
+}
+
+.cm-pm-explored-toggle-switch {
+  position: relative;
+  display: inline-block;
+  width: 22px;
+  height: 12px;
+  flex-shrink: 0;
+}
+.cm-pm-explored-toggle-switch .cm-pm-explored-toggle {
+  opacity: 0;
+  width: 0;
+  height: 0;
+  position: absolute;
+  margin: 0;
+}
+.cm-pm-explored-toggle-slider {
+  position: absolute;
+  inset: 0;
+  background: #444;
+  border-radius: 12px;
+  transition: background 0.15s;
+  pointer-events: none;
+}
+.cm-pm-explored-toggle-slider::before {
+  content: "";
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  left: 2px;
+  top: 2px;
+  background: #ccc;
+  border-radius: 50%;
+  transition: transform 0.15s, background 0.15s;
+}
+
+/* Checked (ON) — gold throughout */
+.cm-pm-explored-toggle-switch .cm-pm-explored-toggle:checked + .cm-pm-explored-toggle-slider {
+  background: #7a6320;
+}
+.cm-pm-explored-toggle-switch .cm-pm-explored-toggle:checked + .cm-pm-explored-toggle-slider::before {
+  transform: translateX(10px);
+  background: #ffd863;
+}
+.cm-pm-explored-toggle-wrap:has(.cm-pm-explored-toggle:checked) {
+  border-color: #d4af37;
+}
+.cm-pm-explored-toggle-wrap:has(.cm-pm-explored-toggle:checked) .cm-pm-explored-toggle-label {
+  color: #d4af37;
+}
+
 /* ── Config dialog ── */
 .cm-pm-stat-sep { color: #444; font-weight: normal; }
 .cm-pm-stat-dot { color: #333; padding: 0 2px; }
@@ -2703,6 +2773,32 @@
   font-size: 11px;
   border-radius: 3px;
   padding: 1px 4px;
+}
+
+/* "Previously Explored" multiplier — own full-width row below the movement
+   table, on both tabs. */
+.cm-cfg-multiplier-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 4px 2px 0;
+  border-top: 1px solid #2a2a2a;
+}
+.cm-cfg-multiplier-label {
+  font-size: 11px;
+  color: #999;
+  flex: 1;
+}
+.cm-cfg-multiplier-val {
+  width: 56px;
+  flex-shrink: 0;
+  background: #161616;
+  border: 1px solid #333;
+  color: #ccc;
+  font-size: 11px;
+  border-radius: 3px;
+  padding: 2px 4px;
 }
 
 /* ── Panel tabs ── */

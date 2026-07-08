@@ -10,7 +10,10 @@ import {
   getPartyConfig, savePartyConfig, saveParties, newPartyId,
   getActorStat, formatTimeDelta,
 } from "./party-manager.js";
-import { getPartyExplorationStats, getExplorationMovementType, isInCombatMode, invalidateExplMax } from "./exploration-manager.js";
+import {
+  getPartyExplorationStats, getExplorationMovementType, isInCombatMode, invalidateExplMax,
+  getExplMovementEntry, setExplMovementEntry,
+} from "./exploration-manager.js";
 
 // ── Party tab ─────────────────────────────────────────────────────────────────
 
@@ -191,7 +194,10 @@ function _bindPartyTabEvents(panel) {
     }
     // Movement Mode dropdown — member rows and the party token row.
     const sel = e.target.closest(".cm-pm-movement-mode[data-actorid]");
-    if (sel) await _pmSetMovementMode(sel.dataset.actorid, sel.value);
+    if (sel) { await _pmSetMovementMode(sel.dataset.actorid, sel.value); return; }
+
+    // "Toggle Explored" terrain-bonus checkbox — party token row only.
+    if (e.target.closest(".cm-pm-explored-toggle")) await _pmToggleExploredBonus();
   });
 
   // Drag avatars FROM party panel onto the canvas (creates token) — matches
@@ -350,7 +356,7 @@ function _pmRenderToken() {
   }
 
   let html = party?.partyTokenId
-    ? _pmMemberRowHtml(party.partyTokenId, { trackedFields: [] }, "token", [], party.movementModes?.[party.partyTokenId] ?? "standard")
+    ? _pmMemberRowHtml(party.partyTokenId, { trackedFields: [] }, "token", [], party.movementModes?.[party.partyTokenId] ?? "standard", null, party.exploredBonusActive ?? false)
     : "";
 
   if (derived.length) {
@@ -489,7 +495,7 @@ function _pmMovementModeSelectHtml(actorId, movementMode) {
   </select>`;
 }
 
-function _pmMemberRowHtml(actorId, cfg, slot, retainerIds = [], movementMode = "standard", primaryMountId = null) {
+function _pmMemberRowHtml(actorId, cfg, slot, retainerIds = [], movementMode = "standard", primaryMountId = null, exploredBonusActive = false) {
   const actor = game.actors.get(actorId);
   if (!actor) {
     return `<div class="cm-pm-member-row cm-pm-missing">
@@ -548,14 +554,24 @@ function _pmMemberRowHtml(actorId, cfg, slot, retainerIds = [], movementMode = "
     .join("");
 
   // The party token slot has no retainers of its own — skip the toggle/strip,
-  // but it still gets the Movement Mode dropdown.
+  // but it still gets the Movement Mode dropdown and (token only) the
+  // party-wide "Toggle Explored" terrain-bonus switch.
   if (slot !== "member") {
+    const exploredToggleHtml = slot === "token" ? `
+      <label class="cm-pm-explored-toggle-wrap" title="${game.i18n.localize("CM.PartyManager.ToggleExploredHint")}">
+        <span class="cm-pm-explored-toggle-switch">
+          <input type="checkbox" class="cm-pm-explored-toggle" ${exploredBonusActive ? "checked" : ""} />
+          <span class="cm-pm-explored-toggle-slider"></span>
+        </span>
+        <span class="cm-pm-explored-toggle-label">${game.i18n.localize("CM.PartyManager.ToggleExplored")}</span>
+      </label>` : "";
     return `<div class="cm-pm-member-row">
       <img class="cm-pm-avatar" src="${img}" title="${name}" data-actorid="${actorId}" draggable="true" />
       <div class="cm-pm-member-info">
         <div class="cm-pm-member-name">${name}</div>
         ${statsHtml}
       </div>
+      ${exploredToggleHtml}
       ${_pmMovementModeSelectHtml(actorId, movementMode)}
       <button class="cm-pm-remove-btn" data-id="${actorId}" data-slot="${slot}" title="Remove">
         <i class="fa-solid fa-times"></i>
@@ -1010,14 +1026,31 @@ async function _pmAddMember(actorId, slot) {
   if (!party) return ui.notifications.warn(game.i18n.localize("CM.PartyManager.NoActivePartyWarning"));
   const parties = foundry.utils.deepClone(getParties());
   const p = parties[party.id];
+  let joinedAsMember = false;
   if (slot === "token") {
     p.partyTokenId = actorId;
   } else {
     if (!Array.isArray(p.members)) p.members = [];
     if (p.members.includes(actorId)) return;
     p.members.push(actorId);
+    joinedAsMember = true;
   }
   await saveParties(parties);
+
+  // A member joining while the "Previously Explored" bonus is already active
+  // needs the same one-time `used` scaling everyone else got at toggle time,
+  // otherwise their used/max end up on mismatched scales (see _pmToggleExploredBonus).
+  if (joinedAsMember && p.exploredBonusActive) {
+    const cfg        = getPartyConfig();
+    const mode       = p.movementModes?.[actorId] ?? "standard";
+    const multiplier = Number(mode === "mount" ? cfg.explorationMultiplierMount : cfg.explorationMultiplier) || 1;
+    if (multiplier !== 1) {
+      const entry = getExplMovementEntry(actorId);
+      await setExplMovementEntry(actorId, { used: entry.used * multiplier, warned: entry.warned });
+      invalidateExplMax(actorId);
+    }
+  }
+
   if (slot === "token") { _pmRenderToken(); }
   else { _pmRenderMembers(); _pmRenderToken(); }
 }
@@ -1115,6 +1148,39 @@ async function _pmSetMovementMode(actorId, mode) {
     invalidateExplMax(actorId);
     Hooks.callAll("cm:explorationMovementChanged");
   }
+  _pmRenderMembers();
+  _pmRenderToken();
+}
+
+/**
+ * Toggle the party-wide "Previously Explored" terrain bonus. Multiplies (or
+ * divides, on toggle-off) every member's persisted exploration `used` value
+ * by their own mode's multiplier — this is what makes `remaining` (= max -
+ * used) come out correctly scaled in both directions, since max is always
+ * re-derived fresh (see _getExplMax in exploration-manager.js) rather than
+ * stored. A multiplier of 0/unset is treated as 1 (no-op, avoids divide-by-zero).
+ */
+async function _pmToggleExploredBonus() {
+  const party = getActiveParty();
+  if (!party) return;
+  const cfg = getPartyConfig();
+  const turningOn = !party.exploredBonusActive;
+
+  const parties = foundry.utils.deepClone(getParties());
+  parties[party.id].exploredBonusActive = turningOn;
+  await saveParties(parties);
+
+  for (const actorId of party.members ?? []) {
+    const mode       = party.movementModes?.[actorId] ?? "standard";
+    const multiplier = Number(mode === "mount" ? cfg.explorationMultiplierMount : cfg.explorationMultiplier) || 1;
+    if (multiplier === 1) continue;
+    const entry   = getExplMovementEntry(actorId);
+    const newUsed = turningOn ? entry.used * multiplier : entry.used / multiplier;
+    await setExplMovementEntry(actorId, { used: newUsed, warned: entry.warned });
+    invalidateExplMax(actorId);
+  }
+
+  Hooks.callAll("cm:explorationMovementChanged");
   _pmRenderMembers();
   _pmRenderToken();
 }
@@ -1455,6 +1521,14 @@ function _pmOpenConfigDialog() {
     <input type="checkbox" id="cm-cfg-override-${id}-mount" class="cm-cfg-override-cb" ${checked ? "checked" : ""} title="Fixed Maximum — overrides derived calculation" />
     <input type="number" id="cm-cfg-override-${id}-mount-val" class="cm-cfg-override-mount-val" placeholder="max" value="${maxVal ?? ""}" />
   </span>`;
+  // "Previously Explored" terrain-bonus multiplier — its own full-width row
+  // below the three movement rows, on both tabs (a mounted party may get a
+  // different bonus than one on foot).
+  const _multiplierRow = (id, value) => `<div class="cm-cfg-multiplier-row">
+    <span class="cm-cfg-multiplier-label">${game.i18n.localize("CM.PartyConfig.ExploredMultiplierLabel")}</span>
+    <input type="number" id="${id}" class="cm-cfg-multiplier-val" placeholder="×10" min="0" step="0.1"
+           value="${value ?? ""}" title="${game.i18n.localize("CM.PartyConfig.ExploredMultiplier")}" />
+  </div>`;
 
   const content = `<div class="cm-cfg-dialog">
     <div class="cm-cfg-section">
@@ -1503,6 +1577,7 @@ function _pmOpenConfigDialog() {
           ${_pmDerivedFieldRowHtml(explorationDerived, true, _overrideCb("exploration", cfg.overrideExploration), "standard")}
           ${_pmDerivedFieldRowHtml(combatDerived,      true, _overrideCb("combat",      cfg.overrideCombat),      "standard")}
         </div>
+        ${_multiplierRow("cm-cfg-explored-multiplier", cfg.explorationMultiplier)}
       </div>
       <div class="cm-config-tab-panel" data-movement-panel="mount" style="display:none">
         <span class="cm-cfg-hint">${game.i18n.localize("CM.PartyConfig.MovementMountHint")}</span>
@@ -1511,6 +1586,7 @@ function _pmOpenConfigDialog() {
           ${_pmDerivedFieldRowHtml(explorationDerivedMount, true, _overrideCbMount("exploration", cfg.overrideExplorationMount, cfg.explorationMaxMount), "mount")}
           ${_pmDerivedFieldRowHtml(combatDerivedMount,      true, _overrideCbMount("combat",      cfg.overrideCombatMount,      cfg.combatMaxMount),      "mount")}
         </div>
+        ${_multiplierRow("cm-cfg-explored-multiplier-mount", cfg.explorationMultiplierMount)}
       </div>
     </div>
     <div class="cm-cfg-section">
@@ -1541,14 +1617,27 @@ function _pmOpenConfigDialog() {
     </div>
   </div>`;
 
-  const d = new Dialog({
-    title: game.i18n.localize("CM.PartyConfig.Title"),
+  // Lower Campaign Overview behind the dialog while it's open; restored via
+  // the `close` callback below regardless of how the dialog was dismissed
+  // (Save, Cancel, X button, or Escape).
+  const coEl = CO.panelEl;
+  if (coEl) coEl.style.zIndex = "50";
+
+  foundry.applications.api.DialogV2.wait({
+    classes: ["cm-config-dialog-app"],
+    window: { title: game.i18n.localize("CM.PartyConfig.Title"), resizable: true },
+    position: { width: 540 },
     content,
-    buttons: {
-      save: {
+    rejectClose: false,
+    close: () => { if (coEl) coEl.style.zIndex = ""; },
+    buttons: [
+      {
+        action: "save",
+        icon: '<i class="fa-solid fa-check"></i>',
         label: game.i18n.localize("CM.Config.Save"),
-        callback: async (jqHtml) => {
-          const root = jqHtml[0];
+        default: true,
+        callback: async (event, button, dialog) => {
+          const root = dialog.element;
           const newTracked = [];
           root.querySelectorAll(".cm-cfg-field-row").forEach(row => {
             newTracked.push({
@@ -1592,6 +1681,8 @@ function _pmOpenConfigDialog() {
           const overlandMaxMount    = root.querySelector("#cm-cfg-override-overland-mount-val")?.value.trim() ?? "";
           const explorationMaxMount = root.querySelector("#cm-cfg-override-exploration-mount-val")?.value.trim() ?? "";
           const combatMaxMount      = root.querySelector("#cm-cfg-override-combat-mount-val")?.value.trim() ?? "";
+          const explorationMultiplier     = root.querySelector("#cm-cfg-explored-multiplier")?.value.trim() ?? "";
+          const explorationMultiplierMount = root.querySelector("#cm-cfg-explored-multiplier-mount")?.value.trim() ?? "";
           const existing = getPartyConfig();
           await savePartyConfig({
             trackedFields: newTracked, derivedFields: newDerived, derivedFieldsMount: newDerivedMount,
@@ -1603,99 +1694,90 @@ function _pmOpenConfigDialog() {
             explorationMax: existing.explorationMax ?? "",
             combatMax:      existing.combatMax      ?? "",
             overlandMaxMount, explorationMaxMount, combatMaxMount,
+            explorationMultiplier, explorationMultiplierMount,
           });
           _pmRenderMembers();
           _pmRenderToken();
           _pmRefreshRestControls();
         },
       },
-      cancel: { label: "Cancel" },
-    },
-    default: "save",
-  }, { classes: ["cm-config-dialog-app"], width: 540 });
+      {
+        action: "cancel",
+        icon: '<i class="fa-solid fa-times"></i>',
+        label: "Cancel",
+        callback: () => null,
+      },
+    ],
+    render: (event, dialog) => {
+      const root = dialog.element;
 
-  // Lower Campaign Overview behind the dialog while it's open
-  const coEl = CO.panelEl;
-  if (coEl) coEl.style.zIndex = "50";
-  const _restoreCOZ = (app) => {
-    if (app !== d) return;
-    if (coEl) coEl.style.zIndex = "";
-    Hooks.off("closeDialog", _restoreCOZ);
-  };
-  Hooks.on("closeDialog", _restoreCOZ);
-
-  d.render(true);
-
-  setTimeout(() => {
-    const root = d.element?.[0];
-    if (!root) return;
-
-    // Movement Configuration tab switch (Standard / Mount).
-    root.querySelectorAll(".cm-cfg-movement-tabs .cm-config-tab").forEach(tab => {
-      tab.addEventListener("click", () => {
-        root.querySelectorAll(".cm-cfg-movement-tabs .cm-config-tab").forEach(t => t.classList.remove("active"));
-        root.querySelectorAll("[data-movement-panel]").forEach(p => { p.style.display = "none"; });
-        tab.classList.add("active");
-        root.querySelector(`[data-movement-panel="${tab.dataset.movementTab}"]`).style.display = "";
+      // Movement Configuration tab switch (Standard / Mount).
+      root.querySelectorAll(".cm-cfg-movement-tabs .cm-config-tab").forEach(tab => {
+        tab.addEventListener("click", () => {
+          root.querySelectorAll(".cm-cfg-movement-tabs .cm-config-tab").forEach(t => t.classList.remove("active"));
+          root.querySelectorAll("[data-movement-panel]").forEach(p => { p.style.display = "none"; });
+          tab.classList.add("active");
+          root.querySelector(`[data-movement-panel="${tab.dataset.movementTab}"]`).style.display = "";
+        });
       });
-    });
 
-    root.querySelector("#cm-cfg-add-tracked")?.addEventListener("click", () => {
-      const f = { id: foundry.utils.randomID(6), type: "single", label: "", color: "#aaaaaa", path: "", colorMax: "#666666", pathMax: "", row: 1 };
-      const container = root.querySelector("#cm-cfg-tracked-list");
-      container.querySelector("#cm-cfg-tracked-empty")?.remove();
-      container.insertAdjacentHTML("beforeend", _pmTrackedFieldRowHtml(f));
-      _pmBindTrackedRowEvents(container.lastElementChild);
-    });
+      root.querySelector("#cm-cfg-add-tracked")?.addEventListener("click", () => {
+        const f = { id: foundry.utils.randomID(6), type: "single", label: "", color: "#aaaaaa", path: "", colorMax: "#666666", pathMax: "", row: 1 };
+        const container = root.querySelector("#cm-cfg-tracked-list");
+        container.querySelector("#cm-cfg-tracked-empty")?.remove();
+        container.insertAdjacentHTML("beforeend", _pmTrackedFieldRowHtml(f));
+        _pmBindTrackedRowEvents(container.lastElementChild);
+      });
 
-    root.querySelector("#cm-cfg-add-derived")?.addEventListener("click", () => {
-      const f = { id: foundry.utils.randomID(6), derivation: "lowest", label: "", color: "#8899bb", path: "" };
-      const container = root.querySelector("#cm-cfg-derived-list");
-      container.querySelector("#cm-cfg-derived-empty")?.remove();
-      container.insertAdjacentHTML("beforeend", _pmDerivedFieldRowHtml(f, false));
-    });
+      root.querySelector("#cm-cfg-add-derived")?.addEventListener("click", () => {
+        const f = { id: foundry.utils.randomID(6), derivation: "lowest", label: "", color: "#8899bb", path: "" };
+        const container = root.querySelector("#cm-cfg-derived-list");
+        container.querySelector("#cm-cfg-derived-empty")?.remove();
+        container.insertAdjacentHTML("beforeend", _pmDerivedFieldRowHtml(f, false));
+      });
 
-    root.querySelector("#cm-cfg-derived-list")?.addEventListener("click", (e) => {
-      const btn = e.target.closest(".cm-cfg-remove:not([disabled])");
-      if (btn) btn.closest(".cm-cfg-derived-row")?.remove();
-    });
+      root.querySelector("#cm-cfg-derived-list")?.addEventListener("click", (e) => {
+        const btn = e.target.closest(".cm-cfg-remove:not([disabled])");
+        if (btn) btn.closest(".cm-cfg-derived-row")?.remove();
+      });
 
-    root.querySelectorAll(".cm-cfg-field-row").forEach(row => _pmBindTrackedRowEvents(row));
+      root.querySelectorAll(".cm-cfg-field-row").forEach(row => _pmBindTrackedRowEvents(row));
 
-    // Drag-to-reorder tracked fields
-    const trackedList = root.querySelector("#cm-cfg-tracked-list");
-    let _tfDragSrc = null;
-    trackedList?.addEventListener("dragstart", (e) => {
-      const row = e.target.closest(".cm-cfg-field-row");
-      if (!row) return;
-      _tfDragSrc = row;
-      row.classList.add("cm-cfg-dragging");
-      e.dataTransfer.effectAllowed = "move";
-    });
-    trackedList?.addEventListener("dragover", (e) => {
-      e.preventDefault();
-      const row = e.target.closest(".cm-cfg-field-row");
-      if (!row || row === _tfDragSrc) return;
-      const rect = row.getBoundingClientRect();
-      if (e.clientY < rect.top + rect.height / 2) trackedList.insertBefore(_tfDragSrc, row);
-      else row.after(_tfDragSrc);
-    });
-    trackedList?.addEventListener("dragend", () => {
-      _tfDragSrc?.classList.remove("cm-cfg-dragging");
-      _tfDragSrc = null;
-    });
+      // Drag-to-reorder tracked fields
+      const trackedList = root.querySelector("#cm-cfg-tracked-list");
+      let _tfDragSrc = null;
+      trackedList?.addEventListener("dragstart", (e) => {
+        const row = e.target.closest(".cm-cfg-field-row");
+        if (!row) return;
+        _tfDragSrc = row;
+        row.classList.add("cm-cfg-dragging");
+        e.dataTransfer.effectAllowed = "move";
+      });
+      trackedList?.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        const row = e.target.closest(".cm-cfg-field-row");
+        if (!row || row === _tfDragSrc) return;
+        const rect = row.getBoundingClientRect();
+        if (e.clientY < rect.top + rect.height / 2) trackedList.insertBefore(_tfDragSrc, row);
+        else row.after(_tfDragSrc);
+      });
+      trackedList?.addEventListener("dragend", () => {
+        _tfDragSrc?.classList.remove("cm-cfg-dragging");
+        _tfDragSrc = null;
+      });
 
-    root.querySelector("#cm-cfg-rest-macro-pick")?.addEventListener("click", (e) => {
-      e.preventDefault();
-      _pmOpenMacroPicker(root.querySelector("#cm-cfg-rest-macro"));
-    });
+      root.querySelector("#cm-cfg-rest-macro-pick")?.addEventListener("click", (e) => {
+        e.preventDefault();
+        _pmOpenMacroPicker(root.querySelector("#cm-cfg-rest-macro"));
+      });
 
-    root.addEventListener("click", (e) => {
-      const btn = e.target.closest(".cm-cfg-path-inspect");
-      if (!btn || btn.id === "cm-cfg-rest-macro-pick") return;
-      e.preventDefault();
-      const inp = btn.closest(".cm-cfg-path-row")?.querySelector("input");
-      if (inp) _pmOpenAttributeInspector(inp);
-    });
-  }, 80);
+      root.addEventListener("click", (e) => {
+        const btn = e.target.closest(".cm-cfg-path-inspect");
+        if (!btn || btn.id === "cm-cfg-rest-macro-pick") return;
+        e.preventDefault();
+        const inp = btn.closest(".cm-cfg-path-row")?.querySelector("input");
+        if (inp) _pmOpenAttributeInspector(inp);
+      });
+    },
+  });
 }

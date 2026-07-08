@@ -22,10 +22,16 @@
                                      // OR party-token actor ID. Absent → "standard".
                                      // Picks which Movement Configuration tab's
                                      // attribute path is read for that actor.
+     exploredBonusActive: boolean | undefined,
+                                     // party-wide "Toggle Explored" terrain-speed
+                                     // bonus. When true, every member's exploration
+                                     // movement is scaled by their mode's configured
+                                     // multiplier (partyConfig.explorationMultiplier /
+                                     // explorationMultiplierMount). Absent → false.
                                      //
                                      // All of the above are optional and absent
                                      // on parties created before each field
-                                     // existed — always read with `?? {}`/`?? "standard"`.
+                                     // existed — always read with `?? {}`/`?? "standard"`/`?? false`.
    }
    ============================================================ */
 

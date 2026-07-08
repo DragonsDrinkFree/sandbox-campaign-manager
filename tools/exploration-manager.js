@@ -257,16 +257,32 @@ export async function setExplMovementEntry(actorId, data) {
 
 function _getExplMax(actor) {
   if (!actor) return 0;
-  const cfg  = getPartyConfig();
-  const mode = getActiveParty()?.movementModes?.[actor.id] ?? "standard";
+  const cfg   = getPartyConfig();
+  const party = getActiveParty();
+  const mode  = party?.movementModes?.[actor.id] ?? "standard";
+  let base;
   if (mode === "mount") {
-    if (cfg.overrideExplorationMount && cfg.explorationMaxMount) return Number(cfg.explorationMaxMount);
-    const path = (cfg.derivedFieldsMount ?? []).find(f => f.id === "exploration")?.path?.trim();
-    return path ? Number(getActorStat(actor, path) ?? 0) : 0;
+    if (cfg.overrideExplorationMount && cfg.explorationMaxMount) base = Number(cfg.explorationMaxMount);
+    else {
+      const path = (cfg.derivedFieldsMount ?? []).find(f => f.id === "exploration")?.path?.trim();
+      base = path ? Number(getActorStat(actor, path) ?? 0) : 0;
+    }
+  } else {
+    if (cfg.overrideExploration && cfg.explorationMax) base = Number(cfg.explorationMax);
+    else {
+      const path = (cfg.derivedFields ?? []).find(f => f.id === "exploration")?.path?.trim();
+      base = path ? Number(getActorStat(actor, path) ?? 0) : 0;
+    }
   }
-  if (cfg.overrideExploration && cfg.explorationMax) return Number(cfg.explorationMax);
-  const path = (cfg.derivedFields ?? []).find(f => f.id === "exploration")?.path?.trim();
-  return path ? Number(getActorStat(actor, path) ?? 0) : 0;
+  // "Previously Explored" terrain bonus — a party-wide toggle that scales the
+  // budget on top of whatever base resolved above (override or derived). The
+  // matching `used` value is scaled once at toggle time (see
+  // _pmToggleExploredBonus in co-party.js), so remaining stays proportional.
+  if (party?.exploredBonusActive) {
+    const multiplier = Number(mode === "mount" ? cfg.explorationMultiplierMount : cfg.explorationMultiplier) || 1;
+    base *= multiplier;
+  }
+  return base;
 }
 
 export function resolveExplMax(actorId) {
