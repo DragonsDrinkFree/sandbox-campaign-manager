@@ -220,6 +220,17 @@ export function clearExplorationMovementCache() {
   _explorationMovementCache.clear();
 }
 
+/**
+ * Force a fresh max lookup for one actor (e.g. after their Movement Mode
+ * changes). resolveExplMax only recomputes when entry.max === 0, so a mode
+ * switch would otherwise keep reading the pre-switch cached value until the
+ * whole cache is cleared. Keeps used/warned intact — only the max resets.
+ */
+export function invalidateExplMax(actorId) {
+  const entry = _explorationMovementCache.get(actorId);
+  if (entry) entry.max = 0;
+}
+
 // When the GM writes updated flag data (e.g. turn reset), sync every client's cache
 // so preUpdateToken sees the correct used/warned values without a scene reload.
 Hooks.on("updateActor", (actor, changes) => {
@@ -246,13 +257,16 @@ export async function setExplMovementEntry(actorId, data) {
 
 function _getExplMax(actor) {
   if (!actor) return 0;
-  const cfg = getPartyConfig();
+  const cfg  = getPartyConfig();
+  const mode = getActiveParty()?.movementModes?.[actor.id] ?? "standard";
+  if (mode === "mount") {
+    if (cfg.overrideExplorationMount && cfg.explorationMaxMount) return Number(cfg.explorationMaxMount);
+    const path = (cfg.derivedFieldsMount ?? []).find(f => f.id === "exploration")?.path?.trim();
+    return path ? Number(getActorStat(actor, path) ?? 0) : 0;
+  }
   if (cfg.overrideExploration && cfg.explorationMax) return Number(cfg.explorationMax);
-  const derivedFields = cfg.derivedFields ?? [];
-  const explField = derivedFields.find(f => f.id === "exploration");
-  const path = explField?.path?.trim();
-  if (!path) return 0;
-  return Number(getActorStat(actor, path) ?? 0);
+  const path = (cfg.derivedFields ?? []).find(f => f.id === "exploration")?.path?.trim();
+  return path ? Number(getActorStat(actor, path) ?? 0) : 0;
 }
 
 export function resolveExplMax(actorId) {

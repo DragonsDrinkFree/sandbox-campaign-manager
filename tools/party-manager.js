@@ -11,10 +11,21 @@
      members:      string[],        // actor IDs
      partyTokenId: string | null,   // single actor ID
      retainers:    { [memberActorId: string]: string[] } | undefined,
-                                     // mount/retainer actor IDs, keyed by the
-                                     // owning member's actor ID. Absent on
-                                     // parties created before this field
-                                     // existed — always read with `?? {}`.
+                                     // general mount/retainer actor IDs, keyed
+                                     // by the owning member's actor ID.
+     primaryMounts: { [memberActorId: string]: string | null } | undefined,
+                                     // one designated Primary Mount actor ID
+                                     // per member — distinct slot from the
+                                     // general retainers list, exclusive with it.
+     movementModes: { [actorId: string]: "standard" | "mount" } | undefined,
+                                     // per-actor Movement Mode, keyed by member
+                                     // OR party-token actor ID. Absent → "standard".
+                                     // Picks which Movement Configuration tab's
+                                     // attribute path is read for that actor.
+                                     //
+                                     // All of the above are optional and absent
+                                     // on parties created before each field
+                                     // existed — always read with `?? {}`/`?? "standard"`.
    }
    ============================================================ */
 

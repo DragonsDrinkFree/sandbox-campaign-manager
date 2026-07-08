@@ -931,6 +931,40 @@
 }
 .cm-pm-retainer-group:hover { background: #262636; border-color: #7090cc; color: #bcd; }
 
+/* ── Primary Mount slot — dashed right border separates it from the general
+   retainer strip, per spec. Reuses .cm-pm-retainer-chip sizing. ── */
+.cm-pm-primary-mount-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+  padding-right: 8px;
+  margin-right: 2px;
+  border-right: 1px dashed #444;
+}
+.cm-pm-primary-mount-slot.cm-pm-drag-over { background: rgba(60, 60, 120, 0.12); }
+.cm-pm-primary-mount-label {
+  font-size: 7px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #666;
+  white-space: nowrap;
+}
+
+/* ── Movement Mode dropdown (member rows + party token row) ── */
+.cm-pm-movement-mode {
+  flex: 0 0 auto;
+  width: 68px;
+  background: #1c1c1c;
+  border: 1px solid #333;
+  color: #aaa;
+  font-size: 10px;
+  border-radius: 3px;
+  padding: 2px 3px;
+}
+.cm-pm-movement-mode:hover { border-color: #555; color: #ccc; }
+
 /* ── Config dialog ── */
 .cm-pm-stat-sep { color: #444; font-weight: normal; }
 .cm-pm-stat-dot { color: #333; padding: 0 2px; }
@@ -1117,6 +1151,27 @@
   font-size: 12px;
   font-weight: 600;
 }
+
+.cm-pm-adjust-group {
+  display: flex;
+  gap: 2px;
+  flex-shrink: 0;
+}
+.cm-pm-adjust-btn {
+  width: 15px;
+  height: 15px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #1c1c1c;
+  border: 1px solid #333;
+  border-radius: 3px;
+  color: #888;
+  font-size: 8px;
+  cursor: pointer;
+  padding: 0;
+}
+.cm-pm-adjust-btn:hover { background: #262636; border-color: #7090cc; color: #bcd; }
 
 .cm-pm-derived-deriv {
   font-size: 9px;
@@ -2630,6 +2685,24 @@
   margin: 0;
   cursor: pointer;
   align-self: center;
+}
+
+/* ── Movement Configuration — Standard/Mount tabs ── */
+.cm-cfg-movement-tabs { margin-bottom: 4px; }
+.cm-cfg-override-mount-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.cm-cfg-override-mount-val {
+  width: 46px;
+  background: #161616;
+  border: 1px solid #333;
+  color: #ccc;
+  font-size: 11px;
+  border-radius: 3px;
+  padding: 1px 4px;
 }
 
 /* ── Panel tabs ── */

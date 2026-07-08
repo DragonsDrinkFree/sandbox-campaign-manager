@@ -212,8 +212,8 @@
       "NoMembers": "No members \u2014 drag actors here.",
       "PartyToken": "Party Token",
       "NoPartyToken": "No party token \u2014 drag an actor here.",
-      "Rest": "Rest",
-      "RestTitle": "Rest party \u2014 resets movement to full budget",
+      "Rest": "Refresh Movement",
+      "RestTitle": "Refresh party movement \u2014 resets movement to full budget",
       "OverlandLabel": "Overland",
       "ExplorationLabel": "Explore",
       "DerivedResources": "Derived Party Resources",
@@ -241,7 +241,15 @@
       "DropRetainerHint": "drop mount/retainer here",
       "DeployGroup": "Deploy all",
       "RetainerIsPartyMember": "That actor is already a party member.",
-      "NoMemberTokenOnScene": "This member has no token on the current scene."
+      "NoMemberTokenOnScene": "This member has no token on the current scene.",
+      "PrimaryMount": "Primary Mount",
+      "DropPrimaryMountHint": "drop mount here",
+      "MovementMode": "Movement Mode",
+      "MovementModeStandard": "Standard",
+      "MovementModeMount": "Mount",
+      "AddMovement": "Add 1 movement",
+      "SubtractMovement": "Subtract 1 movement",
+      "RefreshMovementFirst": "Refresh party movement before adjusting it."
     },
     "Keybinding": {
       "ToggleCampaignOverview": "Toggle Campaign Overview",
@@ -380,7 +388,10 @@
       "TokenLabel": "Token:",
       "NoAttributes": "No attributes found.",
       "UseThisPath": "Use this path",
-      "InspectTitle": "Browse Token Attributes"
+      "InspectTitle": "Browse Token Attributes",
+      "MovementStandard": "Standard",
+      "MovementMount": "Mount/Vehicle",
+      "MovementMountHint": "Used when a member's or the party token's Movement Mode is set to Mount. The fixed-maximum override here is independent of the Standard tab's."
     }
   }
 }

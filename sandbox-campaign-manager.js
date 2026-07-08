@@ -524,10 +524,14 @@ Hooks.on("refreshToken", (token) => {
 
   let budgetMax, budgetRemaining, wouldExceed;
   if (isInCombatMode()) {
-    const cfg         = getPartyConfig();
-    const combatField = (cfg.derivedFields ?? []).find(f => f.id === "combat") ?? { path: "" };
-    const rawMax      = cfg.overrideCombat && cfg.combatMax
-      ? Number(cfg.combatMax)
+    const cfg          = getPartyConfig();
+    const mode         = getActiveParty()?.movementModes?.[actor.id] ?? "standard";
+    const combatFields = mode === "mount" ? (cfg.derivedFieldsMount ?? []) : (cfg.derivedFields ?? []);
+    const combatField  = combatFields.find(f => f.id === "combat") ?? { path: "" };
+    const overrideOn   = mode === "mount" ? cfg.overrideCombatMount : cfg.overrideCombat;
+    const overrideVal  = mode === "mount" ? cfg.combatMaxMount      : cfg.combatMax;
+    const rawMax       = overrideOn && overrideVal
+      ? Number(overrideVal)
       : Number(getActorStat(actor, combatField.path) ?? 0);
     budgetMax       = rawMax > 0 ? rawMax : null;
     budgetRemaining = budgetMax;   // no "used" tracking in combat mode
@@ -874,6 +878,18 @@ Hooks.on("cm:partyRest", (partyId) => {
   _partyMovementCache.delete(partyId);
   // Drop any queued pre-rest movement patch so a pending flush can't overwrite
   // the freshly-reset value (tokenGridPos, if queued, is still valid).
+  const pending = _pendingPartyPatches.get(partyId);
+  if (pending && "movementRemaining" in pending) {
+    delete pending.movementRemaining;
+    if (!Object.keys(pending).length) _pendingPartyPatches.delete(partyId);
+  }
+});
+
+// Manual +/- overland-movement adjustment — mirrors cm:partyRest's cache
+// invalidation so the in-session _partyMovementCache doesn't clobber the
+// adjustment on the next hex move.
+Hooks.on("cm:partyMovementAdjusted", (partyId) => {
+  _partyMovementCache.delete(partyId);
   const pending = _pendingPartyPatches.get(partyId);
   if (pending && "movementRemaining" in pending) {
     delete pending.movementRemaining;
