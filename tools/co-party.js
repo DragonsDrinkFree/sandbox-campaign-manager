@@ -134,21 +134,22 @@ function _bindPartyTabEvents(panel) {
     await savePartyConfig(cfg);
   });
 
-  // Delegated remove buttons
+  // Delegated remove buttons (party member, party token, or retainer)
   panel.addEventListener("click", async (e) => {
     const btn = e.target.closest(".cm-pm-remove-btn");
     if (!btn) return;
-    await _pmRemoveMember(btn.dataset.id, btn.dataset.slot);
+    await _pmRemoveMember(btn.dataset.id, btn.dataset.slot, btn.dataset.member);
   });
 
-  // Avatar click — open actor sheet
+  // Avatar click — open actor sheet (matches both member and retainer chips)
   panel.addEventListener("click", (e) => {
     const img = e.target.closest(".cm-pm-avatar[data-actorid]");
     if (!img) return;
     game.actors.get(img.dataset.actorid)?.sheet?.render(true);
   });
 
-  // Drag avatars FROM party panel onto the canvas (creates token)
+  // Drag avatars FROM party panel onto the canvas (creates token) — matches
+  // both member and retainer chips.
   panel.addEventListener("dragstart", (e) => {
     const img = e.target.closest(".cm-pm-avatar[data-actorid]");
     if (!img) return;
@@ -156,8 +157,57 @@ function _bindPartyTabEvents(panel) {
       JSON.stringify({ type: "Actor", uuid: `Actor.${img.dataset.actorid}` }));
   });
 
+  // Retainer row expand/collapse toggle
+  panel.addEventListener("click", (e) => {
+    const btn = e.target.closest(".cm-pm-retainer-toggle");
+    if (!btn) return;
+    const memberId = btn.dataset.member;
+    const row = panel.querySelector(`.cm-pm-retainer-row[data-member="${memberId}"]`);
+    if (!row) return;
+    const nowCollapsed = row.classList.toggle("cm-pm-collapsed");
+    btn.classList.toggle("cm-pm-expanded", !nowCollapsed);
+    if (nowCollapsed) _pmExpandedRetainers.delete(memberId);
+    else              _pmExpandedRetainers.add(memberId);
+  });
+
+  // Deploy retainers — the "Group" square in the expanded strip, and the
+  // main-row deploy button (usable without expanding the retainer row).
+  panel.addEventListener("click", async (e) => {
+    const btn = e.target.closest(".cm-pm-retainer-group[data-member], .cm-pm-deploy-btn[data-member]");
+    if (!btn) return;
+    await _pmDeployRetainers(btn.dataset.member);
+  });
+
   _pmBindDropZone(panel.querySelector("#cm-co-pm-members"),    "member");
   _pmBindDropZone(panel.querySelector("#cm-co-pm-token-zone"), "token");
+
+  // Retainer drop zones — one per expanded member row. Delegated on the
+  // shared #cm-co-pm-members container (rows are recreated on every render,
+  // so per-row binding would need to be redone after each _pmRenderMembers()).
+  const membersZone = panel.querySelector("#cm-co-pm-members");
+  membersZone?.addEventListener("dragover", (e) => {
+    const row = e.target.closest(".cm-pm-retainer-row[data-member]");
+    if (!row) return;
+    e.preventDefault();
+    row.classList.add("cm-pm-drag-over");
+  });
+  membersZone?.addEventListener("dragleave", (e) => {
+    const row = e.target.closest(".cm-pm-retainer-row[data-member]");
+    if (row) row.classList.remove("cm-pm-drag-over");
+  });
+  membersZone?.addEventListener("drop", async (e) => {
+    const row = e.target.closest(".cm-pm-retainer-row[data-member]");
+    if (!row) return;
+    e.preventDefault();
+    row.classList.remove("cm-pm-drag-over");
+    let data;
+    try { data = JSON.parse(e.dataTransfer.getData("text/plain")); } catch { return; }
+    if (data.type !== "Actor") return;
+    let actorId = data.id ?? null;
+    if (!actorId && data.uuid) { const doc = await fromUuid(data.uuid); actorId = doc?.id ?? null; }
+    if (!actorId) return;
+    await _pmAddRetainer(row.dataset.member, actorId);
+  });
 }
 
 // ── Party render functions ─────────────────────────────────────────────────────
@@ -230,7 +280,9 @@ function _pmRenderMembers() {
     zone.innerHTML = `<div class="cm-pm-empty">${game.i18n.localize("CM.PartyManager.NoMembers")}</div>`;
     return;
   }
-  zone.innerHTML = party.members.map(id => _pmMemberRowHtml(id, cfg, "member")).join("");
+  zone.innerHTML = party.members
+    .map(id => _pmMemberRowHtml(id, cfg, "member", party.retainers?.[id] ?? []))
+    .join("");
 }
 
 function _pmRenderToken() {
@@ -347,7 +399,32 @@ function _pmRefreshRestControls() {
   }
 }
 
-function _pmMemberRowHtml(actorId, cfg, slot) {
+// Transient (not persisted) set of member actor IDs whose retainer row is
+// currently expanded. Resets on module reload — that's fine, this is purely
+// a display convenience, not campaign state.
+const _pmExpandedRetainers = new Set();
+
+function _pmRetainerChipHtml(actorId, memberId) {
+  const actor = game.actors.get(actorId);
+  if (!actor) {
+    return `<div class="cm-pm-retainer-chip cm-pm-missing">
+      <button class="cm-pm-remove-btn cm-pm-retainer-remove-btn" data-id="${actorId}" data-slot="retainer" data-member="${memberId}" title="Remove">
+        <i class="fa-solid fa-times"></i>
+      </button>
+    </div>`;
+  }
+  const img  = actor.img  ?? "icons/svg/mystery-man.svg";
+  const name = actor.name ?? "Unknown";
+  return `<div class="cm-pm-retainer-chip">
+    <img class="cm-pm-avatar cm-pm-retainer-avatar" src="${img}" title="${escHtml(name)}" data-actorid="${actorId}" draggable="true" />
+    <div class="cm-pm-retainer-chip-name">${escHtml(name)}</div>
+    <button class="cm-pm-remove-btn cm-pm-retainer-remove-btn" data-id="${actorId}" data-slot="retainer" data-member="${memberId}" title="Remove">
+      <i class="fa-solid fa-times"></i>
+    </button>
+  </div>`;
+}
+
+function _pmMemberRowHtml(actorId, cfg, slot, retainerIds = []) {
   const actor = game.actors.get(actorId);
   if (!actor) {
     return `<div class="cm-pm-member-row cm-pm-missing">
@@ -405,15 +482,48 @@ function _pmMemberRowHtml(actorId, cfg, slot) {
     .filter(Boolean)
     .join("");
 
-  return `<div class="cm-pm-member-row">
-    <img class="cm-pm-avatar" src="${img}" title="${name}" data-actorid="${actorId}" draggable="true" />
-    <div class="cm-pm-member-info">
-      <div class="cm-pm-member-name">${name}</div>
-      ${statsHtml}
+  // The party token slot has no retainers of its own — skip the toggle/strip.
+  if (slot !== "member") {
+    return `<div class="cm-pm-member-row">
+      <img class="cm-pm-avatar" src="${img}" title="${name}" data-actorid="${actorId}" draggable="true" />
+      <div class="cm-pm-member-info">
+        <div class="cm-pm-member-name">${name}</div>
+        ${statsHtml}
+      </div>
+      <button class="cm-pm-remove-btn" data-id="${actorId}" data-slot="${slot}" title="Remove">
+        <i class="fa-solid fa-times"></i>
+      </button>
+    </div>`;
+  }
+
+  const expanded = _pmExpandedRetainers.has(actorId);
+  const retainerChipsHtml = retainerIds.length
+    ? retainerIds.map(id => _pmRetainerChipHtml(id, actorId)).join("")
+    : `<span class="cm-pm-retainer-hint">${game.i18n.localize("CM.PartyManager.DropRetainerHint")}</span>`;
+
+  return `<div class="cm-pm-member-row-wrap">
+    <div class="cm-pm-member-row">
+      <button class="cm-pm-retainer-toggle${expanded ? " cm-pm-expanded" : ""}" data-member="${actorId}" title="${game.i18n.localize("CM.PartyManager.ToggleRetainers")}">
+        <i class="fa-solid fa-chevron-right"></i>
+      </button>
+      <img class="cm-pm-avatar" src="${img}" title="${name}" data-actorid="${actorId}" draggable="true" />
+      <div class="cm-pm-member-info">
+        <div class="cm-pm-member-name">${name}</div>
+        ${statsHtml}
+      </div>
+      <button class="cm-pm-deploy-btn${retainerIds.length ? "" : " cm-pm-deploy-btn--empty"}" data-member="${actorId}" title="${game.i18n.localize("CM.PartyManager.DeployGroup")}">
+        <i class="fa-solid fa-layer-group"></i>
+      </button>
+      <button class="cm-pm-remove-btn" data-id="${actorId}" data-slot="${slot}" title="Remove">
+        <i class="fa-solid fa-times"></i>
+      </button>
     </div>
-    <button class="cm-pm-remove-btn" data-id="${actorId}" data-slot="${slot}" title="Remove">
-      <i class="fa-solid fa-times"></i>
-    </button>
+    <div class="cm-pm-retainer-row${expanded ? "" : " cm-pm-collapsed"}" data-member="${actorId}">
+      <div class="cm-pm-retainer-strip">${retainerChipsHtml}</div>
+      <div class="cm-pm-retainer-group" data-member="${actorId}" title="${game.i18n.localize("CM.PartyManager.DeployGroup")}">
+        <i class="fa-solid fa-layer-group"></i>
+      </div>
+    </div>
   </div>`;
 }
 
@@ -815,16 +925,78 @@ async function _pmAddMember(actorId, slot) {
   else { _pmRenderMembers(); _pmRenderToken(); }
 }
 
-async function _pmRemoveMember(actorId, slot) {
+async function _pmRemoveMember(actorId, slot, memberId) {
   const party = getActiveParty();
   if (!party) return;
   const parties = foundry.utils.deepClone(getParties());
   const p = parties[party.id];
-  if (slot === "token") { p.partyTokenId = null; }
-  else { p.members = (p.members ?? []).filter(id => id !== actorId); }
+  if (slot === "token") {
+    p.partyTokenId = null;
+  } else if (slot === "retainer") {
+    if (p.retainers?.[memberId]) {
+      p.retainers[memberId] = p.retainers[memberId].filter(id => id !== actorId);
+    }
+  } else {
+    p.members = (p.members ?? []).filter(id => id !== actorId);
+    // Orphan cleanup — a removed member's retainer list is otherwise
+    // unreachable (no row left to expand) but still persisted forever.
+    if (p.retainers?.[actorId]) delete p.retainers[actorId];
+  }
   await saveParties(parties);
   if (slot === "token") { _pmRenderToken(); }
   else { _pmRenderMembers(); _pmRenderToken(); }
+}
+
+/** Attach mount/retainer actorId to memberId, exclusively (removed from any other member's list). */
+async function _pmAddRetainer(memberId, actorId) {
+  const party = getActiveParty();
+  if (!party) return;
+  if (party.members?.includes(actorId) || party.partyTokenId === actorId) {
+    ui.notifications.warn(game.i18n.localize("CM.PartyManager.RetainerIsPartyMember"));
+    return;
+  }
+  const parties = foundry.utils.deepClone(getParties());
+  const p = parties[party.id];
+  p.retainers ??= {};
+  for (const [mid, arr] of Object.entries(p.retainers)) {
+    if (mid !== memberId) p.retainers[mid] = (arr ?? []).filter(id => id !== actorId);
+  }
+  const list = (p.retainers[memberId] ??= []);
+  if (!list.includes(actorId)) list.push(actorId);
+  await saveParties(parties);
+  _pmRenderMembers();
+}
+
+/** Deploy all of memberId's retainers as tokens spread around the member's current token. */
+async function _pmDeployRetainers(memberId) {
+  const party = getActiveParty();
+  const ids   = party?.retainers?.[memberId] ?? [];
+  if (!ids.length) return;
+
+  const memberTokenDoc = canvas.scene?.tokens.find(t => t.actorId === memberId);
+  if (!memberTokenDoc) {
+    ui.notifications.warn(game.i18n.localize("CM.PartyManager.NoMemberTokenOnScene"));
+    return;
+  }
+
+  const gs = canvas.grid.size;
+  const cx = memberTokenDoc.x + memberTokenDoc.width  * gs / 2;
+  const cy = memberTokenDoc.y + memberTokenDoc.height * gs / 2;
+  const centerOffset = canvas.grid.getOffset({ x: cx, y: cy });
+  const positions     = _computeSpreadPositions(centerOffset, ids.length);
+
+  const tokenDatas = [];
+  for (let idx = 0; idx < ids.length; idx++) {
+    const actor = game.actors.get(ids[idx]);
+    if (!actor) continue;
+    const td     = actor.prototypeToken.toObject();
+    td.actorId   = actor.id;
+    const center = canvas.grid.getCenterPoint(positions[idx]);
+    td.x = center.x - (td.width  * gs / 2);
+    td.y = center.y - (td.height * gs / 2);
+    tokenDatas.push(td);
+  }
+  if (tokenDatas.length) await canvas.scene.createEmbeddedDocuments("Token", tokenDatas);
 }
 
 function _pmBindDropZone(zone, slot) {
@@ -832,6 +1004,9 @@ function _pmBindDropZone(zone, slot) {
   zone.addEventListener("dragover",  (e) => { e.preventDefault(); zone.classList.add("cm-pm-drag-over"); });
   zone.addEventListener("dragleave", ()  => zone.classList.remove("cm-pm-drag-over"));
   zone.addEventListener("drop", async (e) => {
+    // Retainer rows nested inside this same drop zone handle their own drop
+    // (see _bindPartyTabEvents) — don't also add the actor as a full member.
+    if (slot === "member" && e.target.closest(".cm-pm-retainer-row")) return;
     e.preventDefault();
     zone.classList.remove("cm-pm-drag-over");
     let data;

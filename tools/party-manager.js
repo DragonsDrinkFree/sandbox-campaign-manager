@@ -10,6 +10,11 @@
      timestamp:    number | null,   // saved world-time (seconds)
      members:      string[],        // actor IDs
      partyTokenId: string | null,   // single actor ID
+     retainers:    { [memberActorId: string]: string[] } | undefined,
+                                     // mount/retainer actor IDs, keyed by the
+                                     // owning member's actor ID. Absent on
+                                     // parties created before this field
+                                     // existed — always read with `?? {}`.
    }
    ============================================================ */
 

@@ -236,7 +236,12 @@
       "NoSavedTime": "No saved time for this party.",
       "Merge": "Merge",
       "Unmerge": "Unmerge",
-      "CombatLabel": "Combat"
+      "CombatLabel": "Combat",
+      "ToggleRetainers": "Toggle mounts/retainers",
+      "DropRetainerHint": "drop mount/retainer here",
+      "DeployGroup": "Deploy all",
+      "RetainerIsPartyMember": "That actor is already a party member.",
+      "NoMemberTokenOnScene": "This member has no token on the current scene."
     },
     "Keybinding": {
       "ToggleCampaignOverview": "Toggle Campaign Overview",

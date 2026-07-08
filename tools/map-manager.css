@@ -813,6 +813,25 @@
 }
 .cm-pm-remove-btn:hover { background: #3a1515; color: #e87070; }
 
+.cm-pm-deploy-btn {
+  background: none;
+  border: none;
+  color: #8899bb;
+  cursor: pointer;
+  width: 20px;
+  height: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 3px;
+  font-size: 11px;
+  flex-shrink: 0;
+  padding: 0;
+}
+.cm-pm-deploy-btn:hover { background: #262636; color: #bcd; }
+.cm-pm-deploy-btn.cm-pm-deploy-btn--empty { color: #3a3a3a; }
+.cm-pm-deploy-btn.cm-pm-deploy-btn--empty:hover { background: none; color: #555; }
+
 .cm-pm-empty {
   font-size: 11px;
   color: #3a3a3a;
@@ -820,6 +839,97 @@
   padding: 7px 0;
   font-style: italic;
 }
+
+/* ── Mounts / retainers (expandable per-member row) ────────────────────────── */
+
+.cm-pm-retainer-toggle {
+  width: 16px;
+  height: 34px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: none;
+  color: #666;
+  cursor: pointer;
+}
+.cm-pm-retainer-toggle:hover { color: #aaa; }
+.cm-pm-retainer-toggle i { transition: transform 0.12s; }
+.cm-pm-retainer-toggle.cm-pm-expanded i { transform: rotate(90deg); }
+
+.cm-pm-retainer-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 4px 6px 34px;   /* indent under the member avatar */
+  border-radius: 4px;
+}
+.cm-pm-retainer-row.cm-pm-collapsed { display: none; }
+.cm-pm-retainer-row.cm-pm-drag-over { background: rgba(60, 60, 120, 0.12); }
+
+.cm-pm-retainer-strip {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  flex: 1;
+  min-width: 0;
+}
+.cm-pm-retainer-hint {
+  font-size: 10px;
+  color: #3a3a3a;
+  font-style: italic;
+  white-space: nowrap;
+}
+
+.cm-pm-retainer-chip {
+  position: relative;
+  flex: 0 0 auto;
+  width: 40px;
+}
+/* Two-class selector beats .cm-pm-avatar's 34px regardless of sheet order. */
+.cm-pm-avatar.cm-pm-retainer-avatar { width: 40px; height: 40px; }
+
+.cm-pm-retainer-chip-name {
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  font-size: 8px;
+  line-height: 1.2;
+  text-align: center;
+  color: #eee;
+  background: rgba(0, 0, 0, 0.65);
+  padding: 1px 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-radius: 0 0 4px 4px;
+  pointer-events: none;
+}
+
+.cm-pm-retainer-remove-btn {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  width: 14px;
+  height: 14px;
+  font-size: 8px;
+  background: #1a1a1a;
+}
+
+.cm-pm-retainer-group {
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #1c1c1c;
+  border: 1px dashed #444;
+  border-radius: 4px;
+  color: #8899bb;
+  cursor: pointer;
+}
+.cm-pm-retainer-group:hover { background: #262636; border-color: #7090cc; color: #bcd; }
 
 /* ── Config dialog ── */
 .cm-pm-stat-sep { color: #444; font-weight: normal; }

@@ -1,4 +1,7 @@
-#v0.7.2
+# v0.8.0
+## Major
+- Added list/deploy section for additional actors(intended for mounts/retainers) In Party Sheet
+# v0.7.2
 
 ## Minor
 - Fixed a bug where the Campaign Overview window could accidently get stuck semi-off screen
