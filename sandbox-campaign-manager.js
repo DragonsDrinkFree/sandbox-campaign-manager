@@ -8,7 +8,7 @@ import { addSessionNote, getActiveSession } from "./tools/co-sessions.js";
 import { startTracker, stopTracker }                     from "./tools/token-tracker.js";
 import { toggleMapManagerUI, refreshPanelLists, closeMapManagerUI,
          toggleTerrainVisibility, toggleRegionVisibility, toggleFogVisibility } from "./tools/map-manager-ui.js";
-import { getActiveParty, getActivePartyId, getParties, saveParties, getPartyConfig, getActorStat } from "./tools/party-manager.js";
+import { getActiveParty, getActivePartyId, getParties, saveParties, getPartyConfig, getActorStat, isWalkingMode } from "./tools/party-manager.js";
 import { startEncounterWatcher }                          from "./tools/encounter-manager.js";
 import { toggleEncountersPopup, closeEncountersPopup }   from "./tools/encounters-popup.js";
 import { runMigrationsIfNeeded }                          from "./tools/migrations.js";
@@ -529,14 +529,19 @@ Hooks.on("refreshToken", (token) => {
   let budgetMax, budgetRemaining, wouldExceed;
   if (isInCombatMode()) {
     const cfg          = getPartyConfig();
-    const mode         = getActiveParty()?.movementModes?.[actor.id] ?? "standard";
-    const combatFields = mode === "mount" ? (cfg.derivedFieldsMount ?? []) : (cfg.derivedFields ?? []);
+    const mode         = getActiveParty()?.movementModes?.[actor.id] ?? "walking";
+    const mounted      = !isWalkingMode(mode);
+    const combatFields = mounted ? (cfg.derivedFieldsMount ?? []) : (cfg.derivedFields ?? []);
     const combatField  = combatFields.find(f => f.id === "combat") ?? { path: "" };
-    const overrideOn   = mode === "mount" ? cfg.overrideCombatMount : cfg.overrideCombat;
-    const overrideVal  = mode === "mount" ? cfg.combatMaxMount      : cfg.combatMax;
+    const overrideOn   = mounted ? cfg.overrideCombatMount : cfg.overrideCombat;
+    const overrideVal  = mounted ? cfg.combatMaxMount      : cfg.combatMax;
+    // `mode` holds the specific mount's actor ID when mounted (or the party
+    // token's binary "mounted" sentinel, which resolves no actor and falls
+    // back to `actor` itself) — read the shared Mount formula off that actor.
+    const statActor    = mounted ? (game.actors.get(mode) ?? actor) : actor;
     const rawMax       = overrideOn && overrideVal
       ? Number(overrideVal)
-      : Number(getActorStat(actor, combatField.path) ?? 0);
+      : Number(getActorStat(statActor, combatField.path) ?? 0);
     budgetMax       = rawMax > 0 ? rawMax : null;
     budgetRemaining = budgetMax;   // no "used" tracking in combat mode
     wouldExceed     = false;

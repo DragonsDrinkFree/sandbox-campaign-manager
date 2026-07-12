@@ -7,6 +7,7 @@
 ## Minor
 - Updated some dialogs to DialogV2
 - Moved the reset Campaign Overview Button to the Game Settings
+- Z-Index modifications for Campaign Overview Window to make it not forced at top level
 
 
 # v0.7.2

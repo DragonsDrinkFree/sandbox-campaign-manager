@@ -8,7 +8,7 @@
 
 import { MODULE_ID, getSceneSettings } from "./map-manager.js";
 import { escHtml, makeDraggable, safeFromUuid, uid, showInfoPopup } from "./utils.js";
-import { getActiveParty, getPartyConfig, getActorStat } from "./party-manager.js";
+import { getActiveParty, getPartyConfig, getActorStat, isWalkingMode } from "./party-manager.js";
 import {
   EP,
   activatePainting, deactivatePainting,
@@ -259,13 +259,18 @@ function _getExplMax(actor) {
   if (!actor) return 0;
   const cfg   = getPartyConfig();
   const party = getActiveParty();
-  const mode  = party?.movementModes?.[actor.id] ?? "standard";
+  const mode  = party?.movementModes?.[actor.id] ?? "walking";
+  const mounted = !isWalkingMode(mode);
   let base;
-  if (mode === "mount") {
+  if (mounted) {
+    // `mode` holds the specific mount's actor ID (or the party token's binary
+    // "mounted" sentinel, which resolves no actor and falls back to `actor`
+    // itself) — the shared Mount formula path is read off that actor's sheet.
+    const statActor = game.actors.get(mode) ?? actor;
     if (cfg.overrideExplorationMount && cfg.explorationMaxMount) base = Number(cfg.explorationMaxMount);
     else {
       const path = (cfg.derivedFieldsMount ?? []).find(f => f.id === "exploration")?.path?.trim();
-      base = path ? Number(getActorStat(actor, path) ?? 0) : 0;
+      base = path ? Number(getActorStat(statActor, path) ?? 0) : 0;
     }
   } else {
     if (cfg.overrideExploration && cfg.explorationMax) base = Number(cfg.explorationMax);
@@ -279,7 +284,7 @@ function _getExplMax(actor) {
   // matching `used` value is scaled once at toggle time (see
   // _pmToggleExploredBonus in co-party.js), so remaining stays proportional.
   if (party?.exploredBonusActive) {
-    const multiplier = Number(mode === "mount" ? cfg.explorationMultiplierMount : cfg.explorationMultiplier) || 1;
+    const multiplier = Number(mounted ? cfg.explorationMultiplierMount : cfg.explorationMultiplier) || 1;
     base *= multiplier;
   }
   return base;

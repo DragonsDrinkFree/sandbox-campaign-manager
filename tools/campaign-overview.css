@@ -5,7 +5,10 @@
 /* ── Panel shell ── */
 #cm-campaign-overview {
   position: fixed;
-  z-index: 10000;
+  /* Resting default only — bringToFront() (tools/utils.js) sets the real
+     value dynamically on open/interact, so this window can be covered by
+     other windows instead of always rendering on top. */
+  z-index: 100;
   display: flex;
   flex-direction: column;
   min-width: 420px;
@@ -125,10 +128,8 @@
 }
 .cm-co-time-btn--custom:hover { background: #1a2d35; color: #acd; border-color: #4a7a8a; }
 
-/* Custom time dialog */
-.cm-co-custom-time-dialog {
-  z-index: 10100 !important;
-}
+/* Custom time dialog — z-index set inline by the renderDialog hook in
+   _showCustomTimeDialog(), relative to Campaign Overview's current z-index. */
 .cm-co-custom-time-dialog,
 .cm-co-custom-time-dialog .window-content {
   background: #1a1a1a !important;
@@ -651,7 +652,9 @@
 /* ── Config dialog (free-floating, non-modal) ── */
 .cm-co-config-dialog {
   position: fixed;
-  z-index: 10100;
+  /* Resting default only — _openConfig() sets the real value inline,
+     relative to Campaign Overview's current z-index. */
+  z-index: 100;
   background: #1c1c1c;
   border: 1px solid #555;
   border-radius: 8px;
@@ -794,7 +797,9 @@
 /* ── Journal picker ── */
 .cm-co-journal-picker {
   position: fixed;
-  z-index: 10200;
+  /* Resting default only — _openJournalPicker() sets the real value inline,
+     relative to the config dialog's current z-index. */
+  z-index: 100;
   background: #1c1c1c;
   border: 1px solid #555;
   border-radius: 7px;

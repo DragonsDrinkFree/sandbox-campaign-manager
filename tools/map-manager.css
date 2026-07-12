@@ -906,7 +906,7 @@
   pointer-events: none;
 }
 
-.cm-pm-retainer-remove-btn {
+.cm-pm-chip-menu-btn {
   position: absolute;
   top: -4px;
   right: -4px;
@@ -914,6 +914,74 @@
   height: 14px;
   font-size: 8px;
   background: #1a1a1a;
+  border: none;
+  border-radius: 3px;
+  color: #999;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+.cm-pm-chip-menu-btn:hover { background: #333; color: #ddd; }
+
+.cm-pm-chip-primary-badge {
+  position: absolute;
+  top: -4px;
+  left: -4px;
+  font-size: 9px;
+  color: #e0b030;
+  text-shadow: 0 0 2px #000, 0 0 2px #000;
+  z-index: 1;
+}
+.cm-pm-retainer-chip.cm-pm-chip-primary .cm-pm-avatar.cm-pm-retainer-avatar {
+  border-color: #e0b030;
+}
+
+/* ── Retainer/mount chip kebab menu (floating popover, appended to body) ── */
+.cm-pm-chip-menu {
+  position: fixed;
+  z-index: 20010;
+  min-width: 150px;
+  background: #1c1c1c;
+  border: 1px solid #3a3a3a;
+  border-radius: 5px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.cm-pm-chip-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  background: none;
+  border: none;
+  color: #ccc;
+  font-size: 11px;
+  text-align: left;
+  padding: 6px 8px;
+  border-radius: 3px;
+  cursor: pointer;
+}
+.cm-pm-chip-menu-item:hover { background: #2a2a2a; }
+.cm-pm-chip-menu-item.cm-pm-chip-menu-danger { color: #e87070; }
+.cm-pm-chip-menu-item.cm-pm-chip-menu-danger:hover { background: #3a1515; }
+.cm-pm-chip-menu-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11px;
+  color: #999;
+  padding: 4px 8px;
+  cursor: pointer;
+}
+.cm-pm-chip-menu-primary-cb {
+  width: 13px;
+  height: 13px;
+  margin: 0;
+  cursor: pointer;
 }
 
 .cm-pm-retainer-group {
@@ -1008,25 +1076,32 @@
   cursor: pointer;
 }
 
-/* ── Primary Mount slot — dashed right border separates it from the general
-   retainer strip, per spec. Reuses .cm-pm-retainer-chip sizing. ── */
-.cm-pm-primary-mount-slot {
+/* ── Mounts strip — a member's mounts (0+), dashed right border separates it
+   from the general retainer strip, per spec. Reuses .cm-pm-retainer-chip
+   sizing; can hold multiple chips, unlike the old single-slot design. ── */
+.cm-pm-mounts-strip {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 2px;
   flex: 0 0 auto;
+  max-width: 130px;
   padding-right: 8px;
   margin-right: 2px;
   border-right: 1px dashed #444;
 }
-.cm-pm-primary-mount-slot.cm-pm-drag-over { background: rgba(60, 60, 120, 0.12); }
-.cm-pm-primary-mount-label {
+.cm-pm-mounts-strip.cm-pm-drag-over { background: rgba(60, 60, 120, 0.12); }
+.cm-pm-mounts-label {
   font-size: 7px;
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: #666;
   white-space: nowrap;
+}
+.cm-pm-mounts-strip-chips {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
 }
 
 /* ── Movement Mode dropdown (member rows + party token row) ── */

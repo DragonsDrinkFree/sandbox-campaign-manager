@@ -39,6 +39,28 @@ export function safeFromUuid(id) {
   }
 }
 
+// ── Window stacking ───────────────────────────────────────────────────────────
+
+/**
+ * Raise a hand-rolled panel above the current highest real Foundry window
+ * (`.app`/`.application` — this codebase's established selector for a real
+ * Application root, see tools/map-manager-ui.js) plus any extraSelectors
+ * (e.g. sibling module panels). No-ops if el is already on top, so repeated
+ * clicks on an already-frontmost panel don't ratchet z-index upward forever.
+ */
+export function bringToFront(el, extraSelectors = []) {
+  if (!el) return;
+  const selector = [".app", ".application", ...extraSelectors].join(", ");
+  let max = 0;
+  document.querySelectorAll(selector).forEach(other => {
+    if (other === el) return;
+    const z = parseInt(getComputedStyle(other).zIndex, 10);
+    if (!isNaN(z) && z > max) max = z;
+  });
+  const current = parseInt(getComputedStyle(el).zIndex, 10) || 0;
+  if (current <= max) el.style.zIndex = String(max + 1);
+}
+
 // ── Draggable / Resizable panels ─────────────────────────────────────────────
 
 /**

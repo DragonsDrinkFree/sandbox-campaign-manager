@@ -11,17 +11,32 @@
      members:      string[],        // actor IDs
      partyTokenId: string | null,   // single actor ID
      retainers:    { [memberActorId: string]: string[] } | undefined,
-                                     // general mount/retainer actor IDs, keyed
-                                     // by the owning member's actor ID.
+                                     // general (non-mount) companion actor IDs,
+                                     // keyed by the owning member's actor ID.
+     mounts:        { [memberActorId: string]: string[] } | undefined,
+                                     // all of a member's mount actor IDs, keyed
+                                     // by the owning member's actor ID. Exclusive
+                                     // with that member's retainers list.
      primaryMounts: { [memberActorId: string]: string | null } | undefined,
-                                     // one designated Primary Mount actor ID
-                                     // per member — distinct slot from the
-                                     // general retainers list, exclusive with it.
-     movementModes: { [actorId: string]: "standard" | "mount" } | undefined,
+                                     // pointer into mounts[memberActorId] naming
+                                     // which one is currently "primary" — NOT a
+                                     // separate slot. Promoting a new primary
+                                     // just moves the pointer; the old primary
+                                     // stays a mount. A legacy party saved before
+                                     // `mounts` existed may have only this field
+                                     // set (its one value being the sole mount) —
+                                     // see _pmMemberMounts in co-party.js.
+     movementModes: { [actorId: string]: string } | undefined,
                                      // per-actor Movement Mode, keyed by member
-                                     // OR party-token actor ID. Absent → "standard".
-                                     // Picks which Movement Configuration tab's
-                                     // attribute path is read for that actor.
+                                     // OR party-token actor ID. Absent → walking.
+                                     // For a member: "walking" or a specific
+                                     // mount's actor ID (which mount they're
+                                     // riding). For the party token: "walking" or
+                                     // "mounted" (binary — a token has no mounts
+                                     // list of its own). Legacy values "standard"
+                                     // and "mount" are also still read correctly.
+                                     // Use isWalkingMode() below rather than
+                                     // comparing against a literal string.
      exploredBonusActive: boolean | undefined,
                                      // party-wide "Toggle Explored" terrain-speed
                                      // bonus. When true, every member's exploration
@@ -57,6 +72,17 @@ export async function savePartyConfig(cfg)   { return game.settings.set(MODULE_I
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 export function newPartyId() { return foundry.utils.randomID(8); }
+
+/**
+ * True when a Movement Mode value means "walking" rather than "mounted".
+ * Treats missing/legacy values ("", null, undefined, "standard", "walking")
+ * as walking, and everything else (legacy "mount", a specific mount's actor
+ * ID, or the party token's "mounted" sentinel) as mounted — so old saved
+ * data keeps working without a migration step.
+ */
+export function isWalkingMode(mode) {
+  return !mode || mode === "standard" || mode === "walking";
+}
 
 /** Deep property read from an Actor document using a dot-path or arithmetic formula.
  *  Formula syntax: wrap each path in parens, use standard operators outside them.

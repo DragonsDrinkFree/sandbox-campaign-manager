@@ -8,7 +8,7 @@ import { escHtml } from "./utils.js";
 import {
   getParties, getActiveParty, getActivePartyId, saveActivePartyId,
   getPartyConfig, savePartyConfig, saveParties, newPartyId,
-  getActorStat, formatTimeDelta,
+  getActorStat, formatTimeDelta, isWalkingMode,
 } from "./party-manager.js";
 import {
   getPartyExplorationStats, getExplorationMovementType, isInCombatMode, invalidateExplMax,
@@ -138,10 +138,19 @@ function _bindPartyTabEvents(panel) {
     if (e.target.closest("#cm-co-pm-rest-btn"))  { _pmRefreshMovement(); return; }
     if (e.target.closest("#cm-co-pm-merge-btn")) { _pmMergeToggle(); return; }
 
-    // Remove buttons (party member, party token, retainer, or primary mount)
+    // Remove buttons (party member or party token row only — retainer/mount
+    // chips are removed via their kebab menu below)
     const removeBtn = e.target.closest(".cm-pm-remove-btn");
     if (removeBtn) {
       await _pmRemoveMember(removeBtn.dataset.id, removeBtn.dataset.slot, removeBtn.dataset.member);
+      return;
+    }
+
+    // Retainer/mount chip kebab menu
+    const chipMenuBtn = e.target.closest(".cm-pm-chip-menu-btn");
+    if (chipMenuBtn) {
+      e.stopPropagation();
+      _pmOpenChipMenu(chipMenuBtn);
       return;
     }
 
@@ -210,10 +219,10 @@ function _bindPartyTabEvents(panel) {
   });
 
   // Drop zones: party-members list, party-token slot, and (nested inside a
-  // member row) the Primary Mount slot / general retainer strip. The nested
+  // member row) the mounts strip / general retainer strip. The nested
   // selectors are checked first since they're more specific than the outer
   // #cm-co-pm-members container they live inside.
-  const DROP_ZONE_SEL = "#cm-co-pm-members, #cm-co-pm-token-zone, .cm-pm-primary-mount-slot[data-member], .cm-pm-retainer-row[data-member]";
+  const DROP_ZONE_SEL = "#cm-co-pm-members, #cm-co-pm-token-zone, .cm-pm-mounts-strip[data-member], .cm-pm-retainer-row[data-member]";
   panel.addEventListener("dragover", (e) => {
     const zone = e.target.closest(DROP_ZONE_SEL);
     if (!zone) return;
@@ -225,11 +234,11 @@ function _bindPartyTabEvents(panel) {
     if (zone) zone.classList.remove("cm-pm-drag-over");
   });
   panel.addEventListener("drop", async (e) => {
-    const mountSlot    = e.target.closest(".cm-pm-primary-mount-slot[data-member]");
+    const mountsStrip  = e.target.closest(".cm-pm-mounts-strip[data-member]");
     const retainerRow  = e.target.closest(".cm-pm-retainer-row[data-member]");
     const tokenZone    = e.target.closest("#cm-co-pm-token-zone");
     const membersZone  = e.target.closest("#cm-co-pm-members");
-    const zone = mountSlot ?? retainerRow ?? tokenZone ?? membersZone;
+    const zone = mountsStrip ?? retainerRow ?? tokenZone ?? membersZone;
     if (!zone) return;
     e.preventDefault();
     zone.classList.remove("cm-pm-drag-over");
@@ -239,10 +248,10 @@ function _bindPartyTabEvents(panel) {
     let actorId = data.id ?? null;
     if (!actorId && data.uuid) { const doc = await fromUuid(data.uuid); actorId = doc?.id ?? null; }
     if (!actorId) return;
-    if      (mountSlot)   await _pmSetPrimaryMount(mountSlot.dataset.member, actorId);
-    else if (retainerRow) await _pmAddRetainer(retainerRow.dataset.member, actorId);
-    else if (tokenZone)   await _pmAddMember(actorId, "token");
-    else                  await _pmAddMember(actorId, "member");
+    if      (mountsStrip)  await _pmSetAsMount(mountsStrip.dataset.member, actorId, false);
+    else if (retainerRow)  await _pmAddRetainer(retainerRow.dataset.member, actorId);
+    else if (tokenZone)    await _pmAddMember(actorId, "token");
+    else                   await _pmAddMember(actorId, "member");
   });
 }
 
@@ -317,12 +326,20 @@ function _pmRenderMembers() {
     return;
   }
   zone.innerHTML = party.members
-    .map(id => _pmMemberRowHtml(
-      id, cfg, "member",
-      party.retainers?.[id] ?? [],
-      party.movementModes?.[id] ?? "standard",
-      party.primaryMounts?.[id] ?? null
-    ))
+    .map(id => {
+      const rawMounts = _pmMemberMounts(party, id);
+      const primary   = party.primaryMounts?.[id] ?? null;
+      const mountIds  = primary && rawMounts.includes(primary)
+        ? [primary, ...rawMounts.filter(m => m !== primary)]
+        : rawMounts;
+      return _pmMemberRowHtml(
+        id, cfg, "member",
+        party.retainers?.[id] ?? [],
+        party.movementModes?.[id] ?? "walking",
+        mountIds,
+        primary
+      );
+    })
     .join("");
 }
 
@@ -356,7 +373,7 @@ function _pmRenderToken() {
   }
 
   let html = party?.partyTokenId
-    ? _pmMemberRowHtml(party.partyTokenId, { trackedFields: [] }, "token", [], party.movementModes?.[party.partyTokenId] ?? "standard", null, party.exploredBonusActive ?? false)
+    ? _pmMemberRowHtml(party.partyTokenId, { trackedFields: [] }, "token", [], party.movementModes?.[party.partyTokenId] ?? "walking", null, null, party.exploredBonusActive ?? false)
     : "";
 
   if (derived.length) {
@@ -376,8 +393,8 @@ function _pmRenderToken() {
           // current scene's movement type.
           if (party?.movementRemaining != null)
             valStr = `${party.movementRemaining} / ${f.computed}`;
-          const tokenMode = party?.movementModes?.[party?.partyTokenId] ?? "standard";
-          if (tokenMode === "mount" && party?.partyTokenId) {
+          const tokenMode = party?.movementModes?.[party?.partyTokenId] ?? "walking";
+          if (!isWalkingMode(tokenMode) && party?.partyTokenId) {
             const mountActor = game.actors.get(party.partyTokenId);
             const mountField = _pmMergeDefaultDerived(cfg.derivedFieldsMount ?? []).find(f2 => f2.id === "overland");
             const spd = mountActor && mountField?.path?.trim() ? (getActorStat(mountActor, mountField.path) ?? "?") : "?";
@@ -476,34 +493,59 @@ let _pmRespawnDialogEl  = null;                // rendered dialog's root element
 let _pmRespawnQueue     = [];                  // [{ memberId, memberTokenDoc, ids }], deduped by memberId
 let _pmRespawnConflicts = new Map();           // actorId -> { tokens: TokenDocument[], memberId }
 
-function _pmRetainerChipHtml(actorId, memberId, slotType = "retainer") {
+/** Every mount actor ID for memberId, tolerant of parties saved before `mounts` existed (a legacy single `primaryMounts` value). */
+function _pmMemberMounts(party, memberId) {
+  return party.mounts?.[memberId] ?? (party.primaryMounts?.[memberId] ? [party.primaryMounts[memberId]] : []);
+}
+
+function _pmRetainerChipHtml(actorId, memberId, slotType = "retainer", isPrimary = false) {
   const actor = game.actors.get(actorId);
   if (!actor) {
     return `<div class="cm-pm-retainer-chip cm-pm-missing">
-      <button class="cm-pm-remove-btn cm-pm-retainer-remove-btn" data-id="${actorId}" data-slot="${slotType}" data-member="${memberId}" title="Remove">
-        <i class="fa-solid fa-times"></i>
+      <button class="cm-pm-chip-menu-btn" data-id="${actorId}" data-member="${memberId}" data-slot="${slotType}" data-primary="${isPrimary ? "1" : ""}" title="${game.i18n.localize("CM.PartyManager.ChipMenu")}">
+        <i class="fa-solid fa-ellipsis-vertical"></i>
       </button>
     </div>`;
   }
   const img  = actor.img  ?? "icons/svg/mystery-man.svg";
   const name = actor.name ?? "Unknown";
-  return `<div class="cm-pm-retainer-chip">
+  return `<div class="cm-pm-retainer-chip${isPrimary ? " cm-pm-chip-primary" : ""}">
+    ${isPrimary ? `<i class="fa-solid fa-star cm-pm-chip-primary-badge" title="${game.i18n.localize("CM.PartyManager.PrimaryMountBadge")}"></i>` : ""}
     <img class="cm-pm-avatar cm-pm-retainer-avatar" src="${img}" title="${escHtml(name)}" data-actorid="${actorId}" draggable="true" />
     <div class="cm-pm-retainer-chip-name">${escHtml(name)}</div>
-    <button class="cm-pm-remove-btn cm-pm-retainer-remove-btn" data-id="${actorId}" data-slot="${slotType}" data-member="${memberId}" title="Remove">
-      <i class="fa-solid fa-times"></i>
+    <button class="cm-pm-chip-menu-btn" data-id="${actorId}" data-member="${memberId}" data-slot="${slotType}" data-primary="${isPrimary ? "1" : ""}" title="${game.i18n.localize("CM.PartyManager.ChipMenu")}">
+      <i class="fa-solid fa-ellipsis-vertical"></i>
     </button>
   </div>`;
 }
 
-function _pmMovementModeSelectHtml(actorId, movementMode) {
-  return `<select class="cm-pm-movement-mode" data-actorid="${actorId}" title="${game.i18n.localize("CM.PartyManager.MovementMode")}">
-    <option value="standard" ${movementMode !== "mount" ? "selected" : ""}>${game.i18n.localize("CM.PartyManager.MovementModeStandard")}</option>
-    <option value="mount" ${movementMode === "mount" ? "selected" : ""}>${game.i18n.localize("CM.PartyManager.MovementModeMount")}</option>
+/**
+ * Movement Mode <select>. `mounts` is null for the party token (binary
+ * Walking/Mounted — a token has no mounts list of its own), or a member's
+ * mount actor IDs (primary first) to list one option per mount.
+ */
+function _pmMovementModeSelectHtml(actorId, movementMode, mounts) {
+  const title = game.i18n.localize("CM.PartyManager.MovementMode");
+  const walkingLabel = game.i18n.localize("CM.PartyManager.MovementModeWalking");
+  if (!mounts) {
+    const mounted = !isWalkingMode(movementMode);
+    return `<select class="cm-pm-movement-mode" data-actorid="${actorId}" title="${title}">
+      <option value="walking" ${!mounted ? "selected" : ""}>${walkingLabel}</option>
+      <option value="mounted" ${mounted ? "selected" : ""}>${game.i18n.localize("CM.PartyManager.MovementModeMounted")}</option>
+    </select>`;
+  }
+  const isWalking = isWalkingMode(movementMode) || !mounts.includes(movementMode);
+  const options = mounts.map(id => {
+    const name = game.actors.get(id)?.name ?? "?";
+    return `<option value="${id}" ${movementMode === id ? "selected" : ""}>${escHtml(name)}</option>`;
+  }).join("");
+  return `<select class="cm-pm-movement-mode" data-actorid="${actorId}" title="${title}">
+    <option value="walking" ${isWalking ? "selected" : ""}>${walkingLabel}</option>
+    ${options}
   </select>`;
 }
 
-function _pmMemberRowHtml(actorId, cfg, slot, retainerIds = [], movementMode = "standard", primaryMountId = null, exploredBonusActive = false) {
+function _pmMemberRowHtml(actorId, cfg, slot, retainerIds = [], movementMode = "walking", mountIds = null, primaryMountId = null, exploredBonusActive = false) {
   const actor = game.actors.get(actorId);
   if (!actor) {
     return `<div class="cm-pm-member-row cm-pm-missing">
@@ -580,7 +622,7 @@ function _pmMemberRowHtml(actorId, cfg, slot, retainerIds = [], movementMode = "
         ${statsHtml}
       </div>
       ${exploredToggleHtml}
-      ${_pmMovementModeSelectHtml(actorId, movementMode)}
+      ${_pmMovementModeSelectHtml(actorId, movementMode, null)}
       <button class="cm-pm-remove-btn" data-id="${actorId}" data-slot="${slot}" title="Remove">
         <i class="fa-solid fa-times"></i>
       </button>
@@ -589,12 +631,13 @@ function _pmMemberRowHtml(actorId, cfg, slot, retainerIds = [], movementMode = "
 
   const expanded = _pmExpandedRetainers.has(actorId);
   const retainerChipsHtml = retainerIds.length
-    ? retainerIds.map(id => _pmRetainerChipHtml(id, actorId)).join("")
+    ? retainerIds.map(id => _pmRetainerChipHtml(id, actorId, "retainer")).join("")
     : `<span class="cm-pm-retainer-hint">${game.i18n.localize("CM.PartyManager.DropRetainerHint")}</span>`;
-  const primaryMountChipHtml = primaryMountId
-    ? _pmRetainerChipHtml(primaryMountId, actorId, "primarymount")
-    : `<span class="cm-pm-retainer-hint">${game.i18n.localize("CM.PartyManager.DropPrimaryMountHint")}</span>`;
-  const deployEmpty = retainerIds.length === 0 && !primaryMountId;
+  const mountIdList = mountIds ?? [];
+  const mountsChipsHtml = mountIdList.length
+    ? mountIdList.map(id => _pmRetainerChipHtml(id, actorId, "mount", id === primaryMountId)).join("")
+    : `<span class="cm-pm-retainer-hint">${game.i18n.localize("CM.PartyManager.DropMountsHint")}</span>`;
+  const deployEmpty = retainerIds.length === 0 && mountIdList.length === 0;
 
   return `<div class="cm-pm-member-row-wrap">
     <div class="cm-pm-member-row">
@@ -606,7 +649,7 @@ function _pmMemberRowHtml(actorId, cfg, slot, retainerIds = [], movementMode = "
         <div class="cm-pm-member-name">${name}</div>
         ${statsHtml}
       </div>
-      ${_pmMovementModeSelectHtml(actorId, movementMode)}
+      ${_pmMovementModeSelectHtml(actorId, movementMode, mountIdList)}
       <button class="cm-pm-deploy-btn${deployEmpty ? " cm-pm-deploy-btn--empty" : ""}" data-member="${actorId}" title="${game.i18n.localize("CM.PartyManager.DeployGroup")}">
         <i class="fa-solid fa-layer-group"></i>
       </button>
@@ -615,9 +658,9 @@ function _pmMemberRowHtml(actorId, cfg, slot, retainerIds = [], movementMode = "
       </button>
     </div>
     <div class="cm-pm-retainer-row${expanded ? "" : " cm-pm-collapsed"}" data-member="${actorId}">
-      <div class="cm-pm-primary-mount-slot" data-member="${actorId}">
-        <div class="cm-pm-primary-mount-label">${game.i18n.localize("CM.PartyManager.PrimaryMount")}</div>
-        ${primaryMountChipHtml}
+      <div class="cm-pm-mounts-strip" data-member="${actorId}">
+        <div class="cm-pm-mounts-label">${game.i18n.localize("CM.PartyManager.MountsLabel")}</div>
+        <div class="cm-pm-mounts-strip-chips">${mountsChipsHtml}</div>
       </div>
       <div class="cm-pm-retainer-strip">${retainerChipsHtml}</div>
       <div class="cm-pm-retainer-group" data-member="${actorId}" title="${game.i18n.localize("CM.PartyManager.DeployGroup")}">
@@ -1050,8 +1093,8 @@ async function _pmAddMember(actorId, slot) {
   // otherwise their used/max end up on mismatched scales (see _pmToggleExploredBonus).
   if (joinedAsMember && p.exploredBonusActive) {
     const cfg        = getPartyConfig();
-    const mode       = p.movementModes?.[actorId] ?? "standard";
-    const multiplier = Number(mode === "mount" ? cfg.explorationMultiplierMount : cfg.explorationMultiplier) || 1;
+    const mode       = p.movementModes?.[actorId] ?? "walking";
+    const multiplier = Number(!isWalkingMode(mode) ? cfg.explorationMultiplierMount : cfg.explorationMultiplier) || 1;
     if (multiplier !== 1) {
       const entry = getExplMovementEntry(actorId);
       await setExplMovementEntry(actorId, { used: entry.used * multiplier, warned: entry.warned });
@@ -1074,13 +1117,18 @@ async function _pmRemoveMember(actorId, slot, memberId) {
     if (p.retainers?.[memberId]) {
       p.retainers[memberId] = p.retainers[memberId].filter(id => id !== actorId);
     }
-  } else if (slot === "primarymount") {
-    if (p.primaryMounts) p.primaryMounts[memberId] = null;
+  } else if (slot === "mount") {
+    const current = _pmMemberMounts(p, memberId);
+    p.mounts ??= {};
+    p.mounts[memberId] = current.filter(id => id !== actorId);
+    if (p.primaryMounts?.[memberId] === actorId) p.primaryMounts[memberId] = null;
+    if (p.movementModes?.[memberId] === actorId) p.movementModes[memberId] = "walking";
   } else {
     p.members = (p.members ?? []).filter(id => id !== actorId);
     // Orphan cleanup — a removed member's retainer/mount data is otherwise
     // unreachable (no row left to expand) but still persisted forever.
     if (p.retainers?.[actorId])     delete p.retainers[actorId];
+    if (p.mounts?.[actorId])        delete p.mounts[actorId];
     if (p.primaryMounts?.[actorId]) delete p.primaryMounts[actorId];
     if (p.movementModes?.[actorId]) delete p.movementModes[actorId];
   }
@@ -1089,7 +1137,7 @@ async function _pmRemoveMember(actorId, slot, memberId) {
   else { _pmRenderMembers(); _pmRenderToken(); }
 }
 
-/** Attach mount/retainer actorId to memberId, exclusively (removed from any other member's list, and from any Primary Mount slot). */
+/** Attach retainer actorId to memberId, exclusively (removed from any other member's retainer list, and from any mounts list — a companion is either a mount or a general retainer, never both). */
 async function _pmAddRetainer(memberId, actorId) {
   const party = getActiveParty();
   if (!party) return;
@@ -1103,7 +1151,8 @@ async function _pmAddRetainer(memberId, actorId) {
   for (const [mid, arr] of Object.entries(p.retainers)) {
     if (mid !== memberId) p.retainers[mid] = (arr ?? []).filter(id => id !== actorId);
   }
-  // An actor can't be both a Primary Mount and a general retainer.
+  p.mounts ??= {};
+  for (const mid of Object.keys(p.mounts)) p.mounts[mid] = (p.mounts[mid] ?? []).filter(id => id !== actorId);
   if (p.primaryMounts) {
     for (const mid of Object.keys(p.primaryMounts)) {
       if (p.primaryMounts[mid] === actorId) p.primaryMounts[mid] = null;
@@ -1115,8 +1164,13 @@ async function _pmAddRetainer(memberId, actorId) {
   _pmRenderMembers();
 }
 
-/** Attach actorId as memberId's single Primary Mount, exclusively (removed from any other member's Primary Mount slot and from any retainer list). */
-async function _pmSetPrimaryMount(memberId, actorId) {
+/**
+ * Attach actorId to memberId's mounts list, exclusively (removed from any
+ * other member's retainer/mounts lists). Auto-primary if this is the
+ * member's first mount, or if makePrimary is true — a new primary just
+ * moves the pointer, the previous primary (if any) stays a mount.
+ */
+async function _pmSetAsMount(memberId, actorId, makePrimary) {
   const party = getActiveParty();
   if (!party) return;
   if (party.members?.includes(actorId) || party.partyTokenId === actorId) {
@@ -1125,16 +1179,132 @@ async function _pmSetPrimaryMount(memberId, actorId) {
   }
   const parties = foundry.utils.deepClone(getParties());
   const p = parties[party.id];
+  const currentMounts = _pmMemberMounts(p, memberId);
+  p.retainers ??= {};
+  for (const mid of Object.keys(p.retainers)) p.retainers[mid] = (p.retainers[mid] ?? []).filter(id => id !== actorId);
+  p.mounts ??= {};
+  for (const mid of Object.keys(p.mounts)) p.mounts[mid] = (p.mounts[mid] ?? []).filter(id => id !== actorId);
+
+  const list = (p.mounts[memberId] ??= currentMounts.filter(id => id !== actorId));
+  if (!list.includes(actorId)) list.push(actorId);
+
   p.primaryMounts ??= {};
-  for (const mid of Object.keys(p.primaryMounts)) {
-    if (mid !== memberId && p.primaryMounts[mid] === actorId) p.primaryMounts[mid] = null;
-  }
-  for (const [mid, arr] of Object.entries(p.retainers ?? {})) {
-    p.retainers[mid] = (arr ?? []).filter(id => id !== actorId);
-  }
+  if (makePrimary || !p.primaryMounts[memberId]) p.primaryMounts[memberId] = actorId;
+  await saveParties(parties);
+  _pmRenderMembers();
+}
+
+/** Demote a mount back to a general retainer. Clears the primary pointer and any stale Movement Mode reference if this was the selected mount. */
+async function _pmRemoveAsMount(memberId, actorId) {
+  const party = getActiveParty();
+  if (!party) return;
+  const parties = foundry.utils.deepClone(getParties());
+  const p = parties[party.id];
+  const currentMounts = _pmMemberMounts(p, memberId);
+  p.mounts ??= {};
+  p.mounts[memberId] = currentMounts.filter(id => id !== actorId);
+  if (p.primaryMounts?.[memberId] === actorId) p.primaryMounts[memberId] = null;
+  if (p.movementModes?.[memberId] === actorId) p.movementModes[memberId] = "walking";
+  p.retainers ??= {};
+  const list = (p.retainers[memberId] ??= []);
+  if (!list.includes(actorId)) list.push(actorId);
+  await saveParties(parties);
+  _pmRenderMembers();
+}
+
+/** Move memberId's primary-mount pointer to actorId (must already be one of their mounts). Doesn't change mounts-list membership — the old primary stays a mount, it just stops being primary. */
+async function _pmMakePrimaryMount(memberId, actorId) {
+  const party = getActiveParty();
+  if (!party) return;
+  const parties = foundry.utils.deepClone(getParties());
+  const p = parties[party.id];
+  p.primaryMounts ??= {};
   p.primaryMounts[memberId] = actorId;
   await saveParties(parties);
   _pmRenderMembers();
+}
+
+// ── Retainer/mount chip kebab menu — a small floating popover, first of its
+// kind in this file. Built the same way everything else here is (template
+// strings + delegated events), appended to document.body so it isn't
+// clipped by the retainer strip's overflow-x:auto. Closed via a capture-
+// phase document click listener registered synchronously on open — capture
+// for document has already fired earlier in the SAME click event that opened
+// it, so it won't immediately self-close; no setTimeout needed.
+let _pmChipMenuEl = null;
+let _pmChipMenuOutsideHandler = null;
+let _pmChipMenuKeyHandler = null;
+
+function _pmCloseChipMenu() {
+  if (_pmChipMenuEl) { _pmChipMenuEl.remove(); _pmChipMenuEl = null; }
+  if (_pmChipMenuOutsideHandler) { document.removeEventListener("click", _pmChipMenuOutsideHandler, true); _pmChipMenuOutsideHandler = null; }
+  if (_pmChipMenuKeyHandler)     { document.removeEventListener("keydown", _pmChipMenuKeyHandler, true);   _pmChipMenuKeyHandler = null; }
+}
+
+function _pmChipMenuItemsHtml(slot, isPrimary) {
+  const removeHtml = `<button type="button" class="cm-pm-chip-menu-item cm-pm-chip-menu-danger" data-action="remove">
+    <i class="fa-solid fa-times"></i> ${game.i18n.localize("CM.PartyManager.ChipMenuRemove")}
+  </button>`;
+  if (slot === "mount") {
+    const primaryHtml = isPrimary ? "" : `<button type="button" class="cm-pm-chip-menu-item" data-action="make-primary">
+      <i class="fa-solid fa-star"></i> ${game.i18n.localize("CM.PartyManager.ChipMenuMakePrimary")}
+    </button>`;
+    return `${primaryHtml}
+      <button type="button" class="cm-pm-chip-menu-item" data-action="unset-mount">
+        <i class="fa-solid fa-person-walking"></i> ${game.i18n.localize("CM.PartyManager.ChipMenuRemoveAsMount")}
+      </button>
+      ${removeHtml}`;
+  }
+  return `<button type="button" class="cm-pm-chip-menu-item" data-action="set-mount">
+      <i class="fa-solid fa-horse"></i> ${game.i18n.localize("CM.PartyManager.ChipMenuSetAsMount")}
+    </button>
+    <label class="cm-pm-chip-menu-checkbox">
+      <input type="checkbox" class="cm-pm-chip-menu-primary-cb" />
+      ${game.i18n.localize("CM.PartyManager.ChipMenuPrimaryCheckbox")}
+    </label>
+    ${removeHtml}`;
+}
+
+/** Opens the kebab menu for a chip's button, closing any other one first. Clicking the same button again just closes it. */
+function _pmOpenChipMenu(btn) {
+  const key = `${btn.dataset.id}:${btn.dataset.slot}`;
+  const wasOpenForThisBtn = _pmChipMenuEl?.dataset.forKey === key;
+  _pmCloseChipMenu();
+  if (wasOpenForThisBtn) return;
+
+  const { id: actorId, member: memberId, slot } = btn.dataset;
+  const isPrimary = btn.dataset.primary === "1";
+
+  const menu = document.createElement("div");
+  menu.className = "cm-pm-chip-menu";
+  menu.dataset.forKey = key;
+  menu.innerHTML = _pmChipMenuItemsHtml(slot, isPrimary);
+  document.body.appendChild(menu);
+
+  const rect = btn.getBoundingClientRect();
+  menu.style.top  = `${rect.bottom + 4}px`;
+  menu.style.left = `${Math.max(4, Math.min(rect.left, window.innerWidth - menu.offsetWidth - 4))}px`;
+
+  menu.addEventListener("click", async (e) => {
+    const item = e.target.closest("[data-action]");
+    if (!item) return;
+    const action      = item.dataset.action;
+    const makePrimary = menu.querySelector(".cm-pm-chip-menu-primary-cb")?.checked ?? false;
+    _pmCloseChipMenu();
+    if      (action === "set-mount")    await _pmSetAsMount(memberId, actorId, makePrimary);
+    else if (action === "unset-mount")  await _pmRemoveAsMount(memberId, actorId);
+    else if (action === "make-primary") await _pmMakePrimaryMount(memberId, actorId);
+    else if (action === "remove")       await _pmRemoveMember(actorId, slot, memberId);
+  });
+
+  _pmChipMenuOutsideHandler = (e) => {
+    if (_pmChipMenuEl && !_pmChipMenuEl.contains(e.target)) _pmCloseChipMenu();
+  };
+  _pmChipMenuKeyHandler = (e) => { if (e.key === "Escape") _pmCloseChipMenu(); };
+  document.addEventListener("click", _pmChipMenuOutsideHandler, true);
+  document.addEventListener("keydown", _pmChipMenuKeyHandler, true);
+
+  _pmChipMenuEl = menu;
 }
 
 /**
@@ -1179,8 +1349,8 @@ async function _pmToggleExploredBonus() {
   await saveParties(parties);
 
   for (const actorId of party.members ?? []) {
-    const mode       = party.movementModes?.[actorId] ?? "standard";
-    const multiplier = Number(mode === "mount" ? cfg.explorationMultiplierMount : cfg.explorationMultiplier) || 1;
+    const mode       = party.movementModes?.[actorId] ?? "walking";
+    const multiplier = Number(!isWalkingMode(mode) ? cfg.explorationMultiplierMount : cfg.explorationMultiplier) || 1;
     if (multiplier === 1) continue;
     const entry   = getExplMovementEntry(actorId);
     const newUsed = turningOn ? entry.used * multiplier : entry.used / multiplier;
@@ -1193,10 +1363,10 @@ async function _pmToggleExploredBonus() {
   _pmRenderToken();
 }
 
-/** Deploy memberId's Primary Mount + general retainers as tokens spread around the member's current token. */
+/** Deploy memberId's mounts + general retainers as tokens spread around the member's current token. */
 async function _pmDeployRetainers(memberId) {
   const party = getActiveParty();
-  const ids   = [...(party?.retainers?.[memberId] ?? []), party?.primaryMounts?.[memberId]].filter(Boolean);
+  const ids   = [...(party?.retainers?.[memberId] ?? []), ...(party ? _pmMemberMounts(party, memberId) : [])];
   if (!ids.length) return;
 
   const memberTokenDoc = canvas.scene?.tokens.find(t => t.actorId === memberId);
@@ -1452,8 +1622,8 @@ function _pmComputeDerived(field, party) {
  * actor's stat when the token is in Mount mode.
  */
 function _pmComputeOverlandMax(party, cfg) {
-  const tokenMode = party?.movementModes?.[party?.partyTokenId] ?? "standard";
-  if (tokenMode === "mount") {
+  const tokenMode = party?.movementModes?.[party?.partyTokenId] ?? "walking";
+  if (!isWalkingMode(tokenMode)) {
     if (cfg.overrideOverlandMount && cfg.overlandMaxMount) return Number(cfg.overlandMaxMount);
     const field = _pmMergeDefaultDerived(cfg.derivedFieldsMount ?? []).find(f => f.id === "overland");
     const actor = party?.partyTokenId ? game.actors.get(party.partyTokenId) : null;
@@ -1765,19 +1935,12 @@ function _pmOpenConfigDialog() {
     </div>
   </div>`;
 
-  // Lower Campaign Overview behind the dialog while it's open; restored via
-  // the `close` callback below regardless of how the dialog was dismissed
-  // (Save, Cancel, X button, or Escape).
-  const coEl = CO.panelEl;
-  if (coEl) coEl.style.zIndex = "50";
-
   foundry.applications.api.DialogV2.wait({
     classes: ["cm-config-dialog-app"],
     window: { title: game.i18n.localize("CM.PartyConfig.Title"), resizable: true },
     position: { width: 540 },
     content,
     rejectClose: false,
-    close: () => { if (coEl) coEl.style.zIndex = ""; },
     buttons: [
       {
         action: "save",
