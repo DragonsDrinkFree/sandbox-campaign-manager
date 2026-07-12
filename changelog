@@ -6,6 +6,7 @@
 
 ## Minor
 - Updated some dialogs to DialogV2
+- Moved the reset Campaign Overview Button to the Game Settings
 
 
 # v0.7.2
@@ -13,7 +14,7 @@
 ## Minor
 - Fixed a bug where the Campaign Overview window could accidently get stuck semi-off screen
 - Introduced un-keyed hotkey to reset Campaign Overview window position(in case previous fix isn't foolproof)
-- 
+- Performance Enhancements.
 
 # v0.7.0 -> v0.7.1
 

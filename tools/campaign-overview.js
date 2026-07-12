@@ -51,6 +51,18 @@ export class CampaignConfigApp extends FormApplication {
   getData() { return {}; }
 }
 
+// Settings-menu entries always render as a clickable button; this class never
+// actually opens a form — render() performs the one-shot reset directly and
+// returns without rendering, matching CampaignConfigApp's pattern above.
+export class ResetCampaignOverviewPositionApp extends FormApplication {
+  static get defaultOptions() {
+    return foundry.utils.mergeObject(super.defaultOptions, { title: "Reset Campaign Overview Position" });
+  }
+  render() { resetCampaignOverviewPosition(); return this; }
+  async _updateObject() {}
+  getData() { return {}; }
+}
+
 // ── Tab config ────────────────────────────────────────────────────────────────
 
 const _ALL_TABS = ["sessions", "combat", "party", "location", "tracker"];

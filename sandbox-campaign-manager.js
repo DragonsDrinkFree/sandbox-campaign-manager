@@ -3,7 +3,7 @@
    FoundryVTT V13 — Entry point
    ============================================================ */
 
-import { refreshCampaignOverview, toggleCampaignOverview, closeCampaignOverview, resetCampaignOverviewPosition, CampaignConfigApp } from "./tools/campaign-overview.js";
+import { refreshCampaignOverview, toggleCampaignOverview, closeCampaignOverview, CampaignConfigApp, ResetCampaignOverviewPositionApp } from "./tools/campaign-overview.js";
 import { addSessionNote, getActiveSession } from "./tools/co-sessions.js";
 import { startTracker, stopTracker }                     from "./tools/token-tracker.js";
 import { toggleMapManagerUI, refreshPanelLists, closeMapManagerUI,
@@ -174,19 +174,23 @@ Hooks.once("init", () => {
     type:       CampaignConfigApp,
     restricted: false,
   });
+  // Escape hatch for a Campaign Overview window dragged out of the visible
+  // viewport (and thus persisted somewhere unreachable). Lives in Module
+  // Settings rather than a keybinding — this is a rare recovery action, not
+  // something worth binding to a key, and it's more discoverable here.
+  game.settings.registerMenu(MODULE_ID, "resetCampaignOverviewPosition", {
+    name:       "CM.Settings.ResetCampaignOverviewPositionName",
+    label:      "CM.Settings.ResetCampaignOverviewPositionLabel",
+    hint:       "CM.Settings.ResetCampaignOverviewPositionHint",
+    icon:       "fa-solid fa-arrows-to-dot",
+    type:       ResetCampaignOverviewPositionApp,
+    restricted: false,
+  });
   // ── Keybindings ─────────────────────────────────────────────────────────────
   game.keybindings.register(MODULE_ID, "toggleCampaignOverview", {
     name: "CM.Keybinding.ToggleCampaignOverview",
     editable: [{ key: "KeyF", modifiers: ["Control"] }],
     onDown: () => { toggleCampaignOverview(); return true; },
-  });
-  // Escape hatch for a Campaign Overview window dragged out of the visible
-  // viewport (and thus persisted somewhere unreachable). Unbound by default —
-  // discoverable via Configure Controls, works regardless of panel position.
-  game.keybindings.register(MODULE_ID, "resetCampaignOverviewPosition", {
-    name: "CM.Keybinding.ResetCampaignOverviewPosition",
-    editable: [],
-    onDown: () => { resetCampaignOverviewPosition(); return true; },
   });
   game.keybindings.register(MODULE_ID, "toggleMapManager", {
     name: "CM.Keybinding.ToggleMapManager",

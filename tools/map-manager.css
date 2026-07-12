@@ -931,6 +931,83 @@
 }
 .cm-pm-retainer-group:hover { background: #262636; border-color: #7090cc; color: #bcd; }
 
+/* ── "Deploy All" respawn-conflict dialog ── */
+.cm-pm-respawn-dialog { padding: 2px 0; }
+.cm-pm-respawn-hint {
+  font-size: 11px;
+  color: #999;
+  margin: 0 0 8px;
+  line-height: 1.4;
+}
+.cm-pm-respawn-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+.cm-pm-respawn-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.cm-pm-respawn-row:hover { background: #212121; }
+.cm-pm-respawn-cb {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+.cm-pm-respawn-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 4px;
+  object-fit: cover;
+  border: 1px solid #333;
+  flex-shrink: 0;
+}
+.cm-pm-respawn-name {
+  flex: 1;
+  font-size: 12px;
+  color: #ddd;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cm-pm-respawn-count {
+  font-size: 10px;
+  color: #888;
+  flex-shrink: 0;
+}
+.cm-pm-respawn-via {
+  font-size: 10px;
+  color: #666;
+  font-style: italic;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.cm-pm-respawn-select-all {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px 6px;
+  margin-bottom: 2px;
+  border-bottom: 1px solid #2e2e2e;
+  font-size: 11px;
+  color: #999;
+  cursor: pointer;
+}
+.cm-pm-respawn-select-all-cb {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  cursor: pointer;
+}
+
 /* ── Primary Mount slot — dashed right border separates it from the general
    retainer strip, per spec. Reuses .cm-pm-retainer-chip sizing. ── */
 .cm-pm-primary-mount-slot {

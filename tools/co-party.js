@@ -468,6 +468,14 @@ function _pmRefreshRestControls() {
 // a display convenience, not campaign state.
 const _pmExpandedRetainers = new Set();
 
+// ── "Deploy All" living respawn-conflict dialog ─────────────────────────────
+// While _pmRespawnDialogEl is set, further Deploy All clicks (for any member)
+// fold into the same pending queue/dialog instead of deploying separately or
+// opening a second dialog — see _pmDeployRetainers.
+let _pmRespawnDialogEl  = null;                // rendered dialog's root element, or null when closed
+let _pmRespawnQueue     = [];                  // [{ memberId, memberTokenDoc, ids }], deduped by memberId
+let _pmRespawnConflicts = new Map();           // actorId -> { tokens: TokenDocument[], memberId }
+
 function _pmRetainerChipHtml(actorId, memberId, slotType = "retainer") {
   const actor = game.actors.get(actorId);
   if (!actor) {
@@ -1197,24 +1205,164 @@ async function _pmDeployRetainers(memberId) {
     return;
   }
 
-  const gs = canvas.grid.size;
-  const cx = memberTokenDoc.x + memberTokenDoc.width  * gs / 2;
-  const cy = memberTokenDoc.y + memberTokenDoc.height * gs / 2;
-  const centerOffset = canvas.grid.getOffset({ x: cx, y: cy });
-  const positions     = _computeSpreadPositions(centerOffset, ids.length);
+  const batch = { memberId, memberTokenDoc, ids };
 
-  const tokenDatas = [];
-  for (let idx = 0; idx < ids.length; idx++) {
-    const actor = game.actors.get(ids[idx]);
-    if (!actor) continue;
-    const td     = actor.prototypeToken.toObject();
-    td.actorId   = actor.id;
-    const center = canvas.grid.getCenterPoint(positions[idx]);
-    td.x = center.x - (td.width  * gs / 2);
-    td.y = center.y - (td.height * gs / 2);
-    tokenDatas.push(td);
+  // Group any already-on-scene tokens by actorId, for the actors about to deploy.
+  const conflicts = new Map();
+  for (const id of ids) {
+    const existing = canvas.scene.tokens.filter(t => t.actorId === id);
+    if (existing.length) conflicts.set(id, { tokens: existing, memberId });
   }
-  if (tokenDatas.length) await canvas.scene.createEmbeddedDocuments("Token", tokenDatas);
+
+  // A respawn dialog is already open (from a previous Deploy All click, for
+  // this member or another) — fold this batch into it instead of deploying
+  // separately or opening a second dialog. Every click while the dialog is
+  // up funnels through it, even members with zero conflicts, so nothing
+  // deploys underneath a decision the GM hasn't confirmed yet.
+  if (_pmRespawnDialogEl) {
+    const existingIdx = _pmRespawnQueue.findIndex(b => b.memberId === memberId);
+    if (existingIdx !== -1) _pmRespawnQueue[existingIdx] = batch;
+    else _pmRespawnQueue.push(batch);
+
+    const newRows = [];
+    for (const [actorId, entry] of conflicts) {
+      if (_pmRespawnConflicts.has(actorId)) continue; // already listed
+      _pmRespawnConflicts.set(actorId, entry);
+      newRows.push(_pmRespawnRowHtml(actorId, entry));
+    }
+    if (newRows.length) {
+      _pmRespawnDialogEl.querySelector(".cm-pm-respawn-list")?.insertAdjacentHTML("beforeend", newRows.join(""));
+    }
+    return;
+  }
+
+  if (!conflicts.size) {
+    await _pmExecuteDeployBatches([batch], new Set());
+    return;
+  }
+
+  // First conflicting batch — open the living dialog.
+  _pmRespawnQueue     = [batch];
+  _pmRespawnConflicts = conflicts;
+  const respawnIds = await _pmConfirmRespawn();
+
+  const queue = _pmRespawnQueue;
+  _pmRespawnQueue     = [];
+  _pmRespawnConflicts = new Map();
+
+  if (respawnIds === null) return; // cancelled — nothing queued deploys
+  await _pmExecuteDeployBatches(queue, respawnIds);
+}
+
+/**
+ * Deletes every scene token belonging to an actor in `respawnIds` (deduped,
+ * one bulk delete), then deploys each queued batch independently — actors
+ * that still have a token after the delete pass (i.e. conflicting but not
+ * selected for respawn) are skipped, and each member's non-skipped actors
+ * are spread around that member's own token via _computeSpreadPositions.
+ */
+async function _pmExecuteDeployBatches(batches, respawnIds) {
+  if (respawnIds.size) {
+    const idsToDelete = [];
+    for (const actorId of respawnIds) {
+      idsToDelete.push(...canvas.scene.tokens.filter(t => t.actorId === actorId).map(t => t.id));
+    }
+    if (idsToDelete.length) await canvas.scene.deleteEmbeddedDocuments("Token", [...new Set(idsToDelete)]);
+  }
+
+  const gs = canvas.grid.size;
+  const allTokenDatas = [];
+  for (const { memberTokenDoc, ids } of batches) {
+    const deployIds = ids.filter(id => {
+      const stillExists = canvas.scene.tokens.some(t => t.actorId === id);
+      return !stillExists || respawnIds.has(id);
+    });
+    if (!deployIds.length) continue;
+
+    const cx = memberTokenDoc.x + memberTokenDoc.width  * gs / 2;
+    const cy = memberTokenDoc.y + memberTokenDoc.height * gs / 2;
+    const centerOffset = canvas.grid.getOffset({ x: cx, y: cy });
+    const positions     = _computeSpreadPositions(centerOffset, deployIds.length);
+
+    for (let idx = 0; idx < deployIds.length; idx++) {
+      const actor = game.actors.get(deployIds[idx]);
+      if (!actor) continue;
+      const td     = actor.prototypeToken.toObject();
+      td.actorId   = actor.id;
+      const center = canvas.grid.getCenterPoint(positions[idx]);
+      td.x = center.x - (td.width  * gs / 2);
+      td.y = center.y - (td.height * gs / 2);
+      allTokenDatas.push(td);
+    }
+  }
+  if (allTokenDatas.length) await canvas.scene.createEmbeddedDocuments("Token", allTokenDatas);
+}
+
+/** One respawn-list row. Shared by the dialog's initial render and later DOM-append merges. */
+function _pmRespawnRowHtml(actorId, entry) {
+  const actor      = game.actors.get(actorId);
+  const img        = actor?.img ?? "icons/svg/mystery-man.svg";
+  const name       = actor?.name ?? "Unknown";
+  const memberName = game.actors.get(entry.memberId)?.name ?? "?";
+  return `<label class="cm-pm-respawn-row">
+    <input type="checkbox" class="cm-pm-respawn-cb" data-actorid="${actorId}" />
+    <img class="cm-pm-respawn-avatar" src="${img}" />
+    <span class="cm-pm-respawn-name">${escHtml(name)}</span>
+    ${entry.tokens.length > 1 ? `<span class="cm-pm-respawn-count">×${entry.tokens.length}</span>` : ""}
+    <span class="cm-pm-respawn-via">${game.i18n.format("CM.PartyManager.RespawnVia", { name: memberName })}</span>
+  </label>`;
+}
+
+/**
+ * Opens the living respawn dialog seeded from the current `_pmRespawnConflicts`.
+ * Resolves to `null` on cancel/close, or a Set<actorId> of the checked rows at
+ * the moment the Respawn button is clicked — which may include rows merged in
+ * after the dialog first opened (see _pmDeployRetainers's DOM-append branch).
+ */
+function _pmConfirmRespawn() {
+  const rows = [..._pmRespawnConflicts.entries()].map(([actorId, entry]) => _pmRespawnRowHtml(actorId, entry)).join("");
+
+  const content = `<div class="cm-pm-respawn-dialog">
+    <p class="cm-pm-respawn-hint">${game.i18n.localize("CM.PartyManager.RespawnHint")}</p>
+    <label class="cm-pm-respawn-select-all">
+      <input type="checkbox" class="cm-pm-respawn-select-all-cb" />
+      <span>${game.i18n.localize("CM.PartyManager.RespawnSelectAll")}</span>
+    </label>
+    <div class="cm-pm-respawn-list">${rows}</div>
+  </div>`;
+
+  return foundry.applications.api.DialogV2.wait({
+    classes: ["cm-config-dialog-app"],
+    window: { title: game.i18n.localize("CM.PartyManager.RespawnTitle") },
+    position: { width: 380 },
+    content,
+    rejectClose: false, // closing without a button click resolves null
+    render: (event, dialog) => {
+      _pmRespawnDialogEl = dialog.element;
+      _pmRespawnDialogEl.querySelector(".cm-pm-respawn-select-all-cb")?.addEventListener("change", (e) => {
+        _pmRespawnDialogEl.querySelectorAll(".cm-pm-respawn-cb").forEach(cb => { cb.checked = e.target.checked; });
+      });
+    },
+    close: () => { _pmRespawnDialogEl = null; },
+    buttons: [
+      {
+        action: "respawn",
+        icon: '<i class="fa-solid fa-rotate"></i>',
+        label: game.i18n.localize("CM.PartyManager.RespawnSelected"),
+        default: true,
+        callback: (event, button, dialog) => {
+          const checked = dialog.element.querySelectorAll(".cm-pm-respawn-cb:checked");
+          return new Set([...checked].map(cb => cb.dataset.actorid));
+        },
+      },
+      {
+        action: "cancel",
+        icon: '<i class="fa-solid fa-times"></i>',
+        label: "Cancel",
+        callback: () => null,
+      },
+    ],
+  });
 }
 
 // ── Party hooks ────────────────────────────────────────────────────────────────
