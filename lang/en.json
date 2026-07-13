@@ -13,7 +13,12 @@
       "SyncDJName": "Interface with Dynamic Journal",
       "SyncDJHint": "When enabled, completed session pages are written as Dynamic Journal tag-blocks so their notes are surfaced by the Dynamic Journal tag system. Requires the Dynamic Journal module to be active.",
       "SuppressOnboardingName": "Suppress Onboarding Popup",
-      "SuppressOnboardingHint": "Mirror of the onboarding dialog's \"Don't show\" checkbox. Uncheck to make the welcome popup appear again next time you load the world. The popup automatically returns once when the module is updated."
+      "SuppressOnboardingHint": "Mirror of the onboarding dialog's \"Don't show\" checkbox. Uncheck to make the welcome popup appear again next time you load the world. The popup automatically returns once when the module is updated.",
+      "CalendarEnabledName": "Calendar Integration",
+      "CalendarEnabledHint": "When enabled, session, location, and map note timestamps show proper calendar dates (e.g. \"1 Lymewald 1111, 08:00\") drawn from your world's configured calendar, instead of the plain \"Day N, HH:MM\" form. Requires Foundry V14's calendar system; on older versions it falls back to the plain form automatically.",
+      "CalendarSourceName": "Calendar Source",
+      "CalendarSourceHint": "Which calendar backend supplies the date strings when Calendar Integration is on. More options may be added in the future to support dedicated calendar modules.",
+      "CalendarSourceFoundry": "Foundry Native Calendar"
     },
     "Controls": {
       "CampaignMaster": "Campaign Manager",

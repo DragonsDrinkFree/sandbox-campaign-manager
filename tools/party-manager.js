@@ -51,6 +51,7 @@
    ============================================================ */
 
 import { MODULE_ID } from "./map-manager.js";
+import { formatWorldStamp } from "./calendar.js";
 
 // ── Settings getters ──────────────────────────────────────────────────────────
 
@@ -110,11 +111,14 @@ function _evalActorFormula(actor, formula) {
 }
 
 /**
- * Formats world-time seconds into a human-readable string.
- * Respects the configured hoursPerDay setting for day/hour calculation.
- * Display only — no calendar system assumed.
+ * Formats world-time seconds into a human-readable string. When calendar
+ * integration is enabled (see tools/calendar.js) this yields a proper
+ * calendar date like "1 Lymewald 1111, 08:00"; otherwise it falls back to
+ * the legacy "Day N, HH:MM" form, which respects the configured hoursPerDay.
  */
 export function formatWorldTime(secs) {
+  const stamp = formatWorldStamp(secs);
+  if (stamp != null) return stamp;
   if (secs == null || !Number.isFinite(Number(secs))) return "—";
   const hpd = game.settings.get(MODULE_ID, "hoursPerDay") ?? 24;
   const spd = hpd * 3600;

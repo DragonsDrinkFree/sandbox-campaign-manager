@@ -3,7 +3,7 @@
    FoundryVTT V13 — Entry point
    ============================================================ */
 
-import { refreshCampaignOverview, toggleCampaignOverview, closeCampaignOverview, CampaignConfigApp, ResetCampaignOverviewPositionApp } from "./tools/campaign-overview.js";
+import { refreshCampaignOverview, rerenderCampaignOverview, toggleCampaignOverview, closeCampaignOverview, CampaignConfigApp, ResetCampaignOverviewPositionApp } from "./tools/campaign-overview.js";
 import { addSessionNote, getActiveSession } from "./tools/co-sessions.js";
 import { startTracker, stopTracker }                     from "./tools/token-tracker.js";
 import { toggleMapManagerUI, refreshPanelLists, closeMapManagerUI,
@@ -164,6 +164,27 @@ Hooks.once("init", () => {
   game.settings.register(MODULE_ID, "syncWithDynamicJournal", {
     name: "CM.Settings.SyncDJName", hint: "CM.Settings.SyncDJHint",
     scope: "world", config: true, type: Boolean, default: false,
+  });
+  // Calendar integration — when enabled, note timestamps use Foundry's native
+  // calendar (game.time.calendar) for proper month/day/year dates instead of
+  // the bare "Day N, HH:MM" form. See tools/calendar.js.
+  game.settings.register(MODULE_ID, "calendarEnabled", {
+    name: "CM.Settings.CalendarEnabledName", hint: "CM.Settings.CalendarEnabledHint",
+    scope: "world", config: true, type: Boolean, default: false,
+    onChange: () => rerenderCampaignOverview(),
+  });
+  // Which calendar backend supplies date strings. Only "foundry" (native)
+  // today; the choices map + the switch in tools/calendar.js are the seam for
+  // future calendar-module integrations.
+  game.settings.register(MODULE_ID, "calendarSource", {
+    name: "CM.Settings.CalendarSourceName", hint: "CM.Settings.CalendarSourceHint",
+    scope: "world", config: true, type: String, default: "foundry",
+    choices: {
+      foundry: "CM.Settings.CalendarSourceFoundry",
+      // Boilerplate for future calendar-module integrations, e.g.:
+      // "simple-calendar": "CM.Settings.CalendarSourceSimpleCalendar",
+    },
+    onChange: () => rerenderCampaignOverview(),
   });
   // ── Settings menus ───────────────────────────────────────────────────────────
   game.settings.registerMenu(MODULE_ID, "campaignConfiguration", {

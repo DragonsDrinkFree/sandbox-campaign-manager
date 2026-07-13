@@ -127,6 +127,12 @@ export function closeCampaignOverview() {
   if (CO.visible) _hide();
 }
 
+/** Re-render the active tab if the overview is open — used by settings whose
+ *  change alters displayed content (e.g. calendar integration toggle). */
+export function rerenderCampaignOverview() {
+  if (CO.visible) _render();
+}
+
 /** Called from canvasReady — resets location state and re-renders if the location tab is active. */
 export function refreshCampaignOverview() {
   if (!CO.visible) return;
