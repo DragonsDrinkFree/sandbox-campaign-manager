@@ -9,6 +9,7 @@
 
 import { addSessionNote } from "./co-sessions.js";
 import { purgeExpiredFromPreviousDays } from "./co-timers.js";
+import { formatWorldDate } from "./calendar.js";
 
 const CM_EM = { watcher: null };
 
@@ -424,7 +425,11 @@ export function startEncounterWatcher(deps) {
     const prevDay = Math.floor(prevTime / secsPerDay);
     const newDay  = Math.floor(worldTime / secsPerDay);
     if (newDay > prevDay && isExploration && game.users.activeGM?.id === game.user.id) {
-      addSessionNote({ text: `Day ${newDay + 1} started`, tags: ["TRACKER"] }).catch(() => {});
+      // Prefer the full in-world date (e.g. "1 Lymewald 1111") when calendar
+      // integration is on; otherwise the plain day counter. The note row shows
+      // its own clock, so date-only avoids duplicating the time.
+      const dayLabel = formatWorldDate(worldTime) ?? `Day ${newDay + 1} started`;
+      addSessionNote({ text: dayLabel, tags: ["TRACKER"] }).catch(() => {});
       // Throw out yesterday's expired timers — historical clock icons reset with the day.
       purgeExpiredFromPreviousDays().catch(() => {});
     }

@@ -35,20 +35,25 @@ export function getCalendarSource() {
 function _pad2(n) { return String(n).padStart(2, "0"); }
 
 /**
- * Friendly in-world date + clock, e.g. "1 Lymewald 1111, 08:00", built from
- * the active Foundry calendar's components. month / dayOfMonth are 0-based in
- * Foundry's TimeComponents (hence the +1); month names may be i18n keys, so
- * they're always run through localize (which returns the string unchanged if
- * it isn't a registered key). `months` may be null on a custom calendar, so
- * that's guarded with an "M{n}" fallback.
+ * Friendly in-world date only, e.g. "1 Lymewald 1111", built from the active
+ * Foundry calendar's components. month / dayOfMonth are 0-based in Foundry's
+ * TimeComponents (hence the +1); month names may be i18n keys, so they're
+ * always run through localize (which returns the string unchanged if it isn't
+ * a registered key). `months` may be null on a custom calendar, so that's
+ * guarded with an "M{n}" fallback.
  */
-function _formatFoundry(secs) {
-  const cal = game.time.calendar;
-  const c   = cal.timeToComponents(secs);
+function _foundryDate(cal, c) {
   const month     = cal.months?.values?.[c.month];
   const monthName = month ? game.i18n.localize(month.name) : `M${c.month + 1}`;
   const year      = c.year + (cal.years?.yearZero ?? 0);
-  return `${c.dayOfMonth + 1} ${monthName} ${year}, ${_pad2(c.hour)}:${_pad2(c.minute)}`;
+  return `${c.dayOfMonth + 1} ${monthName} ${year}`;
+}
+
+/** Friendly date + clock, e.g. "1 Lymewald 1111, 08:00". */
+function _formatFoundry(secs) {
+  const cal = game.time.calendar;
+  const c   = cal.timeToComponents(secs);
+  return `${_foundryDate(cal, c)}, ${_pad2(c.hour)}:${_pad2(c.minute)}`;
 }
 
 /**
@@ -67,6 +72,18 @@ export function formatWorldStamp(secs) {
     default:
       return _formatFoundry(s);
   }
+}
+
+/**
+ * Friendly in-world date only, e.g. "1 Lymewald 1111", or null when
+ * integration is off / unavailable — for day-marker text where a clock would
+ * be redundant (e.g. the tracker's new-day session note).
+ */
+export function formatWorldDate(secs) {
+  if (!isCalendarEnabled()) return null;
+  if (secs == null || !Number.isFinite(Number(secs))) return null;
+  const cal = game.time.calendar;
+  return _foundryDate(cal, cal.timeToComponents(Number(secs)));
 }
 
 /**

@@ -5,6 +5,16 @@
 - Added toggle for "previously explored" movement speed.
 - Initial implementation of calendar integration. Currently supports foundry native time systems, may support other calendar API's as needed/explored in future. Change gives session/location notes actual timestamps rather then just "start of session day +x"
 
+### Time Integration Notes
+Our time integration maps directly to the official foundry time keeping system, which means any module that is following proper foundry guidelines(as of v13) Should be compatible. The following modules have been tested:
+- Mini calendar: Fully Compatible
+- Calendaria: Fully Compatible
+- Season & Stars: Non Compatible
+- SimpleCalendar: Reborn: Non Compatible.
+- Simple Timekeeping: Unknown
+
+
+
 ## Minor
 - Updated some dialogs to DialogV2
 - Moved the reset Campaign Overview Button to the Game Settings
