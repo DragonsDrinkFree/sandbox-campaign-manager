@@ -9,6 +9,7 @@
 Our time integration maps directly to the official foundry time keeping system, which means any module that is following proper foundry guidelines(as of v13) Should be compatible. The following modules have been tested:
 - Mini calendar: Fully Compatible
 - Calendaria: Fully Compatible
+- Dolmenwood System Calendar: Pull Request for compatibility submitted for review
 - Season & Stars: Non Compatible
 - SimpleCalendar: Reborn: Non Compatible.
 - Simple Timekeeping: Unknown
