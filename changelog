@@ -1,3 +1,9 @@
+# v0.8.1
+## major
+
+## Minor
+- Fixed an error caused by some updates to DialogV2 that was preventing Party Resources to be defined.
+
 # v0.8.0
 ## Major
 - Added list/deploy section for additional actors(intended for mounts/retainers) In Party Sheet

@@ -1658,7 +1658,7 @@ function _pmTrackedFieldRowHtml(f) {
           <span>Row</span>
           <input type="number" class="cm-cfg-row-num" min="1" max="9" step="1" value="${row}" />
         </label>
-        <button class="cm-cfg-remove" title="${game.i18n.localize("CM.PartyConfig.Remove")}">×</button>
+        <button type="button" class="cm-cfg-remove" title="${game.i18n.localize("CM.PartyConfig.Remove")}">×</button>
       </div>
       <div class="cm-cfg-paths">
         <div class="cm-cfg-path-row">
@@ -1696,7 +1696,7 @@ function _pmDerivedFieldRowHtml(f, reserved, appendHtml = "", mode = null) {
       </div>
     </div>
     ${appendHtml}
-    <button class="cm-cfg-remove" ${reserved ? `disabled title="${game.i18n.localize("CM.PartyConfig.CannotRemoveDefault")}"` : `title="${game.i18n.localize("CM.PartyConfig.Remove")}"`}>×</button>
+    <button type="button" class="cm-cfg-remove" ${reserved ? `disabled title="${game.i18n.localize("CM.PartyConfig.CannotRemoveDefault")}"` : `title="${game.i18n.localize("CM.PartyConfig.Remove")}"`}>×</button>
   </div>`;
 }
 
@@ -1911,7 +1911,7 @@ function _pmOpenConfigDialog() {
       <div class="cm-cfg-section-hdr">
         <span>${game.i18n.localize("CM.PartyConfig.TrackedFields")}</span>
         <span class="cm-cfg-hint">Shown on each party member</span>
-        <button id="cm-cfg-add-tracked" class="cm-cfg-add-btn" title="${game.i18n.localize("CM.PartyConfig.AddField")}"><i class="fa-solid fa-plus"></i></button>
+        <button type="button" id="cm-cfg-add-tracked" class="cm-cfg-add-btn" title="${game.i18n.localize("CM.PartyConfig.AddField")}"><i class="fa-solid fa-plus"></i></button>
       </div>
       <label class="cm-cfg-label-color-row">
         <input type="color" id="cm-cfg-label-color" value="${cfg.labelColor || "#555555"}" title="${game.i18n.localize("CM.PartyConfig.LabelColor")}" />
@@ -1929,7 +1929,7 @@ function _pmOpenConfigDialog() {
       <div class="cm-cfg-section-hdr">
         <span>${game.i18n.localize("CM.PartyManager.DerivedResources")}</span>
         <span class="cm-cfg-hint">Computed from all members · shown on party token</span>
-        <button id="cm-cfg-add-derived" class="cm-cfg-add-btn" title="${game.i18n.localize("CM.PartyConfig.AddDerivedField")}"><i class="fa-solid fa-plus"></i></button>
+        <button type="button" id="cm-cfg-add-derived" class="cm-cfg-add-btn" title="${game.i18n.localize("CM.PartyConfig.AddDerivedField")}"><i class="fa-solid fa-plus"></i></button>
       </div>
       <div id="cm-cfg-derived-list">${derivedHtml || `<div class="cm-pm-empty" id="cm-cfg-derived-empty">${game.i18n.localize("CM.PartyConfig.NoFields")}</div>`}</div>
     </div>
