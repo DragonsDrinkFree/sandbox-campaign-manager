@@ -468,7 +468,7 @@
   display: flex; align-items: center; gap: 4px;
   width: auto; font-size: 11px; color: #aaa; flex: 1;
 }
-.cm-tm-dlg-pair label input { width: 60px; flex: 0 0 60px; }
+.cm-tm-dlg-pair label input { width: 76px; flex: 0 0 76px; }
 .cm-tm-dlg-light { border-top: 1px solid #2a2a2a; padding-top: 6px; margin-top: 6px; }
 .cm-tm-dlg-preset {
   margin-top: 10px;
@@ -779,7 +779,7 @@
   flex: 1;
 }
 .cm-co-cfg-number {
-  width: 60px;
+  width: 76px;
   text-align: center;
   flex-shrink: 0;
 }

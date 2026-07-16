@@ -1577,7 +1577,7 @@
   padding-left: 8px;
 }
 .cm-vision-distance-input {
-  width: 44px !important;
+  width: 60px !important;
   padding: 1px 2px !important;
   box-sizing: border-box !important;
 }
@@ -1605,13 +1605,13 @@
 }
 /* Override .cm-config-row input[type="number"] { width: 100% } and Foundry dialog padding !important */
 .cm-fog-opacity-group input[type="number"] {
-  width: 44px !important;
+  width: 60px !important;
   flex-shrink: 0;
   padding: 1px 2px !important;
   box-sizing: border-box !important;
 }
 .cm-fog-opacity-input {
-  width: 44px !important;
+  width: 60px !important;
   flex-shrink: 0;
   text-align: right;
   background: #0f0f0f;
@@ -2137,7 +2137,7 @@
 .cm-add-enc-row select:focus,
 .cm-add-enc-row input:focus { outline: none; border-color: #3a6a3e; }
 
-.cm-add-enc-short { width: 56px; }
+.cm-add-enc-short { width: 72px; }
 
 .cm-add-enc-table-group {
   display: flex;
@@ -2504,7 +2504,7 @@
   user-select: none;
 }
 .cm-pm-override-input {
-  width: 52px;
+  width: 68px;
   background: #1a1a1a;
   border: 1px solid #3a3a3a;
   border-radius: 3px;
@@ -2822,7 +2822,7 @@
   white-space: nowrap;
 }
 .cm-cfg-row-num {
-  width: 32px;
+  width: 48px;
   height: 22px;
   background: #1a1a1a;
   border: 1px solid #3a3a3a;
@@ -2918,7 +2918,7 @@
   flex-shrink: 0;
 }
 .cm-cfg-override-mount-val {
-  width: 46px;
+  width: 62px;
   background: #161616;
   border: 1px solid #333;
   color: #ccc;
@@ -2943,7 +2943,7 @@
   flex: 1;
 }
 .cm-cfg-multiplier-val {
-  width: 56px;
+  width: 72px;
   flex-shrink: 0;
   background: #161616;
   border: 1px solid #333;
@@ -3107,7 +3107,7 @@
 }
 
 .cm-pdf-offset-input {
-  width: 70px !important;
+  width: 86px !important;
   background: #0c0c0c;
   border: 1px solid #3a3a3a;
   border-radius: 3px;

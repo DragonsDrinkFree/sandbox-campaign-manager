@@ -1,6 +1,8 @@
 # v0.8.2
 ## Minor
 - Corrected issue that was preventing new Journals to be assigned to in MapConfig
+- Added Region Outline Width Modifier in map config
+- Expanded Input boxes for numerical inputs to support foundry's new input styles. (up down arrows)
 # v0.8.1
 ## major
 

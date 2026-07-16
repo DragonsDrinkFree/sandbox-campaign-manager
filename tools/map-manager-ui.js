@@ -863,7 +863,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
     </div>
     <div class="cm-config-row">
       <label>Region Outline Width</label>
-      <input type="number" id="dlg-region-line-width" min="1" max="40" value="${data.regionLineWidth ?? 12}" style="width:44px"> px
+      <input type="number" id="dlg-region-line-width" min="1" max="40" value="${data.regionLineWidth ?? 12}" style="width:60px"> px
     </div>
   ` : "";
 
@@ -1019,7 +1019,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
     <div class="cm-config-section-title">${game.i18n.localize("CM.Config.MovementCost")}</div>
     <div class="cm-config-row"><label>${game.i18n.localize("CM.Config.MovementCost")}</label>
       <input id="dlg-movement-cost" type="number" min="0" step="0.5"
-        value="${data.movementCost ?? 1}" style="width:44px"
+        value="${data.movementCost ?? 1}" style="width:60px"
         title="${game.i18n.localize("CM.Config.MovementCostTitle")}">
     </div>
     <div class="cm-config-section-title">Overland Vision</div>
