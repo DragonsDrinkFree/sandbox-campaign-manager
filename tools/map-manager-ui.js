@@ -861,6 +861,10 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
     <div class="cm-config-section-title">
       ${game.i18n.localize("CM.Config.BasicSettings")} ${_infoBadge("dlg-basic-info-btn")}
     </div>
+    <div class="cm-config-row">
+      <label>Region Outline Width</label>
+      <input type="number" id="dlg-region-line-width" min="1" max="40" value="${data.regionLineWidth ?? 12}" style="width:44px"> px
+    </div>
   ` : "";
 
   const journalSection = isMapLevel ? `
@@ -871,9 +875,9 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
         <div class="cm-journal-picker-row">
           <input id="dlg-hex-journal-uuid" type="text" placeholder="JournalEntry.XXXXXXXX"
             value="${escHtml(data.hexJournalId ?? '')}">
-          <button id="dlg-hex-journal-browse" class="cm-journal-pick-btn"
+          <button id="dlg-hex-journal-browse" class="cm-journal-pick-btn" type="button"
             title="Browse journals"><i class="fa-solid fa-magnifying-glass"></i></button>
-          <button id="dlg-hex-journal-new" class="cm-journal-pick-btn cm-journal-pick-btn--new"
+          <button id="dlg-hex-journal-new" class="cm-journal-pick-btn cm-journal-pick-btn--new" type="button"
             title="Create new journal"><i class="fa-solid fa-plus"></i></button>
         </div>
         <span id="dlg-hex-journal-name" class="cm-journal-resolve"></span>
@@ -1114,6 +1118,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
               });
             const result = { data: { tags: tList, encounters } };
             if (isMapLevel) {
+              result.data.regionLineWidth = Math.max(1, Math.min(40, parseInt(el.querySelector("#dlg-region-line-width")?.value) || 12));
               const journalUuid = el.querySelector("#dlg-hex-journal-uuid")?.value.trim();
               if (journalUuid) result.data.hexJournalId = journalUuid;
               else delete result.data.hexJournalId;
