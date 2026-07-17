@@ -414,6 +414,7 @@ export function startEncounterWatcher(deps) {
     const prevTime       = worldTime - delta;
 
     const turnCrossed  = _crossedTurnTime(prevTime, worldTime, secsPerTurn);
+    const currentTurn  = Math.floor(worldTime / secsPerTurn);
     const isExploration = deps.getSceneSettings?.()?.sceneType === "exploration";
 
     // Tracker is now world-time-derived; we just notify listeners on each turn
@@ -447,9 +448,9 @@ export function startEncounterWatcher(deps) {
           await rollEncounterCheck(enc, ctx, resolved.subtables ?? []);
         }
       } else if (ev === "turn") {
-        if (trackerCount !== null) {
+        if (turnCrossed) {
           const freq = enc.frequency ?? 1;
-          if (trackerCount % freq === 0) {
+          if (currentTurn % freq === 0) {
             await rollEncounterCheck(enc, ctx, resolved.subtables ?? []);
           }
         }
