@@ -5,6 +5,8 @@
 - Expanded Input boxes for numerical inputs to support foundry's new input styles. (up down arrows)
 - Tweaked Movement limit displays to not display decimals (prevents movement displays such as 20.2348187193)
 - Fixed TrackerCount reference error.
+- Fixed Bug where non-GM users were able to open the campaign Manager.
+
 # v0.8.1
 ## major
 

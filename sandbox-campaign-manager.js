@@ -212,6 +212,7 @@ Hooks.once("init", () => {
   game.keybindings.register(MODULE_ID, "toggleCampaignOverview", {
     name: "CM.Keybinding.ToggleCampaignOverview",
     editable: [{ key: "KeyF", modifiers: ["Control"] }],
+    restricted: true,
     onDown: () => { toggleCampaignOverview(); return true; },
   });
   game.keybindings.register(MODULE_ID, "toggleMapManager", {

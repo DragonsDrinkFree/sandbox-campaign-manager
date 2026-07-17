@@ -1852,7 +1852,7 @@ function _pmOpenConfigDialog() {
     <div class="cm-cfg-section">
       <div class="cm-cfg-section-hdr">
         <span>${game.i18n.localize("CM.PartyConfig.PartyRest")}</span>
-        <span class="cm-cfg-hint">Actions triggered by the Rest button</span>
+        <span class="cm-cfg-hint">Actions triggered by the Refresh Movement button</span>
       </div>
       <label class="cm-cfg-label-color-row">
         <input type="checkbox" id="cm-cfg-rest-movement" ${restRestoresMovement ? "checked" : ""} />
