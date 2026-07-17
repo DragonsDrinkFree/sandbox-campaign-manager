@@ -26,6 +26,7 @@ import {
   onUpdateWorldTimeExploration,
   isInCombatMode,
   setCombatMode,
+  fmtExplDist,
 } from "./tools/exploration-manager.js";
 import {
   initExplorationPainter, destroyExplorationPainter,
@@ -585,9 +586,9 @@ Hooks.on("refreshToken", (token) => {
     const afterRemaining = isInCombatMode()
       ? (budgetMax - dist)
       : budgetRemaining;
-    hud.textContent = `(${Math.round(afterRemaining)}/${budgetMax})`;
+    hud.textContent = `(${Math.round(afterRemaining)}/${fmtExplDist(budgetMax)})`;
   } else {
-    hud.textContent = `−${dist} ft`;
+    hud.textContent = `−${fmtExplDist(dist)} ft`;
   }
 
   // Draw drag line
@@ -1041,14 +1042,14 @@ Hooks.on("preUpdateToken", (tokenDoc, changes) => {
         if (entry.max > 0 && newUsed > entry.max) {
           if (game.user.isGM) {
             const label     = game.i18n.localize("CM.ExplorationMovement.WarningTitle");
-            const remaining = Math.max(0, entry.max - entry.used);
+            const remaining = fmtExplDist(Math.max(0, entry.max - entry.used));
             const key       = foundry.utils.randomID(8);
             _explPendingMoves.set(key, { tokenId: tokenDoc.id, changes: { x: changes.x, y: changes.y } });
             ChatMessage.create({
               content: `<div style="border:1px solid #a06020;border-radius:6px;padding:6px 10px;background:#1a1000;font-size:12px;line-height:1.8;color:#aaa;">
                 <b style="color:#e8a040;">${label}</b>
                 <div><span style="color:#666;">${game.i18n.localize("CM.Movement.Token")}</span> ${tokenDoc.name}
-                  &nbsp;·&nbsp; <span style="color:#666;">${game.i18n.localize("CM.Movement.Cost")}</span> <b style="color:#ccc;">${dist}</b>
+                  &nbsp;·&nbsp; <span style="color:#666;">${game.i18n.localize("CM.Movement.Cost")}</span> <b style="color:#ccc;">${fmtExplDist(dist)}</b>
                   &nbsp;·&nbsp; <span style="color:#666;">${game.i18n.localize("CM.Movement.Remaining")}</span> <b style="color:#ccc;">${remaining}</b>
                 </div>
                 <div style="display:flex;gap:6px;margin-top:5px;">

@@ -290,6 +290,17 @@ function _getExplMax(actor) {
   return base;
 }
 
+/**
+ * Display-only rounding for an exploration-movement distance. On gridless
+ * scenes measurePath()/measureMovementPath() return continuous floats (e.g.
+ * 20.22342790980234); the underlying values keep full precision for cap/clamp
+ * math (see deductExplMovement, preUpdateToken's hard-cap check) — this is
+ * only for turning a distance into text.
+ */
+export function fmtExplDist(n) {
+  return Math.round(n);
+}
+
 export function resolveExplMax(actorId) {
   const entry = getExplMovementEntry(actorId);
   if (entry.max === 0) {

@@ -12,7 +12,7 @@ import {
 } from "./party-manager.js";
 import {
   getPartyExplorationStats, getExplorationMovementType, isInCombatMode, invalidateExplMax,
-  getExplMovementEntry, setExplMovementEntry,
+  getExplMovementEntry, setExplMovementEntry, fmtExplDist,
 } from "./exploration-manager.js";
 
 // ── Party tab ─────────────────────────────────────────────────────────────────
@@ -408,9 +408,9 @@ function _pmRenderToken() {
             }).filter(Boolean).join("\n");
           }
         } else if (f.id === "exploration") {
-          if (isTrackedExploration && explStats) valStr = `${explStats.remaining} / ${explStats.max}`;
+          if (isTrackedExploration && explStats) valStr = `${fmtExplDist(explStats.remaining)} / ${fmtExplDist(explStats.max)}`;
           if (explStats?.members?.length)
-            dotTip = explStats.members.map(m => `${m.name}: ${Math.max(0, m.max - m.used)}/${m.max}`).join("\n");
+            dotTip = explStats.members.map(m => `${m.name}: ${fmtExplDist(Math.max(0, m.max - m.used))}/${fmtExplDist(m.max)}`).join("\n");
         } else if (f.id === "combat") {
           dotTip = (party?.members ?? []).map(id => {
             const a = game.actors.get(id);
