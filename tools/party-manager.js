@@ -40,9 +40,8 @@
      exploredBonusActive: boolean | undefined,
                                      // party-wide "Toggle Explored" terrain-speed
                                      // bonus. When true, every member's exploration
-                                     // movement is scaled by their mode's configured
-                                     // multiplier (partyConfig.explorationMultiplier /
-                                     // explorationMultiplierMount). Absent → false.
+                                     // movement is scaled by the party-level
+                                     // partyConfig.explorationMultiplier. Absent → false.
                                      //
                                      // All of the above are optional and absent
                                      // on parties created before each field
@@ -108,6 +107,88 @@ function _evalActorFormula(actor, formula) {
     const result = Function(`"use strict"; return (${expr})`)();
     return typeof result === "number" && isFinite(result) ? result : null;
   } catch { return null; }
+}
+
+// ── Movement configuration (per actor type) ─────────────────────────────────
+// Movement formulas are configured per actor type (Character/NPC/Vehicle/…),
+// stored on partyConfig.movementByType. The three reserved movement fields
+// below exist for every type; anything else on partyConfig.derivedFields is a
+// custom "Derived Resource" (party-level, type-agnostic).
+
+export const MOVEMENT_FIELD_IDS = new Set(["overland", "exploration", "combat"]);
+export const MOVEMENT_FIELD_DEFAULTS = [
+  { id: "overland",    label: "Overland Movement",    color: "#8899bb", path: "", derivation: "lowest" },
+  { id: "exploration", label: "Exploration Movement", color: "#8899bb", path: "", derivation: "lowest" },
+  { id: "combat",      label: "Combat Movement",      color: "#8899bb", path: "", derivation: "lowest" },
+];
+
+/** All actor subtypes the active system/modules define, minus the internal "base" type, sorted by localized label. */
+export function enumerateActorTypes() {
+  const base = CONST.BASE_DOCUMENT_TYPE;
+  return (Actor.TYPES ?? []).filter(t => t !== base)
+    .sort((a, b) => actorTypeLabel(a).localeCompare(actorTypeLabel(b), game.i18n?.lang));
+}
+
+/** Localized label for an actor subtype, falling back to the raw type key (mirrors core's createDialog). */
+export function actorTypeLabel(type) {
+  const key = CONFIG.Actor?.typeLabels?.[type];
+  return key && game.i18n?.has(key) ? game.i18n.localize(key) : type;
+}
+
+/**
+ * The per-actor-type movement map. Returns cfg.movementByType when present;
+ * otherwise synthesizes a legacy map from the old Standard derivedFields so
+ * pre-migration worlds keep resolving exactly as before.
+ */
+export function getMovementByType(cfg) {
+  return cfg?.movementByType ?? _synthesizeLegacyMovementByType(cfg);
+}
+
+// ── LEGACY MOVEMENT MIGRATION fallback — remove in a future patch ────────────
+// Before a world has been migrated to movementByType, seed every actor type
+// from the old Standard `derivedFields` movement rows so movement resolves
+// identically to the pre-per-type behaviour. Delete this function (and its one
+// caller in getMovementByType above) once all worlds have migrated.
+function _synthesizeLegacyMovementByType(cfg) {
+  const legacy = (cfg?.derivedFields ?? []).filter(f => MOVEMENT_FIELD_IDS.has(f.id));
+  const fields = MOVEMENT_FIELD_DEFAULTS.map(def => ({ ...def, ...(legacy.find(f => f.id === def.id) ?? {}) }));
+  const map = {};
+  for (const type of enumerateActorTypes()) map[type] = { fields: foundry.utils.deepClone(fields) };
+  return map;
+}
+// ── END LEGACY MOVEMENT MIGRATION fallback ───────────────────────────────────
+
+/** A type's movement fields merged over the reserved defaults, preserving order (overland, exploration, combat). */
+export function movementFieldsForType(cfg, type) {
+  const saved = getMovementByType(cfg)?.[type]?.fields ?? [];
+  return MOVEMENT_FIELD_DEFAULTS.map(def => {
+    const found = saved.find(f => f.id === def.id);
+    return found ? { ...def, ...found } : { ...def };
+  });
+}
+
+/**
+ * Resolve a movement field (overland/exploration/combat) for one actor, using
+ * that actor's TYPE config formula read off the actor's own sheet. Returns a
+ * Number, or null when no path is configured or the actor is missing.
+ */
+export function resolveMovementField(cfg, actor, fieldId) {
+  if (!actor) return null;
+  const field = movementFieldsForType(cfg, actor.type).find(f => f.id === fieldId);
+  const path  = field?.path?.trim();
+  if (!path) return null;
+  const v = getActorStat(actor, path);
+  return v != null ? Number(v) : null;
+}
+
+/** Derivation used to aggregate a movement field across the party — from the party-token actor's type config, else "lowest". */
+export function aggregationDerivation(cfg, party, fieldId) {
+  const tokenActor = party?.partyTokenId ? game.actors.get(party.partyTokenId) : null;
+  if (tokenActor) {
+    const field = movementFieldsForType(cfg, tokenActor.type).find(f => f.id === fieldId);
+    if (field?.derivation) return field.derivation;
+  }
+  return "lowest";
 }
 
 /**

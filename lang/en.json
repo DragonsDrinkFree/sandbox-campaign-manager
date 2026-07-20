@@ -7,6 +7,9 @@
       "MinutesPerTurn": "Minutes Per Turn",
       "MinutesPerTurnHint": "Number of in-game minutes per exploration turn. Used by turn-based encounter checks in exploration scenes.",
       "CampaignConfiguration": "Campaign Configuration",
+      "PartyConfiguration": "Party Configuration",
+      "PartyConfigurationLabel": "Configure",
+      "PartyConfigurationHint": "Configure party tracked fields, derived resources, movement calculations, and refresh actions.",
       "ResetCampaignOverviewPositionName": "Reset Campaign Overview Position",
       "ResetCampaignOverviewPositionLabel": "Reset Position",
       "ResetCampaignOverviewPositionHint": "Snaps the Campaign Overview window back to its default position and size. Use this if the window has been dragged off-screen or otherwise become unreachable.",
@@ -389,6 +392,7 @@
       "MaxColor": "Max colour",
       "Label": "Label",
       "DotPath": "dot.path",
+      "MovementDotPath": "system.dot.path",
       "BrowseAttributes": "Browse token attributes",
       "MaxPath": "max path",
       "ShowPercent": "Show %",
@@ -417,8 +421,20 @@
       "MovementStandard": "Standard",
       "MovementMount": "Mount/Vehicle",
       "MovementMountHint": "Used when a member's or the party token's Movement Mode is set to Mount. The fixed-maximum override here is independent of the Standard tab's.",
-      "ExploredMultiplier": "Previously Explored Multiplier — scales this tab's exploration budget while \"Toggle Explored\" is active on the party token.",
-      "ExploredMultiplierLabel": "Movement Multiplier for Previously Explored Areas:"
+      "ExploredMultiplier": "Previously Explored Multiplier — scales the party's exploration budget while \"Toggle Explored\" is active on the party token.",
+      "ExploredMultiplierLabel": "Movement Multiplier for Previously Explored Areas:",
+      "MovementHint": "Movement formulas per actor type — resolved automatically from each member's (or their mount's) actor type.",
+      "NoActorTypes": "No actor types found.",
+      "FixedMaxOverrides": "Fixed Maximum Override (uses the value set on the Party tab instead of the formula):"
+    },
+    "MovementMigration": {
+      "Title": "Movement Configuration Update",
+      "Intro": "Movement is now configured per actor type. Choose how to seed each type's movement formulas from your previous configuration — you can fine-tune any of them afterward in Party Configuration.",
+      "SeedStandard": "From Standard",
+      "SeedMount": "From Mount/Vehicle",
+      "SeedBlank": "Blank",
+      "Migrate": "Apply",
+      "Skip": "Skip"
     }
   }
 }

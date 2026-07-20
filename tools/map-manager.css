@@ -2909,22 +2909,82 @@
   align-self: center;
 }
 
-/* ── Movement Configuration — Standard/Mount tabs ── */
-.cm-cfg-movement-tabs { margin-bottom: 4px; }
-.cm-cfg-override-mount-group {
+/* ── Movement Configuration — per-actor-type list + panels ── */
+.cm-cfg-movement-layout {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+.cm-cfg-movement-typelist {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 0 0 120px;
+  max-height: 220px;
+  overflow-y: auto;
+  border-right: 1px solid #2a2a2a;
+  padding-right: 6px;
+}
+.cm-cfg-type-tab {
+  background: none;
+  border: 1px solid transparent;
+  color: #888;
+  cursor: pointer;
+  text-align: left;
+  padding: 4px 8px;
+  font-size: 12px;
+  border-radius: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: color 0.15s, background 0.15s;
+}
+.cm-cfg-type-tab:hover { color: #ccc; background: #1a1a1a; }
+.cm-cfg-type-tab.active {
+  background: #111;
+  border-color: #333;
+  color: #ccc;
+}
+.cm-cfg-movement-panels { flex: 1; min-width: 0; }
+
+/* Party-level fixed-max overrides + explored multiplier, shared across types. */
+.cm-cfg-movement-shared {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid #2a2a2a;
+}
+.cm-cfg-shared-label {
+  font-size: 11px;
+  color: #999;
+  margin-bottom: 4px;
+}
+.cm-cfg-shared-ovrs {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.cm-cfg-shared-ovr {
   display: flex;
   align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
+  gap: 5px;
+  font-size: 11px;
+  color: #aaa;
+  cursor: pointer;
 }
-.cm-cfg-override-mount-val {
-  width: 62px;
+
+/* ── Movement config migration prompt (removable with the migration) ── */
+.cm-mig-intro { font-size: 12px; color: #bbb; line-height: 1.4; margin: 0 0 10px; }
+.cm-mig-list { display: flex; flex-direction: column; gap: 4px; max-height: 320px; overflow-y: auto; }
+.cm-mig-row { display: flex; align-items: center; gap: 8px; }
+.cm-mig-type { flex: 1; font-size: 12px; color: #ddd; }
+.cm-mig-src {
+  flex: 0 0 auto;
   background: #161616;
   border: 1px solid #333;
   color: #ccc;
   font-size: 11px;
   border-radius: 3px;
-  padding: 1px 4px;
+  padding: 2px 4px;
 }
 
 /* "Previously Explored" multiplier — own full-width row below the movement

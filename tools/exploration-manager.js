@@ -8,7 +8,7 @@
 
 import { MODULE_ID, getSceneSettings } from "./map-manager.js";
 import { escHtml, makeDraggable, safeFromUuid, uid, showInfoPopup } from "./utils.js";
-import { getActiveParty, getPartyConfig, getActorStat, isWalkingMode } from "./party-manager.js";
+import { getActiveParty, getPartyConfig, isWalkingMode, resolveMovementField, aggregationDerivation } from "./party-manager.js";
 import {
   EP,
   activatePainting, deactivatePainting,
@@ -260,31 +260,20 @@ function _getExplMax(actor) {
   const cfg   = getPartyConfig();
   const party = getActiveParty();
   const mode  = party?.movementModes?.[actor.id] ?? "walking";
-  const mounted = !isWalkingMode(mode);
+  // `mode` decides WHICH actor drives the stat: a mount's actor ID reads off
+  // that mount (falling back to `actor` for the party-token "mounted" sentinel),
+  // walking reads off the actor itself. The formula then comes from that
+  // driving actor's TYPE config (see resolveMovementField).
+  const statActor = isWalkingMode(mode) ? actor : (game.actors.get(mode) ?? actor);
   let base;
-  if (mounted) {
-    // `mode` holds the specific mount's actor ID (or the party token's binary
-    // "mounted" sentinel, which resolves no actor and falls back to `actor`
-    // itself) — the shared Mount formula path is read off that actor's sheet.
-    const statActor = game.actors.get(mode) ?? actor;
-    if (cfg.overrideExplorationMount && cfg.explorationMaxMount) base = Number(cfg.explorationMaxMount);
-    else {
-      const path = (cfg.derivedFieldsMount ?? []).find(f => f.id === "exploration")?.path?.trim();
-      base = path ? Number(getActorStat(statActor, path) ?? 0) : 0;
-    }
-  } else {
-    if (cfg.overrideExploration && cfg.explorationMax) base = Number(cfg.explorationMax);
-    else {
-      const path = (cfg.derivedFields ?? []).find(f => f.id === "exploration")?.path?.trim();
-      base = path ? Number(getActorStat(actor, path) ?? 0) : 0;
-    }
-  }
+  if (cfg.overrideExploration && cfg.explorationMax) base = Number(cfg.explorationMax);
+  else base = resolveMovementField(cfg, statActor, "exploration") ?? 0;
   // "Previously Explored" terrain bonus — a party-wide toggle that scales the
   // budget on top of whatever base resolved above (override or derived). The
   // matching `used` value is scaled once at toggle time (see
   // _pmToggleExploredBonus in co-party.js), so remaining stays proportional.
   if (party?.exploredBonusActive) {
-    const multiplier = Number(mounted ? cfg.explorationMultiplierMount : cfg.explorationMultiplier) || 1;
+    const multiplier = Number(cfg.explorationMultiplier) || 1;
     base *= multiplier;
   }
   return base;
@@ -336,9 +325,7 @@ function _derive(values, mode) {
 export function getPartyExplorationStats(party) {
   if (!party) return { max: 0, used: 0, mode: "lowest", members: [] };
   const cfg = getPartyConfig();
-  const derivedFields = cfg.derivedFields ?? [];
-  const explField = derivedFields.find(f => f.id === "exploration") ?? { derivation: "lowest" };
-  const mode = explField.derivation ?? "lowest";
+  const mode = aggregationDerivation(cfg, party, "exploration");
 
   const members = (party.members ?? []).map(id => {
     const actor = game.actors.get(id);

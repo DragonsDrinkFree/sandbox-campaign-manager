@@ -21,7 +21,7 @@ import {
   locRefreshDisplay, locCloseHexPicker,
 } from "./co-location.js";
 import {
-  renderPartyTab, pmRender, setupPartyHooks, teardownPartyHooks,
+  renderPartyTab, pmRender, setupPartyHooks, teardownPartyHooks, _pmOpenConfigDialog,
 } from "./co-party.js";
 import { getExplorationConfig, getZones, getRooms, isInCombatMode } from "./exploration-manager.js";
 import { renderCombatTab, setupCombatHooks, teardownCombatHooks } from "./co-combat.js";
@@ -52,6 +52,19 @@ export class CampaignConfigApp extends FormApplication {
     return foundry.utils.mergeObject(super.defaultOptions, { title: "Campaign Configuration" });
   }
   render() { _openConfig(); return this; }
+  async _updateObject() {}
+  getData() { return {}; }
+}
+
+// Party Manager Configuration, surfaced as its own Game Settings menu entry.
+// Same shim pattern as CampaignConfigApp — render() opens the party config
+// DialogV2 (which edits the global partyConfig setting, no active party
+// needed) and returns without rendering a form of its own.
+export class PartyConfigApp extends FormApplication {
+  static get defaultOptions() {
+    return foundry.utils.mergeObject(super.defaultOptions, { title: "Party Manager Configuration" });
+  }
+  render() { _pmOpenConfigDialog(); return this; }
   async _updateObject() {}
   getData() { return {}; }
 }

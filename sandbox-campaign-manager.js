@@ -3,15 +3,16 @@
    FoundryVTT V13 — Entry point
    ============================================================ */
 
-import { refreshCampaignOverview, rerenderCampaignOverview, toggleCampaignOverview, closeCampaignOverview, CampaignConfigApp, ResetCampaignOverviewPositionApp } from "./tools/campaign-overview.js";
+import { refreshCampaignOverview, rerenderCampaignOverview, toggleCampaignOverview, closeCampaignOverview, CampaignConfigApp, PartyConfigApp, ResetCampaignOverviewPositionApp } from "./tools/campaign-overview.js";
 import { addSessionNote, getActiveSession } from "./tools/co-sessions.js";
 import { startTracker, stopTracker }                     from "./tools/token-tracker.js";
 import { toggleMapManagerUI, refreshPanelLists, closeMapManagerUI,
          toggleTerrainVisibility, toggleRegionVisibility, toggleFogVisibility } from "./tools/map-manager-ui.js";
-import { getActiveParty, getActivePartyId, getParties, saveParties, getPartyConfig, getActorStat, isWalkingMode } from "./tools/party-manager.js";
+import { getActiveParty, getActivePartyId, getParties, saveParties, getPartyConfig, isWalkingMode, resolveMovementField } from "./tools/party-manager.js";
 import { startEncounterWatcher }                          from "./tools/encounter-manager.js";
 import { toggleEncountersPopup, closeEncountersPopup }   from "./tools/encounters-popup.js";
 import { runMigrationsIfNeeded }                          from "./tools/migrations.js";
+import { maybePromptMovementMigration }                  from "./tools/movement-config-migration.js";
 import { escHtml }                                        from "./tools/utils.js";
 import {
   toggleExplorationManagerUI, closeExplorationManagerUI,
@@ -148,6 +149,11 @@ Hooks.once("init", () => {
   game.settings.register(MODULE_ID, "onboardingVersion", {
     scope: "world", config: false, type: String, default: "",
   });
+  // LEGACY MOVEMENT MIGRATION — one-time "have we shown the wizard?" flag.
+  // Remove alongside tools/movement-config-migration.js in a future patch.
+  game.settings.register(MODULE_ID, "movementMigrationPrompted", {
+    scope: "world", config: false, type: Boolean, default: false,
+  });
   // Visible mirror of the onboarding dialog's "Don't show" checkbox. Toggling
   // this propagates to onboardingVersion via onChange, so the GM can flip
   // between seeing and not seeing the popup without waiting for a version bump.
@@ -194,6 +200,14 @@ Hooks.once("init", () => {
     hint:       "CM.CampaignOverview.ConfigureHint",
     icon:       "fa-solid fa-book-open",
     type:       CampaignConfigApp,
+    restricted: false,
+  });
+  game.settings.registerMenu(MODULE_ID, "partyConfiguration", {
+    name:       "CM.Settings.PartyConfiguration",
+    label:      "CM.Settings.PartyConfigurationLabel",
+    hint:       "CM.Settings.PartyConfigurationHint",
+    icon:       "fa-solid fa-users",
+    type:       PartyConfigApp,
     restricted: false,
   });
   // Escape hatch for a Campaign Overview window dragged out of the visible
@@ -466,6 +480,8 @@ Hooks.once("ready", async () => {
     if (stored !== ONBOARDING_VERSION) {
       _showOnboardingDialog();
     }
+    // One-time per-actor-type movement migration wizard (legacy — removable).
+    await maybePromptMovementMigration();
   }
   _prevActivePartyId = getActivePartyId();
   // syncExplorationTurnStart guards against pre-ready writes; call again now that game is ready
@@ -553,18 +569,12 @@ Hooks.on("refreshToken", (token) => {
   if (isInCombatMode()) {
     const cfg          = getPartyConfig();
     const mode         = getActiveParty()?.movementModes?.[actor.id] ?? "walking";
-    const mounted      = !isWalkingMode(mode);
-    const combatFields = mounted ? (cfg.derivedFieldsMount ?? []) : (cfg.derivedFields ?? []);
-    const combatField  = combatFields.find(f => f.id === "combat") ?? { path: "" };
-    const overrideOn   = mounted ? cfg.overrideCombatMount : cfg.overrideCombat;
-    const overrideVal  = mounted ? cfg.combatMaxMount      : cfg.combatMax;
-    // `mode` holds the specific mount's actor ID when mounted (or the party
-    // token's binary "mounted" sentinel, which resolves no actor and falls
-    // back to `actor` itself) — read the shared Mount formula off that actor.
-    const statActor    = mounted ? (game.actors.get(mode) ?? actor) : actor;
-    const rawMax       = overrideOn && overrideVal
-      ? Number(overrideVal)
-      : Number(getActorStat(statActor, combatField.path) ?? 0);
+    // `mode` decides which actor drives the stat (mount actor vs the actor
+    // itself); the combat formula comes from that actor's TYPE config.
+    const statActor    = isWalkingMode(mode) ? actor : (game.actors.get(mode) ?? actor);
+    const rawMax       = cfg.overrideCombat && cfg.combatMax
+      ? Number(cfg.combatMax)
+      : (resolveMovementField(cfg, statActor, "combat") ?? 0);
     budgetMax       = rawMax > 0 ? rawMax : null;
     budgetRemaining = budgetMax;   // no "used" tracking in combat mode
     wouldExceed     = false;
