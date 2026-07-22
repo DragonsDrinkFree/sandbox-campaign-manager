@@ -95,18 +95,6 @@ function _partyTabHTML() {
             <i id="cm-co-pm-merge-icon" class="fa-solid fa-compress" style="margin-right:4px;"></i>
             <span id="cm-co-pm-merge-label">Merge</span>
           </button>
-          <label id="cm-co-pm-overland-label" class="cm-pm-override-lbl" style="display:none;">
-            <span>${game.i18n.localize("CM.PartyManager.OverlandLabel")}</span>
-            <input type="number" id="cm-co-pm-overland-max" class="cm-pm-override-input" min="0" step="1" placeholder="—" />
-          </label>
-          <label id="cm-co-pm-exploration-label" class="cm-pm-override-lbl" style="display:none;">
-            <span>${game.i18n.localize("CM.PartyManager.ExplorationLabel")}</span>
-            <input type="number" id="cm-co-pm-exploration-max" class="cm-pm-override-input" min="0" step="1" placeholder="—" />
-          </label>
-          <label id="cm-co-pm-combat-label" class="cm-pm-override-lbl" style="display:none;">
-            <span>${game.i18n.localize("CM.PartyManager.CombatLabel")}</span>
-            <input type="number" id="cm-co-pm-combat-max" class="cm-pm-override-input" min="0" step="1" placeholder="—" />
-          </label>
         </div>
       </div>
     </div>`;
@@ -181,24 +169,6 @@ function _bindPartyTabEvents(panel) {
   });
 
   panel.addEventListener("change", async (e) => {
-    if (e.target.id === "cm-co-pm-overland-max") {
-      const cfg = foundry.utils.deepClone(getPartyConfig());
-      cfg.overlandMax = e.target.value;
-      await savePartyConfig(cfg);
-      return;
-    }
-    if (e.target.id === "cm-co-pm-exploration-max") {
-      const cfg = foundry.utils.deepClone(getPartyConfig());
-      cfg.explorationMax = e.target.value;
-      await savePartyConfig(cfg);
-      return;
-    }
-    if (e.target.id === "cm-co-pm-combat-max") {
-      const cfg = foundry.utils.deepClone(getPartyConfig());
-      cfg.combatMax = e.target.value;
-      await savePartyConfig(cfg);
-      return;
-    }
     // Movement Mode dropdown — member rows and the party token row.
     const sel = e.target.closest(".cm-pm-movement-mode[data-actorid]");
     if (sel) { await _pmSetMovementMode(sel.dataset.actorid, sel.value); return; }
@@ -266,7 +236,6 @@ function _pmRender() {
   _pmRefreshTimeSection();
   _pmRenderMembers();
   _pmRenderToken();
-  _pmRefreshRestControls();
   _pmRefreshMergeButton();
 }
 
@@ -354,8 +323,8 @@ function _pmRenderToken() {
   for (const def of _CO_PM_RESERVED_DERIVED_DEFAULTS) {
     let computed;
     if      (def.id === "overland")    computed = _pmComputeOverlandMax(party, cfg);
-    else if (def.id === "exploration") computed = (cfg.overrideExploration && cfg.explorationMax) ? Number(cfg.explorationMax) : _pmAggregateMovement(party, cfg, "exploration");
-    else /* combat */                  computed = (cfg.overrideCombat && cfg.combatMax) ? Number(cfg.combatMax) : _pmAggregateMovement(party, cfg, "combat");
+    else if (def.id === "exploration") computed = _pmAggregateMovement(party, cfg, "exploration");
+    else /* combat */                  computed = _pmAggregateMovement(party, cfg, "combat");
     if (computed != null) derived.push({ ...def, computed });
   }
   for (const f of (cfg.derivedFields ?? [])) {
@@ -447,35 +416,6 @@ function _pmRenderToken() {
   }
 
   zone.innerHTML = html;
-}
-
-function _pmRefreshRestControls() {
-  const panel = _pmPanel();
-  if (!panel) return;
-  const cfg = getPartyConfig();
-
-  const overlandLabel    = panel.querySelector("#cm-co-pm-overland-label");
-  const explorationLabel = panel.querySelector("#cm-co-pm-exploration-label");
-  const combatLabel      = panel.querySelector("#cm-co-pm-combat-label");
-  const overlandInput    = panel.querySelector("#cm-co-pm-overland-max");
-  const explorationInput = panel.querySelector("#cm-co-pm-exploration-max");
-  const combatInput      = panel.querySelector("#cm-co-pm-combat-max");
-
-  if (overlandLabel) {
-    overlandLabel.style.display = cfg.overrideOverland ? "" : "none";
-    if (cfg.overrideOverland && overlandInput && overlandInput !== document.activeElement)
-      overlandInput.value = cfg.overlandMax ?? "";
-  }
-  if (explorationLabel) {
-    explorationLabel.style.display = cfg.overrideExploration ? "" : "none";
-    if (cfg.overrideExploration && explorationInput && explorationInput !== document.activeElement)
-      explorationInput.value = cfg.explorationMax ?? "";
-  }
-  if (combatLabel) {
-    combatLabel.style.display = cfg.overrideCombat ? "" : "none";
-    if (cfg.overrideCombat && combatInput && combatInput !== document.activeElement)
-      combatInput.value = cfg.combatMax ?? "";
-  }
 }
 
 // Transient (not persisted) set of member actor IDs whose retainer row is
@@ -1025,11 +965,8 @@ async function _pmRefreshMovement() {
     let budget = null;
     if (movementType === "overland") {
       budget = _pmComputeOverlandMax(party, cfg);
-    } else if (movementType === "exploration" && cfg.overrideExploration && cfg.explorationMax) {
-      budget = Number(cfg.explorationMax);
-    } else if (movementType === "combat" && cfg.overrideCombat && cfg.combatMax) {
-      budget = Number(cfg.combatMax);
     } else if (movementType !== "untracked") {
+      // Per-type fixed-max overrides are applied inside resolveMovementField.
       budget = _pmAggregateMovement(party, cfg, movementType);
     }
     const parties = foundry.utils.deepClone(getParties());
@@ -1547,7 +1484,7 @@ export function setupPartyHooks() {
     if (!CO.visible || CO.activeTab !== "party") return;
     if (setting.key?.includes("activePartyId")) _pmRender();
     if (setting.key?.includes("parties") && !setting.key?.includes("activePartyId")) { _pmRenderSelector(); _pmRenderToken(); }
-    if (setting.key?.includes("partyConfig")) { _pmRefreshRestControls(); _pmRenderMembers(); _pmRenderToken(); }
+    if (setting.key?.includes("partyConfig")) { _pmRenderMembers(); _pmRenderToken(); }
     if (setting.key === `${MODULE_ID}.trackerActive`) {
       const btn = _pmPanel()?.querySelector("#cm-co-pm-tracker-btn");
       if (btn) btn.classList.toggle("active", !!setting.value);
@@ -1621,10 +1558,10 @@ function _pmAggregateMovement(party, cfg, fieldId) {
  * Overland movement is party-token-driven: when the token is Mounted the whole
  * party rides one conveyance (read the party-token actor via its own type's
  * overland formula); when Walking, aggregate every member via their own
- * actor-type overland formula. The fixed-max override is party-level.
+ * actor-type overland formula. Each type's fixed-max override (if set) is
+ * applied inside resolveMovementField.
  */
 function _pmComputeOverlandMax(party, cfg) {
-  if (cfg.overrideOverland && cfg.overlandMax) return Number(cfg.overlandMax);
   const tokenMode = party?.movementModes?.[party?.partyTokenId] ?? "walking";
   if (!isWalkingMode(tokenMode)) {
     const actor = party?.partyTokenId ? game.actors.get(party.partyTokenId) : null;
@@ -1819,16 +1756,33 @@ export function _pmOpenConfigDialog() {
   const restRestoresMovement = cfg.restRestoresMovement !== false;
   const actorTypes = enumerateActorTypes();
 
-  // Shared (party-level) fixed-max override checkbox — the numeric max itself is
-  // edited via the always-visible quick-edit inputs on the Party tab.
-  const _overrideCb = (id, checked) =>
-    `<input type="checkbox" id="cm-cfg-override-${id}" class="cm-cfg-override-cb" ${checked ? "checked" : ""} title="Fixed Maximum — overrides derived calculation" />`;
-  const _ovrLabel = id => _CO_PM_RESERVED_DERIVED_DEFAULTS.find(f => f.id === id)?.label ?? id;
+  // Per-row Fixed-Maximum override — a checkbox + inline max value, unique to
+  // each actor type × movement type. Read back per-row on save (no ids needed).
+  const _overrideInline = (field) => `<span class="cm-cfg-override-group" title="${game.i18n.localize("CM.PartyConfig.FixedMaxOverrides")}">
+    <input type="checkbox" class="cm-cfg-override-cb" ${field.override ? "checked" : ""} />
+    <input type="number" class="cm-cfg-override-val" placeholder="max" min="0" step="1" value="${field.max ?? ""}" />
+  </span>`;
   // "Previously Explored" terrain-bonus multiplier (party-level).
   const _multiplierRow = (id, value) => `<div class="cm-cfg-multiplier-row">
     <span class="cm-cfg-multiplier-label">${game.i18n.localize("CM.PartyConfig.ExploredMultiplierLabel")}</span>
     <input type="number" id="${id}" class="cm-cfg-multiplier-val" placeholder="×10" min="0" step="0.1"
            value="${value ?? ""}" title="${game.i18n.localize("CM.PartyConfig.ExploredMultiplier")}" />
+  </div>`;
+  // Column headers for the per-type movement table (flex layout mirrors a row);
+  // each labelled column carries an info pin with hover text.
+  const _hdrCell = (cls, key, tipKey) => `<span class="cm-cfg-col-hdr-cell ${cls}">
+    <span class="cm-cfg-col-hdr-txt">${game.i18n.localize(key)}</span>
+    <i class="fa-solid fa-circle-info cm-cfg-col-info" title="${game.i18n.localize(tipKey)}"></i>
+  </span>`;
+  const _movementColHeaders = `<div class="cm-cfg-movement-col-hdrs">
+    ${_hdrCell("cm-cfg-col-hdr-deriv", "CM.PartyConfig.ColParty", "CM.PartyConfig.ColPartyTip")}
+    <span class="cm-cfg-col-hdr-color"></span>
+    ${_hdrCell("cm-cfg-col-hdr-label", "CM.PartyConfig.ColMovementType", "CM.PartyConfig.ColMovementTypeTip")}
+    <div class="cm-cfg-col-hdr-paths">
+      ${_hdrCell("cm-cfg-col-hdr-path", "CM.PartyConfig.ColAttributePath", "CM.PartyConfig.ColAttributePathTip")}
+      <i class="fa-solid fa-eye cm-cfg-col-info cm-cfg-col-hdr-inspect" title="${game.i18n.localize("CM.PartyConfig.ColEyeTip")}"></i>
+    </div>
+    ${_hdrCell("cm-cfg-col-hdr-override", "CM.PartyConfig.ColOverride", "CM.PartyConfig.ColOverrideTip")}
   </div>`;
 
   const content = `<div class="cm-cfg-dialog">
@@ -1867,9 +1821,10 @@ export function _pmOpenConfigDialog() {
         <div class="cm-cfg-movement-panels">
           ${actorTypes.map((type, i) => {
             const fields = movementFieldsForType(cfg, type);
-            const row = id => _pmDerivedFieldRowHtml(fields.find(f => f.id === id), true, "", type);
+            const row = id => { const f = fields.find(x => x.id === id); return _pmDerivedFieldRowHtml(f, true, _overrideInline(f), type); };
             return `<div class="cm-cfg-movement-typepanel" data-movement-typepanel="${escHtml(type)}"${i === 0 ? "" : ' style="display:none"'}>
               <div class="cm-cfg-movement-table">
+                ${_movementColHeaders}
                 ${row("overland")}
                 ${row("exploration")}
                 ${row("combat")}
@@ -1879,12 +1834,6 @@ export function _pmOpenConfigDialog() {
         </div>
       </div>
       <div class="cm-cfg-movement-shared">
-        <div class="cm-cfg-shared-label">${game.i18n.localize("CM.PartyConfig.FixedMaxOverrides")}</div>
-        <div class="cm-cfg-shared-ovrs">
-          <label class="cm-cfg-shared-ovr">${_overrideCb("overland", cfg.overrideOverland)}<span>${_ovrLabel("overland")}</span></label>
-          <label class="cm-cfg-shared-ovr">${_overrideCb("exploration", cfg.overrideExploration)}<span>${_ovrLabel("exploration")}</span></label>
-          <label class="cm-cfg-shared-ovr">${_overrideCb("combat", cfg.overrideCombat)}<span>${_ovrLabel("combat")}</span></label>
-        </div>
         ${_multiplierRow("cm-cfg-explored-multiplier", cfg.explorationMultiplier)}
       </div>
     </div>
@@ -1919,7 +1868,7 @@ export function _pmOpenConfigDialog() {
   foundry.applications.api.DialogV2.wait({
     classes: ["cm-config-dialog-app"],
     window: { title: game.i18n.localize("CM.PartyConfig.Title"), resizable: true },
-    position: { width: 540 },
+    position: { width: 620 },
     content,
     rejectClose: false,
     buttons: [
@@ -1950,6 +1899,7 @@ export function _pmOpenConfigDialog() {
           const newDerived = [];
           const movementByType = {};
           root.querySelectorAll(".cm-cfg-derived-row").forEach(row => {
+            const type  = row.dataset.mode;
             const entry = {
               id:         row.dataset.id,
               derivation: row.querySelector(".cm-cfg-deriv").value,
@@ -1957,33 +1907,28 @@ export function _pmOpenConfigDialog() {
               color:      row.querySelector(".cm-cfg-color").value,
               path:       row.querySelector(".cm-cfg-path").value.trim(),
             };
-            const type = row.dataset.mode;
-            if (type) (movementByType[type] ??= { fields: [] }).fields.push(entry);
-            else newDerived.push(entry);
+            if (type) {
+              // Movement rows carry a per-actor-type × per-movement-type fixed-max override.
+              entry.override = row.querySelector(".cm-cfg-override-cb")?.checked ?? false;
+              entry.max      = row.querySelector(".cm-cfg-override-val")?.value.trim() ?? "";
+              (movementByType[type] ??= { fields: [] }).fields.push(entry);
+            } else {
+              newDerived.push(entry);
+            }
           });
           const labelColor              = root.querySelector("#cm-cfg-label-color")?.value ?? "#555555";
           const statFontSize            = parseInt(root.querySelector("#cm-cfg-stat-font-size")?.value) || 16;
           const restMacro               = root.querySelector("#cm-cfg-rest-macro")?.value.trim() ?? "";
           const restRestoresMovement    = root.querySelector("#cm-cfg-rest-movement")?.checked ?? true;
-          const overrideOverland        = root.querySelector("#cm-cfg-override-overland")?.checked ?? false;
-          const overrideExploration     = root.querySelector("#cm-cfg-override-exploration")?.checked ?? false;
-          const overrideCombat          = root.querySelector("#cm-cfg-override-combat")?.checked ?? false;
           const explorationMultiplier   = root.querySelector("#cm-cfg-explored-multiplier")?.value.trim() ?? "";
-          const existing = getPartyConfig();
           await savePartyConfig({
             trackedFields: newTracked, derivedFields: newDerived, movementByType,
             labelColor, statFontSize,
             restMacro, restRestoresMovement,
-            overrideOverland, overrideExploration, overrideCombat,
-            // Fixed maxima are edited via the Party-tab quick-edit inputs.
-            overlandMax:    existing.overlandMax    ?? "",
-            explorationMax: existing.explorationMax ?? "",
-            combatMax:      existing.combatMax      ?? "",
             explorationMultiplier,
           });
           _pmRenderMembers();
           _pmRenderToken();
-          _pmRefreshRestControls();
         },
       },
       {

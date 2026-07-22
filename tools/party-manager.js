@@ -151,7 +151,19 @@ export function getMovementByType(cfg) {
 // caller in getMovementByType above) once all worlds have migrated.
 function _synthesizeLegacyMovementByType(cfg) {
   const legacy = (cfg?.derivedFields ?? []).filter(f => MOVEMENT_FIELD_IDS.has(f.id));
-  const fields = MOVEMENT_FIELD_DEFAULTS.map(def => ({ ...def, ...(legacy.find(f => f.id === def.id) ?? {}) }));
+  // The old fixed-max override was party-level (one value applied to every
+  // actor), so fold it into every type's per-field override to preserve behaviour.
+  const legacyOvr = {
+    overland:    { override: !!cfg?.overrideOverland,    max: cfg?.overlandMax    ?? "" },
+    exploration: { override: !!cfg?.overrideExploration, max: cfg?.explorationMax ?? "" },
+    combat:      { override: !!cfg?.overrideCombat,      max: cfg?.combatMax      ?? "" },
+  };
+  const fields = MOVEMENT_FIELD_DEFAULTS.map(def => ({
+    ...def,
+    ...(legacy.find(f => f.id === def.id) ?? {}),
+    override: legacyOvr[def.id].override,
+    max:      legacyOvr[def.id].max,
+  }));
   const map = {};
   for (const type of enumerateActorTypes()) map[type] = { fields: foundry.utils.deepClone(fields) };
   return map;
@@ -168,14 +180,18 @@ export function movementFieldsForType(cfg, type) {
 }
 
 /**
- * Resolve a movement field (overland/exploration/combat) for one actor, using
- * that actor's TYPE config formula read off the actor's own sheet. Returns a
- * Number, or null when no path is configured or the actor is missing.
+ * Resolve a movement field (overland/exploration/combat) for one actor using
+ * that actor's TYPE config. A per-field Fixed-Maximum override (per actor type,
+ * per movement type) wins over the derived formula; otherwise the configured
+ * attribute path is read off the actor's own sheet. Returns a Number, or null
+ * when neither an override nor a path is configured, or the actor is missing.
  */
 export function resolveMovementField(cfg, actor, fieldId) {
   if (!actor) return null;
   const field = movementFieldsForType(cfg, actor.type).find(f => f.id === fieldId);
-  const path  = field?.path?.trim();
+  if (!field) return null;
+  if (field.override && field.max) return Number(field.max);
+  const path = field.path?.trim();
   if (!path) return null;
   const v = getActorStat(actor, path);
   return v != null ? Number(v) : null;

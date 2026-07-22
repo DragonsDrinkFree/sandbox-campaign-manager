@@ -2857,14 +2857,20 @@
   margin-bottom: 1px;
 }
 .cm-cfg-col-hdr-cell {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
   font-size: 9px;
   font-weight: 600;
   color: #666;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  white-space: nowrap;
+}
+.cm-cfg-col-hdr-txt {
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .cm-cfg-col-info {
   flex-shrink: 0;
@@ -2884,7 +2890,8 @@
 .cm-cfg-col-hdr-paths   { flex: 1; min-width: 0; display: flex; align-items: center; gap: 2px; }
 .cm-cfg-col-hdr-path    { flex: 1; min-width: 0; }
 .cm-cfg-col-hdr-inspect { width: 20px; flex-shrink: 0; }
-.cm-cfg-col-hdr-override { width: 14px; flex-shrink: 0; }
+/* Spans the whole override group (checkbox 14 + gap 4 + max input 48). */
+.cm-cfg-col-hdr-override { width: 66px; flex-shrink: 0; }
 .cm-cfg-movement-table .cm-cfg-derived-row {
   margin-bottom: 0;
 }
@@ -2909,10 +2916,10 @@
   align-self: center;
 }
 
-/* ── Movement Configuration — per-actor-type list + panels ── */
+/* ── Movement Configuration — per-actor-type folder tabs + panel ── */
 .cm-cfg-movement-layout {
   display: flex;
-  gap: 8px;
+  gap: 0;                 /* tabs sit flush against the panel spine */
   align-items: stretch;
 }
 .cm-cfg-movement-typelist {
@@ -2922,54 +2929,65 @@
   flex: 0 0 120px;
   max-height: 220px;
   overflow-y: auto;
-  border-right: 1px solid #2a2a2a;
-  padding-right: 6px;
 }
 .cm-cfg-type-tab {
-  background: none;
-  border: 1px solid transparent;
-  color: #888;
+  background: #161616;
+  border: 1px solid #333;
+  color: #999;
   cursor: pointer;
   text-align: left;
-  padding: 4px 8px;
+  padding: 5px 8px;
   font-size: 12px;
-  border-radius: 4px;
+  border-radius: 4px 0 0 4px;   /* folder tab — opens toward the panel */
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  transition: color 0.15s, background 0.15s;
+  position: relative;
+  transition: color 0.15s, background 0.15s, border-color 0.15s;
 }
-.cm-cfg-type-tab:hover { color: #ccc; background: #1a1a1a; }
+.cm-cfg-type-tab:hover { color: #ccc; background: #1e1e1e; border-color: #555; }
+/* Selected type — a solid gold blade that bleeds into the panel (its gold body
+   rides above the panel's left border via z-index, hiding the seam). */
 .cm-cfg-type-tab.active {
-  background: #111;
-  border-color: #333;
-  color: #ccc;
+  background: #e0b030;
+  border-color: #e0b030;
+  color: #1a1a1a;
+  font-weight: 600;
+  z-index: 2;
 }
-.cm-cfg-movement-panels { flex: 1; min-width: 0; }
+.cm-cfg-movement-panels {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid #e0b030;      /* full gold outline on the content section */
+  border-radius: 0 6px 6px 0;     /* straight left "spine", rounded free edge */
+  padding: 8px;
+  margin-left: -1px;              /* tuck under the tabs so the active tab bleeds in */
+  position: relative;
+  z-index: 1;
+}
 
-/* Party-level fixed-max overrides + explored multiplier, shared across types. */
+/* Per-row Fixed-Maximum override (checkbox + inline max) inside each movement row. */
+.cm-cfg-override-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.cm-cfg-override-val {
+  width: 48px;
+  background: #161616;
+  border: 1px solid #333;
+  color: #ccc;
+  font-size: 11px;
+  border-radius: 3px;
+  padding: 1px 4px;
+}
+
+/* Party-level explored multiplier, below the per-type panels. */
 .cm-cfg-movement-shared {
   margin-top: 8px;
   padding-top: 6px;
   border-top: 1px solid #2a2a2a;
-}
-.cm-cfg-shared-label {
-  font-size: 11px;
-  color: #999;
-  margin-bottom: 4px;
-}
-.cm-cfg-shared-ovrs {
-  display: flex;
-  gap: 14px;
-  flex-wrap: wrap;
-}
-.cm-cfg-shared-ovr {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 11px;
-  color: #aaa;
-  cursor: pointer;
 }
 
 /* ── Movement config migration prompt (removable with the migration) ── */

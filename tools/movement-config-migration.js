@@ -45,9 +45,18 @@ export async function maybePromptMovementMigration() {
   if (result !== null) await game.settings.set(MODULE_ID, "movementMigrationPrompted", true);
 }
 
-/** Merge a legacy field list over the reserved movement defaults (overland/exploration/combat). */
-function _seedFields(list) {
-  return MOVEMENT_FIELD_DEFAULTS.map(def => ({ ...def, ...((list ?? []).find(f => f.id === def.id) ?? {}) }));
+/**
+ * Merge a legacy field list over the reserved movement defaults, folding the
+ * legacy party-level fixed-max override (keyed by `ovr[fieldId] = {override, max}`)
+ * into each field's new per-field override.
+ */
+function _seedFields(list, ovr) {
+  return MOVEMENT_FIELD_DEFAULTS.map(def => ({
+    ...def,
+    ...((list ?? []).find(f => f.id === def.id) ?? {}),
+    override: ovr?.[def.id]?.override ?? false,
+    max:      ovr?.[def.id]?.max ?? "",
+  }));
 }
 
 /**
@@ -87,6 +96,16 @@ export async function promptMovementConfigMigration() {
         label: game.i18n.localize("CM.MovementMigration.Migrate"),
         default: true,
         callback: async (event, button, dialog) => {
+          const stdOvr = {
+            overland:    { override: !!cfg.overrideOverland,    max: cfg.overlandMax    ?? "" },
+            exploration: { override: !!cfg.overrideExploration, max: cfg.explorationMax ?? "" },
+            combat:      { override: !!cfg.overrideCombat,      max: cfg.combatMax      ?? "" },
+          };
+          const mntOvr = {
+            overland:    { override: !!cfg.overrideOverlandMount,    max: cfg.overlandMaxMount    ?? "" },
+            exploration: { override: !!cfg.overrideExplorationMount, max: cfg.explorationMaxMount ?? "" },
+            combat:      { override: !!cfg.overrideCombatMount,      max: cfg.combatMaxMount      ?? "" },
+          };
           const movementByType = {};
           for (const sel of dialog.element.querySelectorAll(".cm-mig-src")) {
             const type = sel.dataset.type;
@@ -94,7 +113,8 @@ export async function promptMovementConfigMigration() {
             const list = src === "mount" ? cfg.derivedFieldsMount
                        : src === "blank" ? []
                        : cfg.derivedFields;
-            movementByType[type] = { fields: _seedFields(list) };
+            const ovr  = src === "mount" ? mntOvr : src === "blank" ? null : stdOvr;
+            movementByType[type] = { fields: _seedFields(list, ovr) };
           }
           const existing = getPartyConfig();
           await savePartyConfig({

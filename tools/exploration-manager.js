@@ -265,9 +265,8 @@ function _getExplMax(actor) {
   // walking reads off the actor itself. The formula then comes from that
   // driving actor's TYPE config (see resolveMovementField).
   const statActor = isWalkingMode(mode) ? actor : (game.actors.get(mode) ?? actor);
-  let base;
-  if (cfg.overrideExploration && cfg.explorationMax) base = Number(cfg.explorationMax);
-  else base = resolveMovementField(cfg, statActor, "exploration") ?? 0;
+  // Formula-vs-fixed-max is decided per actor type inside resolveMovementField.
+  let base = resolveMovementField(cfg, statActor, "exploration") ?? 0;
   // "Previously Explored" terrain bonus — a party-wide toggle that scales the
   // budget on top of whatever base resolved above (override or derived). The
   // matching `used` value is scaled once at toggle time (see
@@ -334,13 +333,10 @@ export function getPartyExplorationStats(party) {
     return { name: actor?.name ?? "?", used: entry.used, max };
   });
 
-  let partyMax;
-  if (cfg.overrideExploration && cfg.explorationMax) {
-    partyMax = Number(cfg.explorationMax);
-  } else {
-    const maxes = members.map(m => m.max).filter(v => v > 0);
-    partyMax = maxes.length ? _derive(maxes, mode) : 0;
-  }
+  // Each member's max already reflects its actor-type override (via _getExplMax
+  // → resolveMovementField); aggregate them by the party-token type's derivation.
+  const maxes = members.map(m => m.max).filter(v => v > 0);
+  const partyMax = maxes.length ? _derive(maxes, mode) : 0;
   // Party "used" is always the highest individual usage — one member moving
   // far advances the whole party's frontier regardless of derivation mode.
   const partyUsed = members.length ? Math.max(...members.map(m => m.used)) : 0;

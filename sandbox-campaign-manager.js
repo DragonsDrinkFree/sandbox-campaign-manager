@@ -570,11 +570,10 @@ Hooks.on("refreshToken", (token) => {
     const cfg          = getPartyConfig();
     const mode         = getActiveParty()?.movementModes?.[actor.id] ?? "walking";
     // `mode` decides which actor drives the stat (mount actor vs the actor
-    // itself); the combat formula comes from that actor's TYPE config.
+    // itself); the combat formula (or its per-type fixed-max override) comes
+    // from that actor's TYPE config via resolveMovementField.
     const statActor    = isWalkingMode(mode) ? actor : (game.actors.get(mode) ?? actor);
-    const rawMax       = cfg.overrideCombat && cfg.combatMax
-      ? Number(cfg.combatMax)
-      : (resolveMovementField(cfg, statActor, "combat") ?? 0);
+    const rawMax       = resolveMovementField(cfg, statActor, "combat") ?? 0;
     budgetMax       = rawMax > 0 ? rawMax : null;
     budgetRemaining = budgetMax;   // no "used" tracking in combat mode
     wouldExceed     = false;

@@ -425,7 +425,16 @@
       "ExploredMultiplierLabel": "Movement Multiplier for Previously Explored Areas:",
       "MovementHint": "Movement formulas per actor type — resolved automatically from each member's (or their mount's) actor type.",
       "NoActorTypes": "No actor types found.",
-      "FixedMaxOverrides": "Fixed Maximum Override (uses the value set on the Party tab instead of the formula):"
+      "FixedMaxOverrides": "Fixed Maximum — tick to use this fixed value instead of the derived attribute path.",
+      "ColParty": "Party",
+      "ColMovementType": "Movement Type",
+      "ColAttributePath": "Attribute Path",
+      "ColOverride": "Override",
+      "ColPartyTip": "Determines how the party token derives movement — whether it gains the lowest, highest, average, or total of all party members.",
+      "ColMovementTypeTip": "Label for the various movement types. Overland: hex / world-map movement. Exploration: dungeon / adventure-map movement. Combat: combat movement.",
+      "ColAttributePathTip": "The actor attribute path for pulling actor movement speeds. This field allows for formulas, such as (system.movement) * 3.",
+      "ColEyeTip": "Select a token and use this tool to browse attribute paths.",
+      "ColOverrideTip": "Manually set a movement value for an actor."
     },
     "MovementMigration": {
       "Title": "Movement Configuration Update",
