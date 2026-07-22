@@ -960,28 +960,24 @@ async function _pmRefreshMovement() {
     else ui.notifications.warn(game.i18n.format("CM.PartyManager.RestMacroNotFound", { name: cfg.restMacro }));
   }
 
-  if (cfg.restRestoresMovement !== false) {
-    const movementType = (getMapConfig() ?? {}).movementType ?? "untracked";
-    let budget = null;
-    if (movementType === "overland") {
-      budget = _pmComputeOverlandMax(party, cfg);
-    } else if (movementType !== "untracked") {
-      // Per-type fixed-max overrides are applied inside resolveMovementField.
-      budget = _pmAggregateMovement(party, cfg, movementType);
-    }
-    const parties = foundry.utils.deepClone(getParties());
-    if (!parties[party.id]) return;
-    parties[party.id].movementRemaining = budget;
-    await saveParties(parties);
-    Hooks.call("cm:partyRest", party.id);
-    _pmRenderToken();
-    ui.notifications.info(game.i18n.format("CM.PartyManager.RestSuccess", {
-      party: party.name,
-      budget: budget != null ? game.i18n.format("CM.PartyManager.RestBudget", { budget }) : "",
-    }));
-  } else {
-    ui.notifications.info(game.i18n.format("CM.PartyManager.RestSuccessNoBudget", { party: party.name }));
+  const movementType = (getMapConfig() ?? {}).movementType ?? "untracked";
+  let budget = null;
+  if (movementType === "overland") {
+    budget = _pmComputeOverlandMax(party, cfg);
+  } else if (movementType !== "untracked") {
+    // Per-type fixed-max overrides are applied inside resolveMovementField.
+    budget = _pmAggregateMovement(party, cfg, movementType);
   }
+  const parties = foundry.utils.deepClone(getParties());
+  if (!parties[party.id]) return;
+  parties[party.id].movementRemaining = budget;
+  await saveParties(parties);
+  Hooks.call("cm:partyRest", party.id);
+  _pmRenderToken();
+  ui.notifications.info(game.i18n.format("CM.PartyManager.RestSuccess", {
+    party: party.name,
+    budget: budget != null ? game.i18n.format("CM.PartyManager.RestBudget", { budget }) : "",
+  }));
 }
 
 /**
@@ -1753,7 +1749,6 @@ export function _pmOpenConfigDialog() {
     `<div class="cm-pm-empty" id="cm-cfg-tracked-empty">${game.i18n.localize("CM.PartyConfig.NoFields")}</div>`;
   const nonReservedDerived = (cfg.derivedFields ?? []).filter(f => !_CO_PM_RESERVED_DERIVED_IDS.has(f.id));
   const derivedHtml = nonReservedDerived.map(f => _pmDerivedFieldRowHtml(f, false)).join("");
-  const restRestoresMovement = cfg.restRestoresMovement !== false;
   const actorTypes = enumerateActorTypes();
 
   // Per-row Fixed-Maximum override — a checkbox + inline max value, unique to
@@ -1791,10 +1786,6 @@ export function _pmOpenConfigDialog() {
         <span>${game.i18n.localize("CM.PartyConfig.PartyRest")}</span>
         <span class="cm-cfg-hint">Actions triggered by the Refresh Movement button</span>
       </div>
-      <label class="cm-cfg-label-color-row">
-        <input type="checkbox" id="cm-cfg-rest-movement" ${restRestoresMovement ? "checked" : ""} />
-        <span>${game.i18n.localize("CM.PartyConfig.RestRestoresMovement")}</span>
-      </label>
       <div class="cm-cfg-rest-macro-row">
         <div class="cm-cfg-path-row">
           <span class="cm-cfg-field-label">${game.i18n.localize("CM.PartyConfig.RunOnRest")}</span>
@@ -1921,12 +1912,11 @@ export function _pmOpenConfigDialog() {
           const labelColor              = root.querySelector("#cm-cfg-label-color")?.value ?? "#555555";
           const statFontSize            = parseInt(root.querySelector("#cm-cfg-stat-font-size")?.value) || 16;
           const restMacro               = root.querySelector("#cm-cfg-rest-macro")?.value.trim() ?? "";
-          const restRestoresMovement    = root.querySelector("#cm-cfg-rest-movement")?.checked ?? true;
           const explorationMultiplier   = root.querySelector("#cm-cfg-explored-multiplier")?.value.trim() ?? "";
           await savePartyConfig({
             trackedFields: newTracked, derivedFields: newDerived, movementByType,
             labelColor, statFontSize,
-            restMacro, restRestoresMovement,
+            restMacro,
             explorationMultiplier,
           });
           _pmRenderMembers();
