@@ -13,7 +13,7 @@ import { startEncounterWatcher }                          from "./tools/encounte
 import { toggleEncountersPopup, closeEncountersPopup }   from "./tools/encounters-popup.js";
 import { runMigrationsIfNeeded }                          from "./tools/migrations.js";
 import { maybePromptMovementMigration }                  from "./tools/movement-config-migration.js";
-import { escHtml }                                        from "./tools/utils.js";
+import { showSetupWizard, SetupWizardApp }               from "./tools/setup-wizard.js";
 import {
   toggleExplorationManagerUI, closeExplorationManagerUI,
   getResolvedExplorationConfig, getZones, getRooms,
@@ -194,6 +194,14 @@ Hooks.once("init", () => {
     onChange: () => rerenderCampaignOverview(),
   });
   // ── Settings menus ───────────────────────────────────────────────────────────
+  game.settings.registerMenu(MODULE_ID, "setupWizard", {
+    name:       "CM.Settings.SetupWizardName",
+    label:      "CM.Settings.SetupWizardLabel",
+    hint:       "CM.Settings.SetupWizardHint",
+    icon:       "fa-solid fa-wand-magic-sparkles",
+    type:       SetupWizardApp,
+    restricted: false,
+  });
   game.settings.registerMenu(MODULE_ID, "campaignConfiguration", {
     name:       "CM.Settings.CampaignConfiguration",
     label:      "CM.CampaignOverview.ConfigureButton",
@@ -355,83 +363,8 @@ function _setTrackerActive(active) {
   if (active) _startTracker(); else stopTracker();
 }
 
-/** Create the Campaign Journal if missing. Returns the new journal's name, or null. */
-async function _ensureCampaignJournal() {
-  const existingId = game.settings.get(MODULE_ID, "campaignJournalId") ?? "";
-  if (existingId) return null;
-  const doc = await JournalEntry.create({ name: "Campaign Journal" });
-  if (!doc) return null;
-  await game.settings.set(MODULE_ID, "campaignJournalId", doc.id);
-  return doc.name;
-}
-
-/**
- * Build the checklist of setup items shown by the onboarding dialog. Each item
- * is always rendered; `verified` decides whether it gets the green check or the
- * red X. Add new items here as the module's required setup grows.
- */
-function _gatherOnboardingItems() {
-  const journalId = game.settings.get(MODULE_ID, "campaignJournalId") ?? "";
-  const journal   = journalId ? game.journal.get(journalId) : null;
-  return [
-    {
-      label:    game.i18n.localize("CM.Onboarding.ItemJournal"),
-      verified: !!journal,
-      hint:     journal
-        ? game.i18n.format("CM.Onboarding.ItemJournalConfigured", { name: journal.name })
-        : game.i18n.localize("CM.Onboarding.ItemJournalMissing"),
-    },
-  ];
-}
-
-function _onboardingItemHtml(item) {
-  const icon = item.verified
-    ? `<i class="fa-solid fa-circle-check cm-onb-ok" title="${game.i18n.localize("CM.Onboarding.Verified")}"></i>`
-    : `<i class="fa-solid fa-circle-xmark cm-onb-bad" title="${game.i18n.localize("CM.Onboarding.NeedsAttention")}"></i>`;
-  return `<li class="cm-onb-item">
-    ${icon}
-    <div class="cm-onb-item-body">
-      <div class="cm-onb-item-label">${escHtml(item.label)}</div>
-      <div class="cm-onb-item-hint">${item.hint}</div>
-    </div>
-  </li>`;
-}
-
-/**
- * Show the onboarding dialog. It pops every GM ready until the user ticks the
- * "Don't show again" checkbox — that writes the current ONBOARDING_VERSION,
- * which the ready-hook gate compares against. Bumping ONBOARDING_VERSION
- * resurrects the dialog once for users who previously dismissed it.
- */
-function _showOnboardingDialog() {
-  const items = _gatherOnboardingItems();
-  const itemsHtml = items.map(_onboardingItemHtml).join("");
-
-  new Dialog({
-    title: game.i18n.localize("CM.Onboarding.Title"),
-    content: `
-      <div class="cm-onboarding">
-        <p>${game.i18n.localize("CM.Onboarding.Welcome")}</p>
-        <ul class="cm-onb-list">${itemsHtml}</ul>
-        <label class="cm-onboarding-dontshow">
-          <input type="checkbox" name="cm-onb-dontshow">
-          ${game.i18n.localize("CM.Onboarding.DontShow")}
-        </label>
-      </div>`,
-    buttons: {
-      ok: { label: game.i18n.localize("CM.Onboarding.GotIt"), icon: '<i class="fa-solid fa-check"></i>' },
-    },
-    default: "ok",
-    close: (html) => {
-      // Reading the checkbox in close (rather than the button callback) means
-      // ticking-then-Escape silences the dialog the same as ticking-then-Got-It.
-      // Write through suppressOnboarding so the visible settings toggle mirrors
-      // the dismissal — its onChange cascades to onboardingVersion.
-      const checked = html.find('input[name="cm-onb-dontshow"]').is(":checked");
-      if (checked) game.settings.set(MODULE_ID, "suppressOnboarding", true);
-    },
-  }).render(true);
-}
+// Campaign Journal creation and the first-run experience now live in the Setup
+// Wizard (tools/setup-wizard.js) — ensureCampaignJournal / showSetupWizard.
 
 Hooks.once("ready", async () => {
   console.debug("SCM | Ready.");
@@ -472,13 +405,12 @@ Hooks.once("ready", async () => {
     if (game.settings.get(MODULE_ID, "suppressOnboarding") !== actuallySuppressed) {
       await game.settings.set(MODULE_ID, "suppressOnboarding", actuallySuppressed);
     }
-    // True first run = never dismissed AND no journal yet. Gate journal creation
-    // on this so we don't auto-recreate one the GM has since deleted.
-    if (stored === "" && (game.settings.get(MODULE_ID, "campaignJournalId") ?? "") === "") {
-      await _ensureCampaignJournal();
-    }
-    if (stored !== ONBOARDING_VERSION) {
-      _showOnboardingDialog();
+    // First-run (or after an ONBOARDING_VERSION bump) setup wizard — only the
+    // primary GM prompts, to avoid duplicate popups in multi-GM worlds. It
+    // handles Campaign Journal creation itself (Create button / Finish safety
+    // net), so there's no separate auto-create here.
+    if (stored !== ONBOARDING_VERSION && game.users.activeGM?.id === game.user.id) {
+      await showSetupWizard();
     }
     // One-time per-actor-type movement migration wizard (legacy — removable).
     await maybePromptMovementMigration();

@@ -1840,6 +1840,7 @@ export function _pmOpenConfigDialog() {
     <div class="cm-cfg-section">
       <div class="cm-cfg-section-hdr">
         <span>${game.i18n.localize("CM.PartyConfig.TrackedFields")}</span>
+        <i class="fa-solid fa-circle-info cm-cfg-col-info" title="${game.i18n.localize("CM.PartyConfig.TrackedFieldsTip")}"></i>
         <span class="cm-cfg-hint">Shown on each party member</span>
         <button type="button" id="cm-cfg-add-tracked" class="cm-cfg-add-btn" title="${game.i18n.localize("CM.PartyConfig.AddField")}"><i class="fa-solid fa-plus"></i></button>
       </div>
@@ -1858,6 +1859,7 @@ export function _pmOpenConfigDialog() {
     <div class="cm-cfg-section">
       <div class="cm-cfg-section-hdr">
         <span>${game.i18n.localize("CM.PartyManager.DerivedResources")}</span>
+        <i class="fa-solid fa-circle-info cm-cfg-col-info" title="${game.i18n.localize("CM.PartyConfig.DerivedResourcesTip")}"></i>
         <span class="cm-cfg-hint">Computed from all members · shown on party token</span>
         <button type="button" id="cm-cfg-add-derived" class="cm-cfg-add-btn" title="${game.i18n.localize("CM.PartyConfig.AddDerivedField")}"><i class="fa-solid fa-plus"></i></button>
       </div>
