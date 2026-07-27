@@ -32,8 +32,9 @@ export function toggleEncountersPopup(anchorEl) {
     ui.notifications.warn(game.i18n.localize("CM.Encounter.Popup.NoToken"));
     return;
   }
-  if (ctx.mode === "raw") _openRaw(anchorEl, ctx);
-  else                    _open(anchorEl, ctx);
+  if (ctx.mode === "disabled") _openDisabled(anchorEl);
+  else if (ctx.mode === "raw") _openRaw(anchorEl, ctx);
+  else                         _open(anchorEl, ctx);
 }
 
 export function closeEncountersPopup() {
@@ -83,6 +84,10 @@ function _resolveContext() {
   const sceneSettings = getSceneSettings();
   const sceneType     = sceneSettings?.sceneType;
 
+  // Map Manager not enabled on this scene — there is nothing to scope to. Point
+  // the GM at the scene-config checkbox that turns the feature on.
+  if (!sceneSettings?.enabled) return { mode: "disabled" };
+
   // Raw catalogue mode — exploration scenes with untracked movement don't have
   // a single "current location" to scope to. List every primary/secondary at
   // every level instead, grouped by Map / Zone / Location.
@@ -103,7 +108,7 @@ function _resolveContext() {
     const zoneName = zoneId ? (zones[zoneId]?.name ?? null) : null;
     const locationLabel = roomName ?? zoneName ?? "Unknown";
     return {
-      mode: "scoped", tokenDoc, resolved,
+      mode: "scoped", tokenDoc, resolved, sceneType: "exploration",
       ctx: { tokenName: tokenDoc.name, locationLabel },
     };
   }
@@ -113,12 +118,29 @@ function _resolveContext() {
   const off = canvas.grid.getOffset(c);
   const resolved = getResolvedConfig(off.i, off.j);
   return {
-    mode: "scoped", tokenDoc, resolved,
+    mode: "scoped", tokenDoc, resolved, sceneType: "overland",
     ctx: {
       tokenName: tokenDoc.name,
       locationLabel: resolved?.hexName || `[${off.i},${off.j}]`,
     },
   };
+}
+
+// ── Empty-state note ───────────────────────────────────────────────────────────
+
+/**
+ * Empty-list note shown when nothing is in scope. Beyond the short heading it
+ * points the GM at where encounters are configured — with map-type-specific
+ * terminology (Terrain/Regions for overland, Zones/Locations for exploration).
+ */
+function _emptyHtml(isExploration) {
+  const hintKey = isExploration
+    ? "CM.Encounter.Popup.NoEncountersHintExploration"
+    : "CM.Encounter.Popup.NoEncountersHintOverland";
+  return `<div class="cm-enc-popup-empty">
+    <div class="cm-enc-popup-empty-title">${escHtml(game.i18n.localize("CM.Encounter.Popup.NoEncounters"))}</div>
+    <div class="cm-enc-popup-empty-hint">${escHtml(game.i18n.localize(hintKey))}</div>
+  </div>`;
 }
 
 // ── Raw-mode context (untracked exploration) ─────────────────────────────────
@@ -233,7 +255,36 @@ function _rowHtml(enc, idx) {
     </div>`;
 }
 
-function _open(anchorEl, { resolved, ctx }) {
+/**
+ * Popup shown when the scene has no Map Manager configuration at all (the
+ * "Enable Map Manager" scene-config checkbox is unticked). No token/location
+ * scope applies — just explain how to turn the feature on.
+ */
+function _openDisabled(anchorEl) {
+  const el = document.createElement("div");
+  el.id = POPUP_ID;
+  el.className = "cm-enc-popup";
+  el.innerHTML = `
+    <div class="cm-enc-popup-header">
+      <span class="cm-enc-popup-loc">
+        <i class="fa-solid fa-eye"></i>
+        <b>${escHtml(game.i18n.localize("CM.Encounter.Popup.Title"))}</b>
+      </span>
+      <button class="cm-enc-popup-close" title="${escAttr(game.i18n.localize("CM.CampaignOverview.Close") || "Close")}">
+        <i class="fa-solid fa-xmark"></i>
+      </button>
+    </div>
+    <div class="cm-enc-popup-list">
+      <div class="cm-enc-popup-empty">
+        <div class="cm-enc-popup-empty-hint">${escHtml(game.i18n.localize("CM.Encounter.Popup.NotEnabled"))}</div>
+      </div>
+    </div>`;
+
+  _mountPopup(el, anchorEl);
+  el.querySelector(".cm-enc-popup-close")?.addEventListener("click", closeEncountersPopup);
+}
+
+function _open(anchorEl, { resolved, ctx, sceneType }) {
   const entries = [resolved?.primary, ...(resolved?.secondaries ?? [])].filter(Boolean);
   const subtables = resolved?.subtables ?? [];
 
@@ -253,7 +304,7 @@ function _open(anchorEl, { resolved, ctx }) {
     <div class="cm-enc-popup-list">
       ${entries.length
         ? entries.map(_rowHtml).join("")
-        : `<div class="cm-enc-popup-empty">${escHtml(game.i18n.localize("CM.Encounter.Popup.NoEncounters"))}</div>`}
+        : _emptyHtml(sceneType === "exploration")}
     </div>`;
 
   _mountPopup(el, anchorEl);
@@ -373,7 +424,7 @@ function _openRaw(anchorEl, raw) {
       <input class="cm-enc-popup-filter" type="text" placeholder="${escAttr(game.i18n.localize("CM.Encounter.Popup.Filter"))}">
     </div>
     <div class="cm-enc-popup-list">
-      ${sectionsHtml || `<div class="cm-enc-popup-empty">${escHtml(game.i18n.localize("CM.Encounter.Popup.NoEncounters"))}</div>`}
+      ${sectionsHtml || _emptyHtml(true)}
     </div>`;
 
   _mountPopup(el, anchorEl);

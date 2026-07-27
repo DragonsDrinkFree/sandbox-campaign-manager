@@ -77,11 +77,21 @@
   gap: 6px;
 }
 .cm-enc-popup-empty {
-  padding: 14px 8px;
+  padding: 14px 10px;
   text-align: center;
   color: #777;
   font-style: italic;
   font-size: 11px;
+}
+.cm-enc-popup-empty-title {
+  color: #c4c4c4;
+  margin-bottom: 8px;
+}
+.cm-enc-popup-empty-hint {
+  font-style: normal;
+  font-size: 10px;
+  line-height: 1.5;
+  color: #9a9a9a;
 }
 
 /* ── Rows ─────────────────────────────────────────────────────────────────── */
