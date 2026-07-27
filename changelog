@@ -2,6 +2,8 @@
 ## Major
 - Moved Party configuration into game settings.
 - Converted movement settings to be per-actor instead of specifically standard/mount. Allowing movement to be derived based on party design. Migration wizard will help migrate old data.
+- Added Setup Wizard for initial configuration process.
+- Added additional Informational tags to Party config for better transparency.
 ## Minor
 - Changed movement preview labels
 
