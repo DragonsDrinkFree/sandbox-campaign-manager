@@ -4,6 +4,7 @@
 - Converted movement settings to be per-actor instead of specifically standard/mount. Allowing movement to be derived based on party design. Migration wizard will help migrate old data.
 - Added Setup Wizard for initial configuration process.
 - Added additional Informational tags to Party config for better transparency.
+- Migrated to new centralized "Sandbox" tab Scene config.
 ## Minor
 - Changed movement preview labels
 - Added additional text to encounters tool to help guide users to usage.

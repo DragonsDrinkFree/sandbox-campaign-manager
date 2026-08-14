@@ -2,19 +2,9 @@
    Campaign Master — Map Manager Panel Styles
    ============================================================ */
 
-/* ── Scene Configuration fieldset ── */
-.cm-scene-fieldset {
-  border: 1px solid #7a7971;
-  border-radius: 4px;
-  padding: 6px 12px 10px;
-  margin: 8px 0 4px;
-}
-.cm-scene-fieldset legend {
-  font-weight: bold;
-  font-size: 0.85em;
-  padding: 0 6px;
-  color: var(--color-text-dark-secondary, #4b4a44);
-}
+/* Scene Config settings now live in the shared "Sandbox" tab (see
+   tools/sandbox-scene-tab.js); the fieldset uses Foundry's native
+   .standard-form styling, so no custom fieldset rules are needed here. */
 .cm-dev-warning {
   color: #cc0000;
   font-weight: bold;

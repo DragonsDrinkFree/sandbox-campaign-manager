@@ -14,6 +14,7 @@ import { toggleEncountersPopup, closeEncountersPopup }   from "./tools/encounter
 import { runMigrationsIfNeeded }                          from "./tools/migrations.js";
 import { maybePromptMovementMigration }                  from "./tools/movement-config-migration.js";
 import { showSetupWizard, SetupWizardApp }               from "./tools/setup-wizard.js";
+import { getSandboxSceneSection }                        from "./tools/sandbox-scene-tab.js";
 import {
   toggleExplorationManagerUI, closeExplorationManagerUI,
   getResolvedExplorationConfig, getZones, getRooms,
@@ -706,97 +707,81 @@ Hooks.on("renderSceneConfig", (app, html) => {
   const scene = app.document ?? app.object;
   if (!root || !scene) return;
 
+  // Find-or-create this module's section in the shared "Sandbox" tab. Returns
+  // the fieldset only on fresh creation; null once it already exists (so we
+  // populate unconditionally without duplicating fields on re-render).
+  const section = getSandboxSceneSection(app, root, {
+    moduleId: MODULE_ID,
+    legend:   game.modules.get(MODULE_ID)?.title ?? game.i18n.localize("CM.SceneConfig.Title"),
+  });
+  if (!section) return;
+
   const ss        = scene.getFlag(MODULE_ID, "sceneSettings") ?? {};
   const enabled   = !!ss.enabled;
   const sType     = ss.sceneType                ?? "overland";
   const movLims   = ss.movementLimits           ?? "untracked";
   const exMovLims = ss.explorationMovementLimits ?? "untracked";
 
-  const fieldset = document.createElement("fieldset");
-  fieldset.className = "cm-scene-fieldset";
-  fieldset.innerHTML = `
-    <legend>${game.i18n.localize("CM.SceneConfig.Title")}</legend>
+  // Inputs are named flags.<moduleId>.sceneSettings.<key> so DocumentSheetV2
+  // persists them straight into the scene's flags on submit — no custom save
+  // handler. The stored shape is unchanged, so all consumers keep working.
+  const F = `flags.${MODULE_ID}.sceneSettings`;
+  section.insertAdjacentHTML("beforeend", `
     <div class="form-group">
       <label>${game.i18n.localize("CM.SceneConfig.EnableMapManager")}</label>
       <div class="form-fields">
         <label class="checkbox">
-          <input type="checkbox" id="cm-ss-enabled" ${enabled ? "checked" : ""}>
+          <input type="checkbox" name="${F}.enabled" ${enabled ? "checked" : ""}>
         </label>
       </div>
     </div>
-    <div id="cm-ss-body" ${enabled ? "" : 'style="display:none"'}>
+    <div class="cm-ss-body" ${enabled ? "" : 'style="display:none"'}>
       <div class="form-group">
         <label>${game.i18n.localize("CM.SceneConfig.SceneType")}</label>
         <div class="form-fields">
-          <select id="cm-ss-type">
+          <select name="${F}.sceneType">
             <option value="overland"    ${sType === "overland"    ? "selected" : ""}>${game.i18n.localize("CM.SceneConfig.SceneTypeOverland")}</option>
             <option value="exploration" ${sType === "exploration" ? "selected" : ""}>${game.i18n.localize("CM.SceneConfig.SceneTypeExploration")}</option>
           </select>
         </div>
       </div>
-      <div id="cm-ss-overland" ${sType !== "overland"   ? 'style="display:none"' : ""}>
+      <div class="cm-ss-overland" ${sType !== "overland"   ? 'style="display:none"' : ""}>
         <div class="form-group">
           <label>${game.i18n.localize("CM.SceneConfig.MovementLimits")}</label>
           <div class="form-fields">
-            <select id="cm-ss-movement">
+            <select name="${F}.movementLimits">
               <option value="untracked" ${movLims === "untracked" ? "selected" : ""}>${game.i18n.localize("CM.SceneConfig.MovementLimitsUntracked")}</option>
               <option value="tracked"   ${movLims === "tracked"   ? "selected" : ""}>${game.i18n.localize("CM.SceneConfig.MovementLimitsTracked")}</option>
             </select>
           </div>
         </div>
       </div>
-      <div id="cm-ss-exploration" ${sType !== "exploration" ? 'style="display:none"' : ""}>
+      <div class="cm-ss-exploration" ${sType !== "exploration" ? 'style="display:none"' : ""}>
         <div class="form-group">
           <label>${game.i18n.localize("CM.SceneConfig.MovementLimits")}</label>
           <div class="form-fields">
-            <select id="cm-ss-expl-movement">
+            <select name="${F}.explorationMovementLimits">
               <option value="untracked" ${exMovLims === "untracked" ? "selected" : ""}>${game.i18n.localize("CM.SceneConfig.MovementLimitsUntracked")}</option>
               <option value="tracked"   ${exMovLims === "tracked"   ? "selected" : ""}>${game.i18n.localize("CM.SceneConfig.MovementLimitsTracked")}</option>
             </select>
           </div>
         </div>
       </div>
-    </div>`;
+    </div>`);
 
-  // Show/hide wiring
-  const enabledCb = fieldset.querySelector("#cm-ss-enabled");
-  const body      = fieldset.querySelector("#cm-ss-body");
-  const typeEl    = fieldset.querySelector("#cm-ss-type");
-  const ovEl      = fieldset.querySelector("#cm-ss-overland");
-  const exEl      = fieldset.querySelector("#cm-ss-exploration");
-  enabledCb.addEventListener("change", () => {
+  // Client-side show/hide wiring, scoped to our section.
+  const enabledCb = section.querySelector(`[name="${F}.enabled"]`);
+  const typeEl    = section.querySelector(`[name="${F}.sceneType"]`);
+  const body      = section.querySelector(".cm-ss-body");
+  const ovEl      = section.querySelector(".cm-ss-overland");
+  const exEl      = section.querySelector(".cm-ss-exploration");
+  enabledCb?.addEventListener("change", () => {
     body.style.display = enabledCb.checked ? "" : "none";
   });
-  typeEl.addEventListener("change", () => {
-    ovEl.style.display = typeEl.value === "overland"   ? "" : "none";
+  typeEl?.addEventListener("change", () => {
+    ovEl.style.display = typeEl.value === "overland"    ? "" : "none";
     exEl.style.display = typeEl.value === "exploration" ? "" : "none";
   });
-
-  // Inject at the end of the "Basics" tab only (not every tab).
-  const basicsTab = root.querySelector('.tab[data-tab="basics"]')
-    ?? root.querySelector('[data-tab="basics"]');
-  if (basicsTab) basicsTab.appendChild(fieldset);
-  else {
-    // Fallback: inject before footer if tab structure isn't found.
-    const footer = root.querySelector("footer")
-      ?? root.querySelector(".form-footer")
-      ?? root.querySelector(".sheet-footer");
-    if (footer) footer.before(fieldset);
-    else (root.querySelector("form") ?? root).appendChild(fieldset);
-  }
-
-  // Save when the config form submits
-  const form = root.querySelector("form") ?? root.closest("form");
-  if (form) {
-    form.addEventListener("submit", () => {
-      scene.setFlag(MODULE_ID, "sceneSettings", {
-        enabled:                   enabledCb.checked,
-        sceneType:                 typeEl.value,
-        movementLimits:            fieldset.querySelector("#cm-ss-movement")?.value      ?? "untracked",
-        explorationMovementLimits: fieldset.querySelector("#cm-ss-expl-movement")?.value ?? "untracked",
-      });
-    });
-  }
 });
 
 // ── Movement cache ────────────────────────────────────────────────────────────

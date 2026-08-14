@@ -1,4 +1,7 @@
 {
+  "SANDBOX": {
+    "sceneTab": "Sandbox"
+  },
   "CM": {
     "Settings": {
       "TimeManagement": "Time Management",
@@ -199,7 +202,7 @@
         "NoEncounters": "No encounters configured for this location.",
         "NoEncountersHintOverland": "Encounters can be configured on a per-map basis within the Overland Map Manager under Map Config, Terrain Configurations, and Regions Configurations.",
         "NoEncountersHintExploration": "Encounters can be configured on a per-map basis within the Exploration Map Manager under Map Config, Zone Configurations, and Locations Configurations.",
-        "NotEnabled": "Encounters can be configured on any scene configured with the Campaign Manager → Map Manager checkbox ticked: either Overland or Exploration. Please edit your scene configuration under the \"Basic\" tab to enable this function.",
+        "NotEnabled": "Encounters can be configured on any scene configured with the Campaign Manager → Map Manager checkbox ticked: either Overland or Exploration. Please edit your scene configuration under the \"Sandbox\" tab to enable this function.",
         "RollCheck": "Roll encounter check",
         "RollTable": "Roll this table directly (no check)",
         "RawTitle": "All Encounters",
