@@ -4,6 +4,13 @@
   },
   "CM": {
     "Settings": {
+      "UiScaleName": "UI Size",
+      "UiScaleHint": "Scales the Campaign Manager's panels, popups and text. 100% matches the default size. Applies to you only.",
+      "UiThemeName": "Colour Theme",
+      "UiThemeHint": "Colour scheme for the Campaign Manager's panels. Automatic follows Foundry's own light/dark setting. Applies to you only.",
+      "UiThemeAuto": "Automatic (follow Foundry)",
+      "UiThemeLight": "Light",
+      "UiThemeDark": "Dark",
       "TimeManagement": "Time Management",
       "HoursPerDay": "Hours Per Day",
       "HoursPerDayHint": "Default number of in-game hours in a day. Used by encounter tables and daily checks.",

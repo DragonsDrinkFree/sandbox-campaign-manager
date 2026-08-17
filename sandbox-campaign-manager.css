@@ -1,4 +1,6 @@
 /* Campaign Master — base stylesheet */
+/* Theme tokens first — every sheet below resolves var(--cm-*) against it. */
+@import url("tools/theme.css");
 @import url("tools/map-manager.css");
 @import url("tools/location-viewer.css");
 @import url("tools/campaign-overview.css");

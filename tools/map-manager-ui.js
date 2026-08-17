@@ -19,6 +19,7 @@ import {
   getMapStatusOptions,
 } from "./map-manager.js";
 import { escHtml, makeDraggable, safeFromUuid, showInfoPopup, closeInfoPopup } from "./utils.js";
+import { anchorRect } from "./ui-scale.js";
 import {
   makeEncounterRow,
   showAddEncounterDialog,
@@ -1687,7 +1688,7 @@ function _showDlgHexPicker(anchorBtn, onSelect) {
     </div>
     <div class="cm-lv-picker-list" id="cm-dlg-picker-list">${itemsHtml}</div>`;
 
-  const rect = anchorBtn.getBoundingClientRect();
+  const rect = anchorRect(anchorBtn);
   popup.style.left = `${rect.left}px`;
   popup.style.top  = `${rect.bottom + 6}px`;
   document.body.appendChild(popup);
@@ -1874,7 +1875,7 @@ function _openHexJournalPicker(anchorEl, onSelect) {
   const existing  = document.getElementById(PICKER_ID);
   if (existing) { existing.remove(); return; }
 
-  const rect   = anchorEl.getBoundingClientRect();
+  const rect   = anchorRect(anchorEl);
   const picker = document.createElement("div");
   picker.id        = PICKER_ID;
   picker.className = "cm-em-journal-picker";   // reuse exploration-manager picker styles

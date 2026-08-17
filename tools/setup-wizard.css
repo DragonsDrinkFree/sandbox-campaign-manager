@@ -9,28 +9,28 @@
 .cm-wiz-step-title {
   margin: 0 0 8px;
   font-size: 15px;
-  color: #e0b030;
+  color: var(--cm-accent-gold);
   font-weight: 600;
 }
 .cm-wiz-text {
   font-size: 12px;
-  color: #bbb;
+  color: var(--cm-text-soft);
   line-height: 1.5;
   margin: 0 0 12px;
 }
 
 /* Splash / welcome */
 .cm-wiz-splash { text-align: center; padding-top: 8px; }
-.cm-wiz-splash-icon { font-size: 44px; color: #e0b030; margin-bottom: 8px; }
-.cm-wiz-splash-title { margin: 0 0 8px; font-size: 20px; color: #eee; font-weight: 700; }
+.cm-wiz-splash-icon { font-size: 44px; color: var(--cm-accent-gold); margin-bottom: 8px; }
+.cm-wiz-splash-title { margin: 0 0 8px; font-size: 20px; color: var(--cm-text-bright); font-weight: 700; }
 .cm-wiz-splash .cm-wiz-text { max-width: 420px; margin: 0 auto 16px; }
 
 /* Journal status line */
 .cm-wiz-status {
   font-size: 12px;
-  color: #ccc;
-  background: #111;
-  border: 1px solid #2a2a2a;
+  color: var(--cm-text);
+  background: var(--cm-bg-well);
+  border: 1px solid var(--cm-border-faint);
   border-radius: 5px;
   padding: 8px 10px;
   margin-bottom: 12px;
@@ -44,16 +44,16 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  background: #1c1c1c;
-  border: 1px solid #3a3a3a;
+  background: var(--cm-bg-elevated);
+  border: 1px solid var(--cm-border-mid);
   border-radius: 5px;
-  color: #ccc;
+  color: var(--cm-text);
   font-size: 12px;
   padding: 6px 12px;
   cursor: pointer;
   transition: background 0.15s, border-color 0.15s, color 0.15s;
 }
-.cm-wiz-btn:hover { background: #262626; border-color: #555; color: #eee; }
+.cm-wiz-btn:hover { background: var(--cm-bg-raised); border-color: var(--cm-border-stronger); color: var(--cm-text-bright); }
 .cm-wiz-btn-primary {
   background: #e0b030;
   border-color: #e0b030;
@@ -68,7 +68,7 @@
   align-items: center;
   gap: 8px;
   font-size: 12px;
-  color: #ddd;
+  color: var(--cm-text-strong);
   cursor: pointer;
   margin-bottom: 8px;
 }
@@ -78,14 +78,14 @@
   align-items: center;
   gap: 8px;
   font-size: 11px;
-  color: #999;
+  color: var(--cm-text-dim);
   margin: 4px 0 0 23px;
 }
 .cm-wiz-subrow select {
-  background: #1a1a1a;
-  border: 1px solid #333;
+  background: var(--cm-bg-panel);
+  border: 1px solid var(--cm-border);
   border-radius: 3px;
-  color: #ccc;
+  color: var(--cm-text);
   font-size: 11px;
   padding: 2px 4px;
 }
@@ -95,7 +95,7 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  border-top: 1px solid #2a2a2a;
+  border-top: 1px solid var(--cm-border-faint);
   padding-top: 10px;
   margin-top: 4px;
 }
@@ -116,7 +116,7 @@
   align-items: center;
   gap: 5px;
   font-size: 11px;
-  color: #888;
+  color: var(--cm-text-dim);
   cursor: pointer;
 }
 .cm-wiz-dontshow input { cursor: pointer; }
@@ -124,5 +124,5 @@
 
 /* Journal-name prompt */
 .cm-wiz-namerow { display: flex; flex-direction: column; gap: 6px; }
-.cm-wiz-namelabel { font-size: 12px; color: #bbb; }
+.cm-wiz-namelabel { font-size: 12px; color: var(--cm-text-soft); }
 .cm-wiz-nameinput { width: 100%; }

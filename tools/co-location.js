@@ -9,6 +9,7 @@ import {
 } from "./map-manager.js";
 import { getCurrentLevelCells } from "./exploration-painter.js";
 import { escHtml, escAttr, safeFromUuid, enterToSave, parsePdfPages, pdfViewerUrl } from "./utils.js";
+import { anchorRect } from "./ui-scale.js";
 import { djTagBadge, attachTagAutocomplete } from "./dj-link.js";
 import { getActiveParty, getActivePartyId } from "./party-manager.js";
 import { getSessions, saveSessions, newNoteId } from "./session-manager.js";
@@ -1625,7 +1626,7 @@ function _locShowHexPickerDialog(i, j) {
     <div class="cm-lv-picker-list" id="cm-co-lv-picker-list">${itemsHtml}</div>`;
 
   const linkBtn = _locPanel()?.querySelector("#cm-co-lv-hexlink");
-  const rect    = linkBtn?.getBoundingClientRect() ?? { left: 100, bottom: 100 };
+  const rect    = anchorRect(linkBtn, { left: 100, bottom: 100 });
   popup.style.left = `${rect.left}px`;
   popup.style.top  = `${rect.bottom + 6}px`;
   document.body.appendChild(popup);

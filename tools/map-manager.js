@@ -3,7 +3,13 @@
    Data model, PIXI layers, paint engine, region border algorithm
    ============================================================ */
 
-export const MODULE_ID = "sandbox-campaign-manager";
+import { MODULE_ID } from "./const.js";
+import { toPanelSpace } from "./ui-scale.js";
+
+// Re-exported so existing `import { MODULE_ID } from "./map-manager.js"`
+// callers keep working; the constant itself now lives in const.js to keep
+// the leaf scale/theme utilities free of an import cycle.
+export { MODULE_ID };
 
 // ── Shared state ──────────────────────────────────────────────────────────────
 
@@ -635,8 +641,10 @@ function _updateHoverTooltip(worldX, worldY, screenX, screenY) {
   if (terrain) html += `<div class="cm-tip-row"><span class="cm-tip-swatch" style="background:${terrain.color}"></span>${terrain.name}</div>`;
   if (region)  html += `<div class="cm-tip-row"><span class="cm-tip-swatch" style="background:${region.color}"></span>${region.name}</div>`;
   tip.innerHTML      = html;
-  tip.style.left     = `${screenX + 14}px`;
-  tip.style.top      = `${screenY + 14}px`;
+  // screenX/Y are viewport pixels; the tooltip carries `zoom`, so convert
+  // into its own space (see tools/ui-scale.js).
+  tip.style.left     = `${toPanelSpace(screenX + 14)}px`;
+  tip.style.top      = `${toPanelSpace(screenY + 14)}px`;
   tip.style.display  = "block";
 }
 

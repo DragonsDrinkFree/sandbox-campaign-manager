@@ -9,6 +9,7 @@
 
 import { MODULE_ID } from "./map-manager.js";
 import { escHtml, escAttr, makeDraggable, makeResizable, bringToFront } from "./utils.js";
+import { anchorRect, panelViewport } from "./ui-scale.js";
 import {
   getParties, getActivePartyId, saveActivePartyId,
 } from "./party-manager.js";
@@ -365,13 +366,16 @@ function _ensurePanel() {
   const pos    = game.settings.get(MODULE_ID, "campaignOverviewPos") ?? {};
   const width  = pos.width  ?? CO_DEFAULT_POS.width;
   const height = pos.height ?? CO_DEFAULT_POS.height;
+  // Clamp in the panel's own space — the panel is scaled, so the usable
+  // viewport shrinks as the UI scale grows.
+  const vp = panelViewport();
   const left = Math.min(
     Math.max(pos.left ?? CO_DEFAULT_POS.left, -(width - CO_HEADER_MARGIN)),
-    window.innerWidth - CO_HEADER_MARGIN
+    vp.width - CO_HEADER_MARGIN
   );
   const top = Math.min(
     Math.max(pos.top ?? CO_DEFAULT_POS.top, 0),
-    window.innerHeight - CO_HEADER_MARGIN
+    vp.height - CO_HEADER_MARGIN
   );
   el.style.left   = `${left}px`;
   el.style.top    = `${top}px`;
@@ -497,13 +501,16 @@ function _showTrackerTip(anchor, encs) {
   document.body.appendChild(el);
 
   // Position: prefer below the cell; flip above if it would clip; clamp horizontally.
-  const a  = anchor.getBoundingClientRect();
-  const tt = el.getBoundingClientRect();
+  // Rects and viewport bounds are real viewport pixels; this tooltip is
+  // itself scaled, so convert both into its own space before positioning.
+  const a  = anchorRect(anchor);
+  const tt = anchorRect(el);
+  const vp = panelViewport();
   let left = a.left;
   let top  = a.bottom + 4;
-  if (left + tt.width > window.innerWidth - 4)  left = window.innerWidth - tt.width - 4;
-  if (left < 4)                                 left = 4;
-  if (top  + tt.height > window.innerHeight - 4) top = a.top - tt.height - 4;
+  if (left + tt.width > vp.width - 4)   left = vp.width - tt.width - 4;
+  if (left < 4)                         left = 4;
+  if (top  + tt.height > vp.height - 4) top = a.top - tt.height - 4;
   el.style.left = `${left}px`;
   el.style.top  = `${top}px`;
   _trackerTipEl = el;
@@ -905,7 +912,7 @@ function _openConfig() {
   }).join("");
 
   // Position near the main panel
-  const panelRect = CO.panelEl?.getBoundingClientRect() ?? { left: 120, top: 80, width: 0 };
+  const panelRect = anchorRect(CO.panelEl, { left: 120, top: 80, width: 0 });
 
   const dialog = document.createElement("div");
   dialog.id = "cm-co-config-dialog";
@@ -1078,7 +1085,7 @@ function _openJournalPicker(anchorEl, uuidInput, previewFn) {
   const existing = document.getElementById("cm-co-journal-picker");
   if (existing) { existing.remove(); return; }
 
-  const rect = anchorEl.getBoundingClientRect();
+  const rect = anchorRect(anchorEl);
 
   const picker = document.createElement("div");
   picker.id = "cm-co-journal-picker";

@@ -5,6 +5,7 @@
 import { CO } from "./co-state.js";
 import { MODULE_ID, getMapConfig } from "./map-manager.js";
 import { escHtml } from "./utils.js";
+import { anchorRect, panelViewport } from "./ui-scale.js";
 import {
   getParties, getActiveParty, getActivePartyId, saveActivePartyId,
   getPartyConfig, savePartyConfig, saveParties, newPartyId,
@@ -1211,9 +1212,11 @@ function _pmOpenChipMenu(btn) {
   menu.innerHTML = _pmChipMenuItemsHtml(slot, isPrimary);
   document.body.appendChild(menu);
 
-  const rect = btn.getBoundingClientRect();
+  const rect = anchorRect(btn);
+  const vw   = panelViewport().width;
+  const mw   = anchorRect(menu).width;
   menu.style.top  = `${rect.bottom + 4}px`;
-  menu.style.left = `${Math.max(4, Math.min(rect.left, window.innerWidth - menu.offsetWidth - 4))}px`;
+  menu.style.left = `${Math.max(4, Math.min(rect.left, vw - mw - 4))}px`;
 
   menu.addEventListener("click", async (e) => {
     const item = e.target.closest("[data-action]");

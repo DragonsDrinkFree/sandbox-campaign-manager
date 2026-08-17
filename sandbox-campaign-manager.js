@@ -15,6 +15,8 @@ import { runMigrationsIfNeeded }                          from "./tools/migratio
 import { maybePromptMovementMigration }                  from "./tools/movement-config-migration.js";
 import { showSetupWizard, SetupWizardApp }               from "./tools/setup-wizard.js";
 import { getSandboxSceneSection }                        from "./tools/sandbox-scene-tab.js";
+import { applyTheme, initThemeWatcher }                  from "./tools/theme.js";
+import { applyUiScale, toPanelSpace }                    from "./tools/ui-scale.js";
 import {
   toggleExplorationManagerUI, closeExplorationManagerUI,
   getResolvedExplorationConfig, getZones, getRooms,
@@ -194,6 +196,30 @@ Hooks.once("init", () => {
     },
     onChange: () => rerenderCampaignOverview(),
   });
+  // ── Appearance (client scope — each player sets their own) ───────────────────
+  // Percentage applied as CSS `zoom` on the module's panel roots, scaling
+  // fonts, icons and chrome together. All pointer maths is converted through
+  // tools/ui-scale.js, so drag/resize/anchoring stay correct at any scale.
+  game.settings.register(MODULE_ID, "uiScale", {
+    name: "CM.Settings.UiScaleName", hint: "CM.Settings.UiScaleHint",
+    scope: "client", config: true, type: Number, default: 100,
+    range: { min: 50, max: 200, step: 5 },
+    onChange: () => applyUiScale(),
+  });
+  // "auto" follows Foundry's own colour scheme (core.uiConfig →
+  // colorScheme.applications, falling back to prefers-color-scheme); light/dark
+  // override it. See tools/theme.js.
+  game.settings.register(MODULE_ID, "uiTheme", {
+    name: "CM.Settings.UiThemeName", hint: "CM.Settings.UiThemeHint",
+    scope: "client", config: true, type: String, default: "auto",
+    choices: {
+      auto:  "CM.Settings.UiThemeAuto",
+      light: "CM.Settings.UiThemeLight",
+      dark:  "CM.Settings.UiThemeDark",
+    },
+    onChange: () => applyTheme(),
+  });
+
   // ── Settings menus ───────────────────────────────────────────────────────────
   game.settings.registerMenu(MODULE_ID, "setupWizard", {
     name:       "CM.Settings.SetupWizardName",
@@ -370,6 +396,13 @@ function _setTrackerActive(active) {
 Hooks.once("ready", async () => {
   console.debug("SCM | Ready.");
 
+  // Appearance — stamp the theme class and UI scale before any panel opens,
+  // then watch <body> for Foundry theme changes (core fires no hook, and its
+  // settings form live-previews without persisting; see tools/theme.js).
+  applyTheme();
+  initThemeWatcher();
+  applyUiScale();
+
   // Expose public API for other modules
   game.modules.get(MODULE_ID).api = {
     // ── Session ──────────────────────────────────────────────────────────────
@@ -519,9 +552,11 @@ Hooks.on("refreshToken", (token) => {
 
   // Position HUD at upper-right corner of the dragged token
   const hud    = _ensureMvHud();
+  // _canvasToScreen returns viewport pixels; the HUD carries `zoom`, so
+  // convert into its own space (see tools/ui-scale.js).
   const screen = _canvasToScreen(token.document.x + w, token.document.y);
-  hud.style.left    = `${screen.x + 4}px`;
-  hud.style.top     = `${screen.y}px`;
+  hud.style.left    = `${toPanelSpace(screen.x + 4)}px`;
+  hud.style.top     = `${toPanelSpace(screen.y)}px`;
   hud.style.display = "block";
   hud.className     = wouldExceed ? "cm-mv-hud--over" : "";
 

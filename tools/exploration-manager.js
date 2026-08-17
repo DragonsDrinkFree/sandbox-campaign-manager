@@ -8,6 +8,7 @@
 
 import { MODULE_ID, getSceneSettings } from "./map-manager.js";
 import { escHtml, makeDraggable, safeFromUuid, uid, showInfoPopup } from "./utils.js";
+import { anchorRect } from "./ui-scale.js";
 import { getActiveParty, getPartyConfig, isWalkingMode, resolveMovementField, aggregationDerivation } from "./party-manager.js";
 import {
   EP,
@@ -1717,7 +1718,7 @@ function _openJournalPicker(anchorEl, onSelect) {
   const existing  = document.getElementById(PICKER_ID);
   if (existing) { existing.remove(); return; }
 
-  const rect   = anchorEl.getBoundingClientRect();
+  const rect   = anchorRect(anchorEl);
   const picker = document.createElement("div");
   picker.id        = PICKER_ID;
   picker.className = "cm-em-journal-picker";

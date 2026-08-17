@@ -16,6 +16,7 @@ import { getActiveParty } from "./party-manager.js";
 import { rollEncounterCheck, rollEncounterTable } from "./encounter-manager.js";
 import { migrateEncounterArray } from "./encounter-ui.js";
 import { escHtml, escAttr } from "./utils.js";
+import { getUiScale } from "./ui-scale.js";
 
 const POPUP_ID = "cm-enc-popup";
 
@@ -322,13 +323,20 @@ function _mountPopup(el, anchorEl) {
   document.body.appendChild(el);
 
   // Position anchored to the button: prefer right, flip below if it would clip.
-  const rect = anchorEl?.getBoundingClientRect();
-  const w = el.offsetWidth || 360;
-  const h = el.offsetHeight || 200;
+  // The popup carries `zoom`, so the anchor rect and viewport bounds (both real
+  // viewport pixels) are converted into the popup's own space first.
+  const z    = getUiScale();
+  const r    = anchorEl?.getBoundingClientRect();
+  const rect = r ? { right: r.right / z, top: r.top / z } : null;
+  const vw   = window.innerWidth  / z;
+  const vh   = window.innerHeight / z;
+  const box  = el.getBoundingClientRect();
+  const w = (box.width  / z) || 360;
+  const h = (box.height / z) || 200;
   let left = (rect?.right ?? 80) + 8;
   let top  = rect?.top ?? 80;
-  if (left + w > window.innerWidth - 8)  left = Math.max(8, window.innerWidth - w - 8);
-  if (top  + h > window.innerHeight - 8) top  = Math.max(8, window.innerHeight - h - 8);
+  if (left + w > vw - 8) left = Math.max(8, vw - w - 8);
+  if (top  + h > vh - 8) top  = Math.max(8, vh - h - 8);
   el.style.left = `${left}px`;
   el.style.top  = `${top}px`;
 

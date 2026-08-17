@@ -6,6 +6,7 @@
    ============================================================ */
 
 import { escHtml, escAttr, showInfoPopup } from "./utils.js";
+import { anchorRect } from "./ui-scale.js";
 
 const _infoBadge = (id) =>
   `<button type="button" class="cm-info-badge" id="${id}" title="Help"><i class="fa-solid fa-circle-info"></i></button>`;
@@ -538,7 +539,7 @@ export function openEncounterTablePicker(anchorEl, onSelect) {
   const existing  = document.getElementById(PICKER_ID);
   if (existing) existing.remove();
 
-  const rect   = anchorEl.getBoundingClientRect();
+  const rect   = anchorRect(anchorEl);
   const picker = document.createElement("div");
   picker.id            = PICKER_ID;
   picker.className     = "cm-em-journal-picker";
