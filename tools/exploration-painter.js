@@ -75,11 +75,9 @@ export const EP = {
   _lastSentZone: null,
   _lastSentLoc:  null,
 
-  // Stored handlers for cleanup
-  _onPointerDown:    null,
-  _onPointerMove:    null,
-  _onPointerUp:      null,
-  _onPointerUpOut:   null,
+  // Stored DOM handlers + the view element they were bound to, for cleanup
+  _paintHandlers: null,   // { onDown, onMove, onUp, onLeave }
+  _paintView:     null,   // canvas.app.view at bind time
 };
 
 // ── Internal flag readers ──────────────────────────────────────────────────────
@@ -260,19 +258,38 @@ function _renderLayer(gfx, cells, entityMap) {
 
 export function activatePainting() {
   if (EP.active) return;
+  const view = canvas.app?.view;
+  if (!view) return;
   EP.active = true;
   if (EP.cursorGfx) EP.cursorGfx.visible = true;
 
-  EP._onPointerDown  = _onPointerDown;
-  EP._onPointerMove  = _onPointerMove;
-  EP._onPointerUp    = _onPointerUp;
-  EP._onPointerUpOut = _onPointerUp;
+  // Foundry's rubber-band drag-select is initiated by a DOM-level pointerdown listener
+  // on canvas.app.view.  A capture-phase listener on document fires BEFORE it, so
+  // stopImmediatePropagation() here prevents the selection box from ever starting.
+  // (PIXI stage listeners run inside Foundry's own pipeline and cannot pre-empt it.)
+  const onDown = (e) => {
+    if (e.button !== 0) return;
+    // Only intercept clicks directly on the canvas, not on the panel / HUD / sidebar
+    if (e.target !== canvas.app?.view) return;
+    e.stopImmediatePropagation();
+    // Selection stays suppressed for as long as the panel is open, but with no brush
+    // selected there is nothing to paint.
+    if (!_hasActiveBrush()) return;
+    _onPointerDown(e);
+  };
 
-  const s = canvas.app.stage;
-  s.on("pointerdown",    EP._onPointerDown);
-  s.on("pointermove",    EP._onPointerMove);
-  s.on("pointerup",      EP._onPointerUp);
-  s.on("pointerupoutside", EP._onPointerUpOut);
+  const onMove  = (e) => _onPointerMove(e);
+  const onUp    = (e) => _onPointerUp(e);
+  const onLeave = () => { if (EP.cursorGfx) EP.cursorGfx.clear(); };
+
+  document.addEventListener("pointerdown", onDown, { capture: true });
+  view.addEventListener("pointermove",  onMove);
+  view.addEventListener("pointerleave", onLeave);
+  // Listen on window so a stroke released outside the canvas still ends cleanly
+  window.addEventListener("pointerup",  onUp);
+
+  EP._paintHandlers = { onDown, onMove, onUp, onLeave };
+  EP._paintView     = view;
 }
 
 export function deactivatePainting() {
@@ -280,23 +297,30 @@ export function deactivatePainting() {
   EP.active     = false;
   EP.isPainting = false;
 
-  const s = canvas.app?.stage;
-  if (s) {
-    if (EP._onPointerDown)  s.off("pointerdown",      EP._onPointerDown);
-    if (EP._onPointerMove)  s.off("pointermove",      EP._onPointerMove);
-    if (EP._onPointerUp)    s.off("pointerup",        EP._onPointerUp);
-    if (EP._onPointerUpOut) s.off("pointerupoutside", EP._onPointerUpOut);
+  const h = EP._paintHandlers;
+  if (h) {
+    const view = EP._paintView ?? canvas.app?.view;
+    // The capture flag must match the one used at registration or removal is a no-op
+    document.removeEventListener("pointerdown", h.onDown, { capture: true });
+    view?.removeEventListener("pointermove",  h.onMove);
+    view?.removeEventListener("pointerleave", h.onLeave);
+    window.removeEventListener("pointerup",   h.onUp);
   }
-  EP._onPointerDown = EP._onPointerMove = EP._onPointerUp = EP._onPointerUpOut = null;
+  EP._paintHandlers = null;
+  EP._paintView     = null;
 
   if (EP.cursorGfx && !EP.cursorGfx.destroyed) { EP.cursorGfx.clear(); EP.cursorGfx.visible = false; }
+}
+
+/** True when a stroke would actually write something (erasing needs no target id). */
+function _hasActiveBrush() {
+  return EP.erasing || !!EP.activeId;
 }
 
 // ── Pointer handlers ──────────────────────────────────────────────────────────
 
 function _onPointerDown(e) {
   if (!EP.active) return;
-  if (e.button !== 0 && e.data?.button !== 0) return; // left button only
 
   const pt      = _canvasPt(e);
   const snapped = EP.snapToGrid ? _snapToGrid(pt) : pt;
@@ -317,6 +341,11 @@ function _onPointerDown(e) {
 
 function _onPointerMove(e) {
   if (!EP.active) return;
+  if (!_hasActiveBrush()) {
+    // Nothing to paint — don't show a brush ghost that can't do anything
+    if (EP.cursorGfx) EP.cursorGfx.clear();
+    return;
+  }
   const pt      = _canvasPt(e);
   const snapped = EP.snapToGrid ? _snapToGrid(pt) : pt;
 
@@ -539,20 +568,14 @@ function _snapToGrid(pt) {
 
 // ── Canvas coordinate conversion ──────────────────────────────────────────────
 
+/** Converts a DOM pointer event's clientX/clientY into Foundry world-space coordinates. */
 function _canvasPt(e) {
-  // PIXI v7+ FederatedPointerEvent
-  if (typeof e.getLocalPosition === "function") {
-    const lp = e.getLocalPosition(canvas.app.stage);
-    return { x: lp.x, y: lp.y };
-  }
-  // Older interaction event
-  if (e.data?.getLocalPosition) {
-    const lp = e.data.getLocalPosition(canvas.app.stage);
-    return { x: lp.x, y: lp.y };
-  }
-  // Fallback: use stage world transform
-  const t = canvas.app.stage.worldTransform;
-  return { x: (e.clientX - t.tx) / t.a, y: (e.clientY - t.ty) / t.d };
+  const view = canvas.app.view;
+  const rect = view.getBoundingClientRect();
+  // Map from CSS pixels → canvas buffer pixels → world coords via stage inverse-transform
+  const cx = (e.clientX - rect.left) / rect.width  * view.width;
+  const cy = (e.clientY - rect.top)  / rect.height * view.height;
+  return canvas.app.stage.toLocal({ x: cx, y: cy });
 }
 
 // ── Cursor / ghost rendering ───────────────────────────────────────────────────

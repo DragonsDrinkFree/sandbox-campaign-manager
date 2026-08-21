@@ -10,6 +10,7 @@
 - Added additional text to encounters tool to help guide users to usage.
 - Created Light Theme, and Adjusted Colors in both light and dark for readability.
 - UI Scaling system added into game settings, adjusts window/font/button sizes.
+- Fixed Exploration Manager paint tools to no longer drag a selection box.
 
 # v0.8.2
 ## Minor
