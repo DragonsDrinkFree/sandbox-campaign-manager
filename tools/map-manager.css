@@ -6,7 +6,7 @@
    tools/sandbox-scene-tab.js); the fieldset uses Foundry's native
    .standard-form styling, so no custom fieldset rules are needed here. */
 .cm-dev-warning {
-  color: #cc0000;
+  color: var(--cm-ink-cc0000);
   font-weight: bold;
   font-size: 0.85em;
   margin: 6px 0 2px;
@@ -158,7 +158,7 @@
   background: var(--cm-tint-blue);
   border: 1px solid #3a4a70;
   border-radius: 5px;
-  color: #7090cc;
+  color: var(--cm-ink-7090cc);
   cursor: pointer;
   font-size: 12px;
   font-weight: bold;
@@ -172,7 +172,7 @@
 .cm-map-config-btn:hover {
   background: var(--cm-tint-blue-strong);
   border-color: #5070bb;
-  color: #90b0ee;
+  color: var(--cm-ink-90b0ee);
 }
 
 /* ── Section labels ── */
@@ -252,7 +252,7 @@
 }
 .cm-type-row:hover .cm-edit-type,
 .cm-type-row:hover .cm-delete-type { opacity: 1; }
-.cm-edit-type:hover                 { color: #7090cc; }
+.cm-edit-type:hover                 { color: var(--cm-ink-7090cc); }
 .cm-delete-type:hover               { color: var(--cm-accent-red); }
 
 .cm-empty {
@@ -435,7 +435,7 @@
   gap: 6px;
   transition: background 0.15s, border-color 0.15s;
 }
-.cm-clear-btn:hover { background: var(--cm-tint-red); border-color: #ff4444; color: #ff7070; }
+.cm-clear-btn:hover { background: var(--cm-tint-red); border-color: #ff4444; color: var(--cm-ink-ff7070); }
 
 /* ── Active status label ── */
 .cm-active-label {
@@ -566,7 +566,7 @@
   border-radius: 10px;
   padding: 1px 7px;
   font-size: 10px;
-  color: #99aacc;
+  color: var(--cm-ink-99aacc);
   cursor: default;
 }
 
@@ -580,7 +580,7 @@
 }
 
 .cm-hp-enc-name {
-  color: #e8c040;
+  color: var(--cm-ink-e8c040);
   font-size: 12px;
   font-weight: 600;
 }
@@ -652,7 +652,7 @@
 
 .cm-pm-drop-hint {
   font-size: 10px;
-  color: #3a3a3a;
+  color: var(--cm-text-ghost);
   font-style: italic;
   text-transform: none;
   letter-spacing: 0;
@@ -729,7 +729,7 @@
 }
 
 .cm-pm-time-delta.cm-pm-time-insync {
-  color: #50c050;
+  color: var(--cm-ink-50c050);
 }
 
 .cm-pm-sync {
@@ -737,8 +737,8 @@
   flex-shrink: 0;
   cursor: default;
 }
-.cm-pm-sync-ok   { color: #50c050; }
-.cm-pm-sync-off  { color: #e87030; }
+.cm-pm-sync-ok   { color: var(--cm-ink-50c050); }
+.cm-pm-sync-off  { color: var(--cm-ink-e87030); }
 .cm-pm-sync-none { color: var(--cm-text-ghost); }
 
 /* ── Drop zones ── */
@@ -834,13 +834,13 @@
   flex-shrink: 0;
   padding: 0;
 }
-.cm-pm-deploy-btn:hover { background: var(--cm-tint-purple-strong); color: #bcd; }
-.cm-pm-deploy-btn.cm-pm-deploy-btn--empty { color: #3a3a3a; }
+.cm-pm-deploy-btn:hover { background: var(--cm-tint-purple-strong); color: var(--cm-ink-bbccdd); }
+.cm-pm-deploy-btn.cm-pm-deploy-btn--empty { color: var(--cm-text-ghost); }
 .cm-pm-deploy-btn.cm-pm-deploy-btn--empty:hover { background: none; color: var(--cm-text-faintest); }
 
 .cm-pm-empty {
   font-size: 11px;
-  color: #3a3a3a;
+  color: var(--cm-text-ghost);
   text-align: center;
   padding: 7px 0;
   font-style: italic;
@@ -883,7 +883,7 @@
 }
 .cm-pm-retainer-hint {
   font-size: 10px;
-  color: #3a3a3a;
+  color: var(--cm-text-ghost);
   font-style: italic;
   white-space: nowrap;
 }
@@ -1007,7 +1007,7 @@
   color: var(--cm-accent-blue-soft);
   cursor: pointer;
 }
-.cm-pm-retainer-group:hover { background: var(--cm-tint-purple-strong); border-color: #7090cc; color: #bcd; }
+.cm-pm-retainer-group:hover { background: var(--cm-tint-purple-strong); border-color: #7090cc; color: var(--cm-ink-bbccdd); }
 
 /* ── "Deploy All" respawn-conflict dialog ── */
 .cm-pm-respawn-dialog { padding: 2px 0; }
@@ -1194,7 +1194,7 @@
   border-color: #d4af37;
 }
 .cm-pm-explored-toggle-wrap:has(.cm-pm-explored-toggle:checked) .cm-pm-explored-toggle-label {
-  color: #d4af37;
+  color: var(--cm-ink-d4af37);
 }
 
 /* ── Config dialog ── */
@@ -1403,7 +1403,7 @@
   cursor: pointer;
   padding: 0;
 }
-.cm-pm-adjust-btn:hover { background: var(--cm-tint-purple-strong); border-color: #7090cc; color: #bcd; }
+.cm-pm-adjust-btn:hover { background: var(--cm-tint-purple-strong); border-color: #7090cc; color: var(--cm-ink-bbccdd); }
 
 .cm-pm-derived-deriv {
   font-size: 9px;
@@ -1428,7 +1428,7 @@
 }
 
 .cm-combat-mode-indicator {
-  color: #cc2222;
+  color: var(--cm-ink-cc2222);
   font-size: 0.75em;
   font-weight: bold;
   text-align: center;
@@ -1447,7 +1447,7 @@
   z-index: 20000;
   pointer-events: none;
   background: rgba(0, 0, 0, 0.72);
-  color: #e8e8e8;
+  color: var(--cm-text-bright);
   font-size: 12px;
   font-weight: 600;
   font-family: monospace;
@@ -1457,7 +1457,7 @@
   border: 1px solid rgba(255, 255, 255, 0.1);
 }
 #cm-mv-hud.cm-mv-hud--over {
-  color: #ff7777;
+  color: var(--cm-ink-ff7777);
   background: rgba(80, 0, 0, 0.85);
   border-color: rgba(255, 80, 80, 0.4);
 }
@@ -1570,7 +1570,7 @@
 .cm-fog-image-group button {
   background: var(--cm-tint-purple);
   border: 1px solid #3a5a7a;
-  color: #8ab;
+  color: var(--cm-ink-88aabb);
   border-radius: 4px;
   cursor: pointer;
   padding: 0;
@@ -1582,7 +1582,7 @@
   align-items: center;
   justify-content: center;
 }
-.cm-fog-image-group button:hover { background: var(--cm-tint-blue); border-color: #5a8aaa; color: #acd; }
+.cm-fog-image-group button:hover { background: var(--cm-tint-blue); border-color: #5a8aaa; color: var(--cm-ink-aaccdd); }
 
 /* ── Overland Vision sub-options ── */
 .cm-vision-basic-opts {
@@ -1760,7 +1760,7 @@
   border-radius: 50% !important;
   border: 1px solid #7a6020 !important;
   background: var(--cm-tint-amber-deep) !important;
-  color: #c8a030 !important;
+  color: var(--cm-ink-c8a030) !important;
   box-shadow: none !important;
   outline: none !important;
   font-size: 9px;
@@ -1775,7 +1775,7 @@
 .cm-info-badge:hover {
   background: var(--cm-tint-amber) !important;
   border-color: #c8a030 !important;
-  color: #e8c050 !important;
+  color: var(--cm-ink-e8c050) !important;
   box-shadow: none !important;
 }
 .cm-info-badge:focus,
@@ -1812,10 +1812,10 @@
 .cm-info-popup p  { margin: 0 0 5px; }
 .cm-info-popup ul { margin: 0 0 5px; padding-left: 14px; }
 .cm-info-popup li { margin-bottom: 2px; }
-.cm-info-popup ul ul { margin: 3px 0 4px; padding-left: 14px; color: #b8b8b8; }
-.cm-info-popup ul ul ul { color: #a0a0a0; }
+.cm-info-popup ul ul { margin: 3px 0 4px; padding-left: 14px; color: var(--cm-text-muted); }
+.cm-info-popup ul ul ul { color: var(--cm-text-dim); }
 .cm-info-popup strong { color: var(--cm-text-bright); }
-.cm-info-popup em { color: #c8a060; font-style: italic; }
+.cm-info-popup em { color: var(--cm-ink-c8a060); font-style: italic; }
 .cm-info-popup .cm-info-sep { border-top: 1px solid #2a3a50; margin: 7px 0; }
 
 .cm-config-row input[type="text"]:focus,
@@ -1874,7 +1874,7 @@
 .cm-chain-phantom {
   border-color: var(--cm-border-faint);
   border-style: dashed;
-  color: #3a3a3a;
+  color: var(--cm-text-ghost);
   background: var(--cm-bg-sunken);
   font-style: italic;
 }
@@ -1887,7 +1887,7 @@
 
 .cm-chain-note {
   font-size: 10px;
-  color: #484848;
+  color: var(--cm-text-ghost);
   font-style: italic;
   padding: 0 0 4px;
 }
@@ -1931,7 +1931,7 @@
 .cm-tag-remove {
   background: none;
   border: none;
-  color: #558;
+  color: var(--cm-ink-555588);
   cursor: pointer;
   padding: 0;
   line-height: 1;
@@ -1978,7 +1978,7 @@
 /* ── Inherited label ── */
 .cm-inherited-label {
   font-size: 10px;
-  color: #556;
+  color: var(--cm-ink-555566);
   font-style: italic;
 }
 
@@ -2036,7 +2036,7 @@
 .cm-enc-delete {
   background: none;
   border: none;
-  color: #554;
+  color: var(--cm-ink-555544);
   cursor: pointer;
   width: 18px;
   height: 18px;
@@ -2095,7 +2095,7 @@
 }
 
 .cm-enc-inherited-detail {
-  color: #557755;
+  color: var(--cm-ink-557755);
   font-size: 10px;
 }
 
@@ -2186,13 +2186,13 @@
   letter-spacing: 0.03em;
   background: var(--cm-tint-purple-deep);
   border: 1px solid #252545;
-  color: #6666aa;
+  color: var(--cm-ink-6666aa);
 }
 
 .cm-enc-picker-type-badge--macro {
   background: var(--cm-tint-amber-deep);
   border-color: #3a3a18;
-  color: #888833;
+  color: var(--cm-ink-888833);
 }
 
 /* ── List entries inside the add/edit dialog ── */
@@ -2288,8 +2288,8 @@
   transition: border-color 0.15s, color 0.15s, background 0.15s;
   box-sizing: border-box;
 }
-.cm-tcd-pick:hover { background: var(--cm-tint-green); border-color: #4a7c4e; color: #8ab08e; }
-.cm-tcd-pick .fa-solid { color: #4a8a4e; font-size: 11px; flex-shrink: 0; }
+.cm-tcd-pick:hover { background: var(--cm-tint-green); border-color: #4a7c4e; color: var(--cm-ink-8ab08e); }
+.cm-tcd-pick .fa-solid { color: var(--cm-ink-4a8a4e); font-size: 11px; flex-shrink: 0; }
 .cm-tcd-pick-label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cm-tcd-pick.cm-tcd-row--missing { opacity: 0.4; }
 
@@ -2310,7 +2310,7 @@
   flex-shrink: 0;
   transition: color 0.15s, background 0.15s;
 }
-.cm-enc-edit:hover { color: #8ab0dd; background: rgba(100,140,200,0.1); }
+.cm-enc-edit:hover { color: var(--cm-ink-8ab0dd); background: rgba(100,140,200,0.1); }
 
 /* ── Encounter row type badges ── */
 .cm-enc-badge {
@@ -2333,7 +2333,7 @@
 .cm-enc-badge--secondary {
   background: var(--cm-tint-purple);
   border: 1px solid #3a3a5a;
-  color: #7a7aaa;
+  color: var(--cm-ink-7a7aaa);
 }
 
 .cm-enc-badge--subtable {
@@ -2459,7 +2459,7 @@
   background: none;
   border: 1px solid #2a4a2a;
   border-radius: 3px;
-  color: #3a7a3e;
+  color: var(--cm-ink-3a7a3e);
   cursor: pointer;
   width: 20px;
   height: 20px;
@@ -2474,7 +2474,7 @@
 /* ── Movement note ── */
 .cm-movement-note {
   font-size: 11px;
-  color: #6699aa;
+  color: var(--cm-ink-6699aa);
   font-style: italic;
   margin: 0 0 4px;
   padding: 0;
@@ -2572,7 +2572,7 @@
 .cm-journal-cat-warn {
   display: block;
   margin-top: 4px;
-  color: #e8a030;
+  color: var(--cm-ink-e8a030);
   font-style: normal;
   font-size: 10px;
   line-height: 1.4;
@@ -2607,7 +2607,7 @@
   transition: background 0.12s, color 0.12s;
 }
 .cm-journal-pick-btn:hover         { background: var(--cm-bg-active); color: var(--cm-text-strong); }
-.cm-journal-pick-btn--new          { border-color: #3a5a3a; color: #6a9; }
+.cm-journal-pick-btn--new          { border-color: #3a5a3a; color: var(--cm-ink-66aa99); }
 .cm-journal-pick-btn--new:hover    { background: var(--cm-tint-green); color: var(--cm-accent-green-soft); border-color: #4a7c4e; }
 
 /* ── Status options (Map Config dialog) ── */
@@ -2656,7 +2656,7 @@
 .cm-status-drag-handle:active { cursor: grabbing; }
 
 .cm-status-tier-indicator {
-  color: #5a8a5e;
+  color: var(--cm-ink-5a8a5e);
   font-size: 12px;
   justify-self: center;
   user-select: none;
@@ -2688,7 +2688,7 @@
 .cm-status-delete {
   background: none;
   border: none;
-  color: #554;
+  color: var(--cm-ink-555544);
   cursor: pointer;
   width: 20px;
   height: 20px;
@@ -3159,7 +3159,7 @@
   background: var(--cm-tint-purple);
   border: 1px solid #3a4a70;
   border-radius: 4px;
-  color: #7090cc;
+  color: var(--cm-ink-7090cc);
   cursor: pointer;
   font-size: 12px;
   display: flex;
@@ -3171,17 +3171,17 @@
 .cm-ie-btn:hover {
   background: var(--cm-tint-blue-strong);
   border-color: #5070bb;
-  color: #90b0ee;
+  color: var(--cm-ink-90b0ee);
 }
 .cm-ie-btn-export {
   background: var(--cm-tint-green);
   border-color: #3a6a3a;
-  color: #6a9c6a;
+  color: var(--cm-ink-6a9c6a);
 }
 .cm-ie-btn-export:hover {
   background: var(--cm-tint-green);
   border-color: #4a8a4a;
-  color: #8ac88a;
+  color: var(--cm-ink-8ac88a);
 }
 
 /* ── PDF source section (map config dialog) ── */

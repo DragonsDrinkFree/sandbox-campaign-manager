@@ -14,7 +14,7 @@
   top: -3px;
   right: -5px;
   font-size: 0.55em;
-  color: #ffaa44;
+  color: var(--cm-ink-ffaa44);
   text-shadow: 0 0 2px #000, 0 0 2px #000;
   pointer-events: none;
 }
@@ -88,14 +88,14 @@
   font-size: 11px;
 }
 .cm-enc-popup-empty-title {
-  color: #c4c4c4;
+  color: var(--cm-text-soft);
   margin-bottom: 8px;
 }
 .cm-enc-popup-empty-hint {
   font-style: normal;
   font-size: 10px;
   line-height: 1.5;
-  color: #9a9a9a;
+  color: var(--cm-text-fainter);
 }
 
 /* ── Rows ─────────────────────────────────────────────────────────────────── */
@@ -109,7 +109,7 @@
   background: var(--cm-tint-green-deep);
   border: 1px solid #2a4a2e;
   border-radius: 4px;
-  color: #8ab08e;
+  color: var(--cm-ink-8ab08e);
   cursor: pointer;
   font-size: 14px;
   display: flex;
@@ -120,7 +120,7 @@
 .cm-enc-popup-check:hover {
   background: var(--cm-tint-green);
   border-color: #4a7c4e;
-  color: #b0d0b4;
+  color: var(--cm-ink-b0d0b4);
 }
 .cm-enc-popup-table {
   flex: 1;

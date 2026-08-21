@@ -35,8 +35,8 @@
   padding: 8px 10px;
   margin-bottom: 12px;
 }
-.cm-wiz-ok  { color: #6bbf6b; margin-right: 4px; }
-.cm-wiz-bad { color: #d07070; margin-right: 4px; }
+.cm-wiz-ok  { color: var(--cm-ink-6bbf6b); margin-right: 4px; }
+.cm-wiz-bad { color: var(--cm-ink-d07070); margin-right: 4px; }
 
 /* Buttons */
 .cm-wiz-actions { display: flex; flex-wrap: wrap; gap: 8px; }

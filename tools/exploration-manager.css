@@ -168,7 +168,7 @@
   transition: opacity 0.12s, color 0.12s;
 }
 .cm-open-page-btn.cm-open-page-btn--linked {
-  color: #5577aa;
+  color: var(--cm-ink-5577aa);
   cursor: pointer;
   opacity: 0.5;
 }
@@ -176,7 +176,7 @@
   opacity: 1;
 }
 .cm-open-page-btn.cm-open-page-btn--linked:hover {
-  color: #88aadd;
+  color: var(--cm-ink-88aadd);
 }
 
 /* ── Open page link in edit dialogs ── */
@@ -184,7 +184,7 @@
   background: none;
   border: 1px solid #335577;
   border-radius: 4px;
-  color: #5588bb;
+  color: var(--cm-ink-5588bb);
   cursor: pointer;
   font-size: 11px;
   padding: 3px 8px;
@@ -195,7 +195,7 @@
 }
 .cm-em-open-page-link:hover {
   background: var(--cm-tint-blue);
-  color: #88aadd;
+  color: var(--cm-ink-88aadd);
   border-color: #446688;
 }
 
@@ -242,7 +242,7 @@
   transition: background 0.12s, color 0.12s;
 }
 .cm-em-journal-btn:hover          { background: var(--cm-bg-active); color: var(--cm-text-strong); }
-.cm-em-journal-btn--new           { border-color: #3a5a3a; color: #6a9; }
+.cm-em-journal-btn--new           { border-color: #3a5a3a; color: var(--cm-ink-66aa99); }
 .cm-em-journal-btn--new:hover     { background: var(--cm-tint-green); color: var(--cm-accent-green-soft); border-color: #4a7c4e; }
 
 .cm-em-journal-resolve {
@@ -256,7 +256,7 @@
 /* ── Encounter badge on zone/location rows ── */
 .cm-type-enc-badge {
   font-size: 10px;
-  color: #b07a40;
+  color: var(--cm-ink-b07a40);
   margin-right: 2px;
   flex-shrink: 0;
 }
@@ -383,7 +383,7 @@
   background: none;
   border: 1px solid #3a5a3a;
   border-radius: 4px;
-  color: #6a9;
+  color: var(--cm-ink-66aa99);
   cursor: pointer;
   width: 24px;
   height: 24px;
@@ -451,7 +451,7 @@
 }
 .cm-dark-dialog .dialog-button[data-button="delete"] {
   border-color: #6a3333;
-  color: #cc8888;
+  color: var(--cm-ink-cc8888);
 }
 .cm-dark-dialog .dialog-button[data-button="delete"]:hover {
   background: var(--cm-tint-red-strong);
@@ -641,8 +641,8 @@
   flex-shrink: 0;
 }
 .cm-paint-tool:hover  { background: var(--cm-bg-active); color: var(--cm-text); border-color: var(--cm-border-stronger); }
-.cm-paint-tool.active { background: var(--cm-tint-blue-strong); border-color: #2a6090; color: #88bbdd; }
-.cm-paint-tool--erase.active { background: var(--cm-tint-red-strong); border-color: #772222; color: #cc7777; }
+.cm-paint-tool.active { background: var(--cm-tint-blue-strong); border-color: #2a6090; color: var(--cm-ink-88bbdd); }
+.cm-paint-tool--erase.active { background: var(--cm-tint-red-strong); border-color: #772222; color: var(--cm-ink-cc7777); }
 
 /* Brush size row */
 .cm-paint-brush-row { gap: 7px; }
@@ -697,17 +697,17 @@
   transition: background 0.12s, color 0.12s, border-color 0.12s;
 }
 .cm-paint-clear-btn:hover           { background: var(--cm-bg-active); color: var(--cm-text); border-color: var(--cm-border-stronger); }
-.cm-paint-clear-btn--danger         { border-color: #4a2222; color: #cc8888; }
+.cm-paint-clear-btn--danger         { border-color: #4a2222; color: var(--cm-ink-cc8888); }
 .cm-paint-clear-btn--danger:hover   { background: var(--cm-tint-red); border-color: #772222; color: var(--cm-accent-red); }
 
 /* Level indicator shown when the scene uses v14 multi-level feature */
 .cm-paint-level-row {
   gap: 6px;
   font-size: 11px;
-  color: #8aabcc;
+  color: var(--cm-ink-8aabcc);
   padding: 3px 0;
   border-top: 1px solid #2a3a4a;
   margin-top: 4px;
 }
 .cm-paint-level-row i { opacity: 0.75; }
-.cm-paint-level-row strong { color: #a8c8e8; }
+.cm-paint-level-row strong { color: var(--cm-ink-a8c8e8); }
