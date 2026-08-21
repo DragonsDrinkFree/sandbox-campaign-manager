@@ -8,7 +8,7 @@
    ============================================================ */
 
 import { MODULE_ID } from "./map-manager.js";
-import { escHtml, escAttr, makeDraggable, makeResizable, bringToFront } from "./utils.js";
+import { escHtml, escAttr, makeDraggable, makeResizable, bringToFront, liftAbove, PANEL_SELECTORS } from "./utils.js";
 import { anchorRect, panelViewport } from "./ui-scale.js";
 import {
   getParties, getActivePartyId, saveActivePartyId,
@@ -40,12 +40,6 @@ const CO_DEFAULT_POS = { left: 120, top: 80, width: 620, height: 480 };
 // Minimum strip of the header (drag handle) kept on-screen when restoring a
 // saved position, so the panel can never become fully unreachable.
 const CO_HEADER_MARGIN = 40;
-// Sibling module panels bringToFront() should also consider when raising
-// Campaign Overview above whatever currently covers it — those panels don't
-// get reciprocal treatment, but this keeps CO from being permanently stuck
-// beneath them.
-const CO_Z_SIBLING_SELECTORS = ["#cm-map-manager", "#cm-exploration-manager"];
-
 // ── Settings menu wrapper ─────────────────────────────────────────────────────
 
 export class CampaignConfigApp extends FormApplication {
@@ -177,7 +171,7 @@ export function refreshCampaignOverview() {
 function _show() {
   const el = _ensurePanel();
   el.style.display = "flex";
-  bringToFront(el, CO_Z_SIBLING_SELECTORS);
+  bringToFront(el, PANEL_SELECTORS);
   CO.visible = true;
   // Clear out timers that expired before today (covers world reloads that span
   // a day boundary while the overview was closed). GM-gated internally.
@@ -697,7 +691,7 @@ function _renderTrackerTab(panel) {
 function _bindEvents(el) {
   // Bring to front on interaction — normal window behavior: CO comes forward
   // when clicked, but another window can still cover it afterward.
-  el.addEventListener("pointerdown", () => bringToFront(el, CO_Z_SIBLING_SELECTORS));
+  el.addEventListener("pointerdown", () => bringToFront(el, PANEL_SELECTORS));
 
   // Close
   el.querySelector("#cm-co-close-btn").addEventListener("click", () => _hide());
@@ -775,15 +769,12 @@ function _showCustomTimeDialog() {
   }, { width: 300, classes: ["cm-co-custom-time-dialog"] });
   dlg.render(true);
 
-  // Layer above Campaign Overview's *current* z-index (dynamic — see
-  // bringToFront in utils.js), mirroring the renderDialog pattern already
-  // used for this same purpose in exploration-manager.js.
+  // Layer above whatever's currently on top (dynamic — see liftAbove in utils.js).
   const hookId = Hooks.on("renderDialog", (app) => {
     if (app !== dlg) return;
     Hooks.off("renderDialog", hookId);
     const root = app.element?.[0] ?? app.element;
-    const coZ  = CO.panelEl ? parseInt(getComputedStyle(CO.panelEl).zIndex, 10) || 100 : 100;
-    if (root) root.style.zIndex = String(coZ + 10);
+    if (root) liftAbove(root, 10);
   });
 }
 
@@ -919,10 +910,8 @@ function _openConfig() {
   dialog.className = "cm-co-config-dialog";
   dialog.style.left = `${panelRect.left}px`;
   dialog.style.top  = `${panelRect.top + 44}px`;   // below the header
-  // Layer above Campaign Overview's *current* z-index (dynamic — see
-  // bringToFront in utils.js), not a hardcoded constant.
-  const coZ = CO.panelEl ? parseInt(getComputedStyle(CO.panelEl).zIndex, 10) || 100 : 100;
-  dialog.style.zIndex = String(coZ + 10);
+  // Layer above whatever's currently on top (dynamic — see liftAbove in utils.js).
+  liftAbove(dialog, 10);
   dialog.innerHTML = `
     <div class="cm-co-config-header">
       <span><i class="fa-solid fa-gear" style="margin-right:6px;"></i>${game.i18n.localize("CM.CampaignOverview.ConfigTitle")}</span>
@@ -1092,11 +1081,8 @@ function _openJournalPicker(anchorEl, uuidInput, previewFn) {
   picker.className = "cm-co-journal-picker";
   picker.style.left = `${rect.left}px`;
   picker.style.top  = `${rect.bottom + 4}px`;
-  // Layer above the config dialog's *current* z-index (dynamic — see
-  // bringToFront in utils.js), not a hardcoded constant.
-  const configDialog = anchorEl.closest(".cm-co-config-dialog");
-  const parentZ = configDialog ? parseInt(getComputedStyle(configDialog).zIndex, 10) || 100 : 100;
-  picker.style.zIndex = String(parentZ + 10);
+  // Layer above whatever's currently on top (dynamic — see liftAbove in utils.js).
+  liftAbove(picker, 10);
 
   const journals = [...game.journal.contents].sort((a, b) => a.name.localeCompare(b.name));
 

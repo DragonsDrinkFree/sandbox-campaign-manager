@@ -7,7 +7,7 @@
    ============================================================ */
 
 import { MODULE_ID, getSceneSettings } from "./map-manager.js";
-import { escHtml, makeDraggable, safeFromUuid, uid, showInfoPopup } from "./utils.js";
+import { escHtml, makeDraggable, safeFromUuid, uid, showInfoPopup, bringToFront, liftAbove, PANEL_SELECTORS } from "./utils.js";
 import { anchorRect } from "./ui-scale.js";
 import { getActiveParty, getPartyConfig, isWalkingMode, resolveMovementField, aggregationDerivation } from "./party-manager.js";
 import {
@@ -620,6 +620,7 @@ function _buildPanel() {
   });
   _bindEvents(panel);
   _refreshAll(panel);
+  bringToFront(panel, PANEL_SELECTORS);
   _syncFromJournal(panel);  // async — updates after any new journal pages are found
   activatePainting();
 
@@ -892,6 +893,10 @@ function _importExportTabHTML() {
 // ── Bind events ───────────────────────────────────────────────────────────────
 
 function _bindEvents(panel) {
+  // Bring to front on interaction — normal window behavior: the panel comes
+  // forward when clicked, but another panel can still cover it afterward.
+  panel.addEventListener("pointerdown", () => bringToFront(panel, PANEL_SELECTORS));
+
   panel.querySelector("#cm-em-close").addEventListener("click", () => closeExplorationManagerUI());
 
   // Tab switching
@@ -1335,10 +1340,11 @@ function _openMapConfig(panel) {
 
   const hookId = Hooks.on("renderDialog", (app) => {
     if (app === dlg) {
-      // Lift above the Exploration Manager panel (z-index 10000) — this dialog
-      // is opened from inside the panel and must visually layer on top of it.
+      // Lift above whatever's currently on top (dynamic — see liftAbove in
+      // utils.js) — this dialog is opened from inside the panel and must
+      // visually layer on top of it.
       const root = app.element?.[0] ?? app.element;
-      if (root) root.style.zIndex = "10200";
+      if (root) liftAbove(root, 10);
 
       const el = document.querySelector(".cm-config-dialog-app .cm-config-dialog");
       if (!el) return;
@@ -1502,9 +1508,9 @@ function _editZone(panel, id) {
   dlg.render(true);
   const hookId = Hooks.on("renderDialog", (app) => {
     if (app === dlg) {
-      // Lift above the Exploration Manager panel (z-index 10000).
+      // Lift above whatever's currently on top (dynamic — see liftAbove in utils.js).
       const root = app.element?.[0] ?? app.element;
-      if (root) root.style.zIndex = "10200";
+      if (root) liftAbove(root, 10);
       const el = document.querySelector(".cm-config-dialog-app .cm-config-dialog");
       if (el) {
         _wireEncounterSection(el, "#em-zone-enc-list", "#em-zone-enc-add", z.encounters ?? []);
@@ -1635,9 +1641,9 @@ function _editRoom(panel, id) {
   dlg.render(true);
   const hookId = Hooks.on("renderDialog", (app) => {
     if (app === dlg) {
-      // Lift above the Exploration Manager panel (z-index 10000).
+      // Lift above whatever's currently on top (dynamic — see liftAbove in utils.js).
       const root = app.element?.[0] ?? app.element;
-      if (root) root.style.zIndex = "10200";
+      if (root) liftAbove(root, 10);
       const el = document.querySelector(".cm-config-dialog-app .cm-config-dialog");
       if (el) {
         _wireEncounterSection(el, "#em-room-enc-list", "#em-room-enc-add", r.encounters ?? []);
@@ -1724,7 +1730,7 @@ function _openJournalPicker(anchorEl, onSelect) {
   picker.className = "cm-em-journal-picker";
   picker.style.left   = `${rect.left}px`;
   picker.style.top    = `${rect.bottom + 4}px`;
-  picker.style.zIndex = "10200";
+  liftAbove(picker, 10);
 
   const journals = [...game.journal.contents].sort((a, b) => a.name.localeCompare(b.name));
 

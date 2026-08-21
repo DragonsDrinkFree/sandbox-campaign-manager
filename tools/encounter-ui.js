@@ -5,7 +5,7 @@
    (exploration-manager.js) config dialogs.
    ============================================================ */
 
-import { escHtml, escAttr, showInfoPopup } from "./utils.js";
+import { escHtml, escAttr, showInfoPopup, liftAbove } from "./utils.js";
 import { anchorRect } from "./ui-scale.js";
 
 const _infoBadge = (id) =>
@@ -376,10 +376,10 @@ export function showAddEncounterDialog(opts = {}) {
     default: "save",
     render: (html) => {
       const el            = html[0] ?? html;
-      // Lift above the parent Map Config / Zone / Location dialog (z-index 10200).
-      // Walk up to the outer Foundry app wrapper to set its inline z-index.
+      // Lift above the parent Map Config / Zone / Location dialog (dynamic —
+      // see liftAbove in utils.js). Walk up to the outer Foundry app wrapper.
       const appRoot = el.closest?.(".app");
-      if (appRoot) appRoot.style.zIndex = "10300";
+      if (appRoot) liftAbove(appRoot, 10);
       const tableTypeSel  = el.querySelector("#cm-add-enc-tabletype");
       const eventTypeSel  = el.querySelector("#cm-add-enc-eventtype");
       const singleSection = el.querySelector("#cm-add-enc-single-section");
@@ -544,8 +544,8 @@ export function openEncounterTablePicker(anchorEl, onSelect) {
   picker.className     = "cm-em-journal-picker";
   picker.style.left    = `${rect.left}px`;
   picker.style.top     = `${rect.bottom + 4}px`;
-  // Must sit above the Add Encounter dialog (lifted to 10300 above).
-  picker.style.zIndex  = "10400";
+  // Must sit above the Add Encounter dialog (dynamic — see liftAbove in utils.js).
+  liftAbove(picker, 10);
   picker.style.width   = "320px";
 
   const tables = [...(game.tables?.contents ?? [])].sort((a, b) => a.name.localeCompare(b.name));

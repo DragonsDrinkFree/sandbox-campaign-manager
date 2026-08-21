@@ -9,7 +9,10 @@
   zoom: var(--cm-ui-scale);
   color-scheme: var(--cm-color-scheme);
   position: fixed;
-  z-index: 10000;
+  /* Resting default only — bringToFront() (tools/utils.js) sets the real
+     value dynamically on open/interact, so this window can be covered by
+     other windows instead of always rendering on top. */
+  z-index: 100;
   width: 310px;
   background: var(--cm-bg-panel);
   border: 1px solid var(--cm-border-strong);

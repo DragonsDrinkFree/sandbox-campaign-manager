@@ -63,6 +63,33 @@ export function bringToFront(el, extraSelectors = []) {
   if (current <= max) el.style.zIndex = String(max + 1);
 }
 
+/** Every hand-rolled top-level panel root — the shared sibling list bringToFront()
+ *  and liftAbove() scan so each panel knows about all the others, not just itself. */
+export const PANEL_SELECTORS = [
+  "#cm-campaign-overview", "#cm-map-manager", "#cm-exploration-manager", ".cm-enc-popup",
+];
+
+/**
+ * Unconditionally place el above the current highest real Foundry window, sibling
+ * panel (see PANEL_SELECTORS), or extraSelectors match. Unlike bringToFront(), this
+ * always writes a new z-index rather than no-op'ing when el is already on top — for
+ * a freshly-created child dialog/popover that must land above its true live parent
+ * (whatever that parent's current z-index actually is) rather than a guessed
+ * constant. Because it recomputes the real max each call, chained lifts (dialog ->
+ * sub-picker) stack correctly without needing a distinct magic number per level.
+ */
+export function liftAbove(el, offset = 10, extraSelectors = []) {
+  if (!el) return;
+  const selector = [".app", ".application", ...PANEL_SELECTORS, ...extraSelectors].join(", ");
+  let max = 0;
+  document.querySelectorAll(selector).forEach(other => {
+    if (other === el) return;
+    const z = parseInt(getComputedStyle(other).zIndex, 10);
+    if (!isNaN(z) && z > max) max = z;
+  });
+  el.style.zIndex = String(max + offset);
+}
+
 // ── Draggable / Resizable panels ─────────────────────────────────────────────
 
 /**

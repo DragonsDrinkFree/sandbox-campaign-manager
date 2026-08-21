@@ -15,7 +15,7 @@ import { getEntityAtPoint } from "./exploration-painter.js";
 import { getActiveParty } from "./party-manager.js";
 import { rollEncounterCheck, rollEncounterTable } from "./encounter-manager.js";
 import { migrateEncounterArray } from "./encounter-ui.js";
-import { escHtml, escAttr } from "./utils.js";
+import { escHtml, escAttr, bringToFront, PANEL_SELECTORS } from "./utils.js";
 import { getUiScale } from "./ui-scale.js";
 
 const POPUP_ID = "cm-enc-popup";
@@ -321,6 +321,7 @@ function _open(anchorEl, { resolved, ctx, sceneType }) {
  */
 function _mountPopup(el, anchorEl) {
   document.body.appendChild(el);
+  bringToFront(el, PANEL_SELECTORS);
 
   // Position anchored to the button: prefer right, flip below if it would clip.
   // The popup carries `zoom`, so the anchor rect and viewport bounds (both real

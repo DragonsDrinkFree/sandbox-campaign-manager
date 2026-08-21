@@ -18,7 +18,7 @@ import {
   DEFAULT_STATUS_OPTIONS,
   getMapStatusOptions,
 } from "./map-manager.js";
-import { escHtml, makeDraggable, safeFromUuid, showInfoPopup, closeInfoPopup } from "./utils.js";
+import { escHtml, makeDraggable, safeFromUuid, showInfoPopup, closeInfoPopup, bringToFront, liftAbove, PANEL_SELECTORS } from "./utils.js";
 import { anchorRect } from "./ui-scale.js";
 import {
   makeEncounterRow,
@@ -85,6 +85,7 @@ function buildMapManagerUI() {
   makeDraggable(panel, panel.querySelector(".cm-panel-header"));
   _bindEvents(panel);
   _refreshAll(panel);
+  bringToFront(panel, PANEL_SELECTORS);
   // Start canvas mode immediately so events are intercepted even before
   // a brush is selected, preventing the previous canvas tool from firing.
   startPainting();
@@ -287,6 +288,10 @@ function _panelHTML() {
 // ── Event binding ─────────────────────────────────────────────────────────────
 
 function _bindEvents(panel) {
+  // Bring to front on interaction — normal window behavior: the panel comes
+  // forward when clicked, but another panel can still cover it afterward.
+  panel.addEventListener("pointerdown", () => bringToFront(panel, PANEL_SELECTORS));
+
   // Panel tab switching
   panel.querySelectorAll(".cm-panel-tab").forEach(tab => {
     tab.addEventListener("click", () => {
@@ -1358,7 +1363,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
           Hooks.once("renderFilePicker", (app, html) => {
             if (app !== fp) return;
             const root = (html instanceof HTMLElement ? html : html[0])?.closest?.(".app, .application");
-            if (root) root.style.zIndex = "10500";
+            if (root) liftAbove(root, 10);
           });
           fp.render(true);
         });
@@ -1525,7 +1530,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
           Hooks.once("renderFilePicker", (app, html) => {
             if (app !== fp) return;
             const root = (html instanceof HTMLElement ? html : html[0])?.closest?.(".app, .application");
-            if (root) root.style.zIndex = "10500";
+            if (root) liftAbove(root, 10);
           });
           fp.render(true);
         });
@@ -1881,7 +1886,7 @@ function _openHexJournalPicker(anchorEl, onSelect) {
   picker.className = "cm-em-journal-picker";   // reuse exploration-manager picker styles
   picker.style.left    = `${rect.left}px`;
   picker.style.top     = `${rect.bottom + 4}px`;
-  picker.style.zIndex  = "10200";
+  liftAbove(picker, 10);
 
   const journals = [...game.journal.contents].sort((a, b) => a.name.localeCompare(b.name));
 

@@ -26,7 +26,10 @@
   zoom: var(--cm-ui-scale);
   color-scheme: var(--cm-color-scheme);
   position: fixed;
-  z-index: 10200;
+  /* Resting default only — bringToFront() (tools/utils.js) sets the real
+     value dynamically on open, so this popup can be covered by other
+     windows instead of always rendering on top. */
+  z-index: 100;
   background: var(--cm-bg-elevated);
   border: 1px solid var(--cm-border-stronger);
   border-radius: 7px;
