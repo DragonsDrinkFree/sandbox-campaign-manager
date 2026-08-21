@@ -65,6 +65,18 @@
 }
 .cm-enc-popup-loc i.fa-location-dot { color: var(--cm-text-dim); }
 .cm-enc-popup-arrow { color: var(--cm-text-fainter); }
+.cm-enc-popup-token-select {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 140px;
+  background: var(--cm-bg-elevated);
+  border: 1px solid var(--cm-border);
+  color: var(--cm-text-strong);
+  font-size: 12px;
+  border-radius: 3px;
+  padding: 2px 4px;
+}
+.cm-enc-popup-token-select:hover { border-color: var(--cm-border-stronger); }
 .cm-enc-popup-close {
   background: none;
   border: none;

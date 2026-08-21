@@ -15,7 +15,7 @@ import { getEntityAtPoint } from "./exploration-painter.js";
 import { getActiveParty } from "./party-manager.js";
 import { rollEncounterCheck, rollEncounterTable } from "./encounter-manager.js";
 import { migrateEncounterArray } from "./encounter-ui.js";
-import { escHtml, escAttr, bringToFront, PANEL_SELECTORS } from "./utils.js";
+import { escHtml, escAttr, bringToFront, PANEL_SELECTORS, showInfoPopup, closeInfoPopup } from "./utils.js";
 import { getUiScale } from "./ui-scale.js";
 
 const POPUP_ID = "cm-enc-popup";
@@ -39,6 +39,7 @@ export function toggleEncountersPopup(anchorEl) {
 }
 
 export function closeEncountersPopup() {
+  closeInfoPopup();
   if (!_popupEl) return;
   _popupEl.remove();
   _popupEl = null;
@@ -81,24 +82,10 @@ function _tokenCenter(doc) {
   };
 }
 
-function _resolveContext() {
-  const sceneSettings = getSceneSettings();
-  const sceneType     = sceneSettings?.sceneType;
-
-  // Map Manager not enabled on this scene — there is nothing to scope to. Point
-  // the GM at the scene-config checkbox that turns the feature on.
-  if (!sceneSettings?.enabled) return { mode: "disabled" };
-
-  // Raw catalogue mode — exploration scenes with untracked movement don't have
-  // a single "current location" to scope to. List every primary/secondary at
-  // every level instead, grouped by Map / Zone / Location.
-  if (sceneType === "exploration" && sceneSettings?.explorationMovementLimits === "untracked") {
-    return { mode: "raw", ...(_buildRawContext()) };
-  }
-
-  const tokenDoc = _findContextToken();
-  if (!tokenDoc) return null;
-
+/** Resolve full scoped context (location + applicable encounters) for a specific
+ *  token, independent of how that token was chosen — reused by both the initial
+ *  auto-pick (_resolveContext) and the header dropdown's manual override. */
+function _resolveScopedContextForToken(tokenDoc, sceneType) {
   if (sceneType === "exploration") {
     const c = _tokenCenter(tokenDoc);
     const { zoneId, roomId } = getEntityAtPoint(c.x, c.y) ?? {};
@@ -126,6 +113,70 @@ function _resolveContext() {
     },
   };
 }
+
+function _resolveContext() {
+  const sceneSettings = getSceneSettings();
+  const sceneType     = sceneSettings?.sceneType;
+
+  // Map Manager not enabled on this scene — there is nothing to scope to. Point
+  // the GM at the scene-config checkbox that turns the feature on.
+  if (!sceneSettings?.enabled) return { mode: "disabled" };
+
+  // Raw catalogue mode — exploration scenes with untracked movement don't have
+  // a single "current location" to scope to. List every primary/secondary at
+  // every level instead, grouped by Map / Zone / Location.
+  if (sceneType === "exploration" && sceneSettings?.explorationMovementLimits === "untracked") {
+    return { mode: "raw", ...(_buildRawContext()) };
+  }
+
+  const tokenDoc = _findContextToken();
+  return tokenDoc ? _resolveScopedContextForToken(tokenDoc, sceneType) : null;
+}
+
+// ── Header dropdown (present party members + All Encounters) ────────────────────
+
+/**
+ * Party members with a live token on the current scene, resolved by actor id
+ * (matching the convention used throughout co-party.js/co-location.js). The
+ * party's designated token is included first if set. `ensureToken`, if given, is
+ * appended when not already present, so the currently active token — even a
+ * fallback outside the official roster — is always a selectable option.
+ */
+function _presentPartyMembers(ensureToken) {
+  const party = getActiveParty();
+  const seen = new Set();
+  const tokens = [];
+  const add = (t) => { if (t && !seen.has(t.id)) { seen.add(t.id); tokens.push(t); } };
+  if (party?.partyTokenId) add(canvas.scene?.tokens?.find(t => t.actorId === party.partyTokenId));
+  for (const actorId of party?.members ?? []) add(canvas.scene?.tokens?.find(t => t.actorId === actorId));
+  add(ensureToken);
+  return tokens;
+}
+
+/** Header dropdown: present party members, plus "All Encounters" for exploration
+ *  scenes. `tokenDoc` null means no specific token is active (All Encounters mode). */
+function _tokenSelectHtml(tokenDoc, sceneType) {
+  const present    = _presentPartyMembers(tokenDoc);
+  const selectedId = tokenDoc?.id ?? null;
+  const optionsHtml = present.map(t =>
+    `<option value="${escAttr(t.id)}" ${t.id === selectedId ? "selected" : ""}>${escHtml(t.name)}</option>`
+  ).join("");
+  const allOption = sceneType === "exploration"
+    ? `<option value="__all__" ${selectedId ? "" : "selected"}>${escHtml(game.i18n.localize("CM.Encounter.Popup.RawTitle"))}</option>`
+    : "";
+  return `<select class="cm-enc-popup-token-select">${allOption}${optionsHtml}</select>`;
+}
+
+const _infoBadge = (id) =>
+  `<button type="button" class="cm-info-badge" id="${id}" title="Help"><i class="fa-solid fa-circle-info"></i></button>`;
+
+const _CONTEXT_INFO_HTML = `
+  <p><strong>Which character?</strong></p>
+  <p>By default this uses the party's designated token if one is set, otherwise the
+  first player-owned token found on the scene, otherwise any visible token, otherwise
+  your own selected token. Use the dropdown above to check a different present party
+  member's location instead, or choose "All Encounters" to see everything configured
+  across the whole scene.</p>`;
 
 // ── Empty-state note ───────────────────────────────────────────────────────────
 
@@ -285,7 +336,7 @@ function _openDisabled(anchorEl) {
   el.querySelector(".cm-enc-popup-close")?.addEventListener("click", closeEncountersPopup);
 }
 
-function _open(anchorEl, { resolved, ctx, sceneType }) {
+function _open(anchorEl, { resolved, ctx, sceneType, tokenDoc }) {
   const entries = [resolved?.primary, ...(resolved?.secondaries ?? [])].filter(Boolean);
   const subtables = resolved?.subtables ?? [];
 
@@ -296,7 +347,9 @@ function _open(anchorEl, { resolved, ctx, sceneType }) {
     <div class="cm-enc-popup-header">
       <span class="cm-enc-popup-loc">
         <i class="fa-solid fa-location-dot"></i>
-        ${escHtml(ctx.tokenName)} <span class="cm-enc-popup-arrow">→</span> <b>${escHtml(ctx.locationLabel)}</b>
+        ${_tokenSelectHtml(tokenDoc, sceneType)}
+        ${_infoBadge("cm-enc-popup-info-btn")}
+        <span class="cm-enc-popup-arrow">→</span> <b>${escHtml(ctx.locationLabel)}</b>
       </span>
       <button class="cm-enc-popup-close" title="${escAttr(game.i18n.localize("CM.CampaignOverview.Close") || "Close")}">
         <i class="fa-solid fa-xmark"></i>
@@ -322,6 +375,22 @@ function _open(anchorEl, { resolved, ctx, sceneType }) {
 function _mountPopup(el, anchorEl) {
   document.body.appendChild(el);
   bringToFront(el, PANEL_SELECTORS);
+
+  // Header dropdown override — re-resolve context for the chosen token (or the
+  // whole-scene "All Encounters" catalogue) and rebuild the popup in place.
+  el.querySelector(".cm-enc-popup-token-select")?.addEventListener("change", (e) => {
+    const val = e.target.value;
+    closeEncountersPopup();
+    if (val === "__all__") { _openRaw(anchorEl, _buildRawContext()); return; }
+    const chosen = canvas.scene?.tokens?.get(val);
+    if (!chosen) return;
+    _open(anchorEl, _resolveScopedContextForToken(chosen, getSceneSettings()?.sceneType));
+  });
+
+  el.querySelector(".cm-info-badge")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    showInfoPopup(e.currentTarget, _CONTEXT_INFO_HTML);
+  });
 
   // Position anchored to the button: prefer right, flip below if it would clip.
   // The popup carries `zoom`, so the anchor rect and viewport bounds (both real
@@ -422,7 +491,8 @@ function _openRaw(anchorEl, raw) {
     <div class="cm-enc-popup-header">
       <span class="cm-enc-popup-loc">
         <i class="fa-solid fa-list"></i>
-        <b>${escHtml(sceneName || game.i18n.localize("CM.Encounter.Popup.RawTitle"))}</b>
+        ${_tokenSelectHtml(null, "exploration")}
+        ${_infoBadge("cm-enc-popup-info-btn")}
       </span>
       <button class="cm-enc-popup-close" title="${escAttr(game.i18n.localize("CM.CampaignOverview.Close") || "Close")}">
         <i class="fa-solid fa-xmark"></i>

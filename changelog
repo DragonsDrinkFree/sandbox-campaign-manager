@@ -13,6 +13,8 @@
 - Fixed Exploration Manager paint tools to no longer drag a selection box.
 - z-index overhaul. No longer forcing windows into certain z-index levels, focus on click now works properly.
 - Fixed a bug that was draining exploration movement post-combat.
+- Added explaination to the encounters canvas tool for how encounter list is chosen
+- Added character dropdown/override for encounters canvas tool to better control encounter system.
 
 # v0.8.2
 ## Minor
