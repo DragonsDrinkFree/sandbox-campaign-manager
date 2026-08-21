@@ -50,6 +50,8 @@ body.cm-theme-dark {
   --cm-text-faintest:      #999999;
   --cm-text-ghost:         #8a8a8a;
   --cm-text-placeholder:   #9f8475;
+  --cm-control-accent:     #4a7c4e;   /* checkbox / radio tint */
+  --cm-slider-accent:      #7ab0dd;   /* range thumb + filled track */
   --cm-tint-green:         #1a3a1a;
   --cm-tint-green-strong:  #2a4a2a;
   --cm-tint-blue:          #1a2a3a;
@@ -156,6 +158,82 @@ body.cm-theme-dark {
   --cm-ink-ff7777:         #ff7777;
   --cm-ink-ff8080:         #ff8080;
   --cm-ink-ffaa44:         #ffaa44;
+
+  /* Generated edge tokens — accent BORDER colours that were hardcoded for
+     dark. Dark value is the original; light is the same hue moved to the
+     weight of the theme's own borders. See scratchpad/edge.py. */
+  --cm-edge-181818:        #181818;
+  --cm-edge-1e4060:        #1e4060;
+  --cm-edge-252545:        #252545;
+  --cm-edge-2a2a4a:        #2a2a4a;
+  --cm-edge-2a3a4a:        #2a3a4a;
+  --cm-edge-2a3a50:        #2a3a50;
+  --cm-edge-2a4a2a:        #2a4a2a;
+  --cm-edge-2a4a2e:        #2a4a2e;
+  --cm-edge-2a4a35:        #2a4a35;
+  --cm-edge-2a6090:        #2a6090;
+  --cm-edge-2d2d2d:        #2d2d2d;
+  --cm-edge-335577:        #335577;
+  --cm-edge-363636:        #363636;
+  --cm-edge-383838:        #383838;
+  --cm-edge-3a2a55:        #3a2a55;
+  --cm-edge-3a3a18:        #3a3a18;
+  --cm-edge-3a3a4a:        #3a3a4a;
+  --cm-edge-3a3a55:        #3a3a55;
+  --cm-edge-3a3a5a:        #3a3a5a;
+  --cm-edge-3a3a6a:        #3a3a6a;
+  --cm-edge-3a4a5a:        #3a4a5a;
+  --cm-edge-3a4a6a:        #3a4a6a;
+  --cm-edge-3a4a70:        #3a4a70;
+  --cm-edge-3a5a3a:        #3a5a3a;
+  --cm-edge-3a5a5a:        #3a5a5a;
+  --cm-edge-3a5a6a:        #3a5a6a;
+  --cm-edge-3a5a7a:        #3a5a7a;
+  --cm-edge-3a5a8a:        #3a5a8a;
+  --cm-edge-3a5aaa:        #3a5aaa;
+  --cm-edge-3a6a3a:        #3a6a3a;
+  --cm-edge-3a6a3e:        #3a6a3e;
+  --cm-edge-3d6b4e:        #3d6b4e;
+  --cm-edge-446688:        #446688;
+  --cm-edge-4a2222:        #4a2222;
+  --cm-edge-4a4a4a:        #4a4a4a;
+  --cm-edge-4a5a7a:        #4a5a7a;
+  --cm-edge-4a6a8a:        #4a6a8a;
+  --cm-edge-4a6a8e:        #4a6a8e;
+  --cm-edge-4a7a8a:        #4a7a8a;
+  --cm-edge-4a7c4e:        #4a7c4e;
+  --cm-edge-4a8a4a:        #4a8a4a;
+  --cm-edge-5070bb:        #5070bb;
+  --cm-edge-555577:        #555577;
+  --cm-edge-5a6a9a:        #5a6a9a;
+  --cm-edge-5a7a9a:        #5a7a9a;
+  --cm-edge-5a7aaa:        #5a7aaa;
+  --cm-edge-5a8aaa:        #5a8aaa;
+  --cm-edge-5fbf6f:        #5fbf6f;
+  --cm-edge-662222:        #662222;
+  --cm-edge-6a3333:        #6a3333;
+  --cm-edge-6a3a3a:        #6a3a3a;
+  --cm-edge-6a4a9a:        #6a4a9a;
+  --cm-edge-6b2a2a:        #6b2a2a;
+  --cm-edge-7090cc:        #7090cc;
+  --cm-edge-772222:        #772222;
+  --cm-edge-7a5a2a:        #7a5a2a;
+  --cm-edge-7a6020:        #7a6020;
+  --cm-edge-7c4a4a:        #7c4a4a;
+  --cm-edge-7c4a4e:        #7c4a4e;
+  --cm-edge-7c764a:        #7c764a;
+  --cm-edge-88aaff:        #88aaff;
+  --cm-edge-8a4a4a:        #8a4a4a;
+  --cm-edge-8a7a2a:        #8a7a2a;
+  --cm-edge-8bbf8e:        #8bbf8e;
+  --cm-edge-aa4444:        #aa4444;
+  --cm-edge-b04040:        #b04040;
+  --cm-edge-c8a030:        #c8a030;
+  --cm-edge-cc0000:        #cc0000;
+  --cm-edge-d4af37:        #d4af37;
+  --cm-edge-e0b030:        #e0b030;
+  --cm-edge-ecc04a:        #ecc04a;
+  --cm-edge-ff4444:        #ff4444;
 }
 
 /* ── Light ────────────────────────────────────────────────── */
@@ -189,6 +267,8 @@ body.cm-theme-light {
   --cm-text-faintest:      #7e7462;
   --cm-text-ghost:         #827a6c;
   --cm-text-placeholder:   #444444;
+  --cm-control-accent:     #3d6b41;
+  --cm-slider-accent:      #2c6690;
   --cm-tint-green:         #dbead9;
   --cm-tint-green-strong:  #c3ddc0;
   --cm-tint-blue:          #d9e3ef;
@@ -291,14 +371,79 @@ body.cm-theme-light {
   --cm-ink-ff7777:         #d81f1f;
   --cm-ink-ff8080:         #c01b1b;
   --cm-ink-ffaa44:         #9e6017;
-}
 
-/* ── UI scale ─────────────────────────────────────────────── */
-/* Written to <body> by tools/ui-scale.js; panel roots consume it
-   via `zoom`. Declared here so the cascade always has a value even
-   before the ready hook runs. */
-:root {
-  --cm-ui-scale: 1;
+  --cm-edge-181818:        #bc9a9a;
+  --cm-edge-1e4060:        #77a7d5;
+  --cm-edge-252545:        #9f9fcb;
+  --cm-edge-2a2a4a:        #9f9fc9;
+  --cm-edge-2a3a4a:        #8da6be;
+  --cm-edge-2a3a50:        #8fa5c4;
+  --cm-edge-2a4a2a:        #76b176;
+  --cm-edge-2a4a2e:        #75b17c;
+  --cm-edge-2a4a35:        #73b088;
+  --cm-edge-2a6090:        #73a7d6;
+  --cm-edge-2d2d2d:        #bc9a9a;
+  --cm-edge-335577:        #84a7ca;
+  --cm-edge-363636:        #bc9a9a;
+  --cm-edge-383838:        #bc9a9a;
+  --cm-edge-3a2a55:        #ad9acd;
+  --cm-edge-3a3a18:        #a8a845;
+  --cm-edge-3a3a4a:        #a0a0c0;
+  --cm-edge-3a3a55:        #a0a0c0;
+  --cm-edge-3a3a5a:        #a0a0c2;
+  --cm-edge-3a3a6a:        #9f9fcb;
+  --cm-edge-3a4a5a:        #92a6b9;
+  --cm-edge-3a4a6a:        #94a4c4;
+  --cm-edge-3a4a70:        #93a3c7;
+  --cm-edge-3a5a3a:        #81ae81;
+  --cm-edge-3a5a5a:        #7dabab;
+  --cm-edge-3a5a6a:        #83a9bb;
+  --cm-edge-3a5a7a:        #86a6c5;
+  --cm-edge-3a5a8a:        #8aa5ce;
+  --cm-edge-3a5aaa:        #8da2d8;
+  --cm-edge-3a6a3a:        #73b273;
+  --cm-edge-3a6a3e:        #71b177;
+  --cm-edge-3d6b4e:        #75b08b;
+  --cm-edge-446688:        #88a6c4;
+  --cm-edge-4a2222:        #ce9494;
+  --cm-edge-4a4a4a:        #bc9a9a;
+  --cm-edge-4a5a7a:        #96a4bf;
+  --cm-edge-4a6a8a:        #8ba6c1;
+  --cm-edge-4a6a8e:        #8ba5c3;
+  --cm-edge-4a7a8a:        #7ca9b9;
+  --cm-edge-4a7c4e:        #7ab07f;
+  --cm-edge-4a8a4a:        #70b270;
+  --cm-edge-5070bb:        #8fa3d3;
+  --cm-edge-555577:        #a0a0c0;
+  --cm-edge-5a6a9a:        #98a3c3;
+  --cm-edge-5a7a9a:        #8ea6bd;
+  --cm-edge-5a7aaa:        #8ea4c5;
+  --cm-edge-5a8aaa:        #84a8c0;
+  --cm-edge-5fbf6f:        #4db85e;
+  --cm-edge-662222:        #da9090;
+  --cm-edge-6a3333:        #cc9696;
+  --cm-edge-6a3a3a:        #c69797;
+  --cm-edge-6a4a9a:        #ae99ce;
+  --cm-edge-6b2a2a:        #d49191;
+  --cm-edge-7090cc:        #89a3d5;
+  --cm-edge-772222:        #de8c8c;
+  --cm-edge-7a5a2a:        #c79c5c;
+  --cm-edge-7a6020:        #c89d34;
+  --cm-edge-7c4a4a:        #c29999;
+  --cm-edge-7c4a4e:        #c2999c;
+  --cm-edge-7c764a:        #aba472;
+  --cm-edge-88aaff:        #89a2e1;
+  --cm-edge-8a4a4a:        #c79696;
+  --cm-edge-8a7a2a:        #b8a238;
+  --cm-edge-8bbf8e:        #73b277;
+  --cm-edge-aa4444:        #d39292;
+  --cm-edge-b04040:        #d79191;
+  --cm-edge-c8a030:        #c69f31;
+  --cm-edge-cc0000:        #e28b8b;
+  --cm-edge-d4af37:        #c2a030;
+  --cm-edge-e0b030:        #c69d31;
+  --cm-edge-ecc04a:        #c69e31;
+  --cm-edge-ff4444:        #e28b8b;
 }
 
 /* ── Placeholder fallback ─────────────────────────────────── */
@@ -319,6 +464,112 @@ body.cm-theme-light {
 .cm-ss-dialog ::placeholder,
 .cm-co-custom-time-dialog ::placeholder {
   color: var(--cm-text-placeholder);
+}
+
+/* ── Native controls ──────────────────────────────────────── */
+/* Range sliders and checkboxes were left to the browser's own rendering, which
+   follows `color-scheme` — so in light mode they came out as default grey
+   widgets that read as "not part of the module". Style them from the tokens
+   instead, so they match the panel in both themes.
+
+   `appearance: none` disables `accent-color` on the slider, so the track and
+   thumb are drawn explicitly (and twice, since WebKit and Gecko expose
+   different pseudo-elements). Checkboxes keep native rendering and are just
+   re-tinted — styling those from scratch costs far more than it gains. */
+#cm-campaign-overview input[type="range"],
+#cm-map-manager input[type="range"],
+#cm-exploration-manager input[type="range"],
+#cm-location-viewer input[type="range"],
+#cm-party-manager input[type="range"],
+.cm-enc-popup input[type="range"],
+.cm-config-dialog-app input[type="range"],
+.cm-dark-dialog input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  height: 14px;
+  margin: 0;
+  cursor: pointer;
+}
+
+/* WebKit / Blink */
+#cm-campaign-overview input[type="range"]::-webkit-slider-runnable-track,
+#cm-map-manager input[type="range"]::-webkit-slider-runnable-track,
+#cm-exploration-manager input[type="range"]::-webkit-slider-runnable-track,
+#cm-location-viewer input[type="range"]::-webkit-slider-runnable-track,
+#cm-party-manager input[type="range"]::-webkit-slider-runnable-track,
+.cm-enc-popup input[type="range"]::-webkit-slider-runnable-track,
+.cm-config-dialog-app input[type="range"]::-webkit-slider-runnable-track,
+.cm-dark-dialog input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--cm-bg-sunken);
+  border: 1px solid var(--cm-border);
+}
+#cm-campaign-overview input[type="range"]::-webkit-slider-thumb,
+#cm-map-manager input[type="range"]::-webkit-slider-thumb,
+#cm-exploration-manager input[type="range"]::-webkit-slider-thumb,
+#cm-location-viewer input[type="range"]::-webkit-slider-thumb,
+#cm-party-manager input[type="range"]::-webkit-slider-thumb,
+.cm-enc-popup input[type="range"]::-webkit-slider-thumb,
+.cm-config-dialog-app input[type="range"]::-webkit-slider-thumb,
+.cm-dark-dialog input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--cm-slider-accent);
+  border: 1px solid var(--cm-border-emphasis);
+  margin-top: -5px;   /* centre on the 4px track + 1px border */
+}
+
+/* Gecko */
+#cm-campaign-overview input[type="range"]::-moz-range-track,
+#cm-map-manager input[type="range"]::-moz-range-track,
+#cm-exploration-manager input[type="range"]::-moz-range-track,
+#cm-location-viewer input[type="range"]::-moz-range-track,
+#cm-party-manager input[type="range"]::-moz-range-track,
+.cm-enc-popup input[type="range"]::-moz-range-track,
+.cm-config-dialog-app input[type="range"]::-moz-range-track,
+.cm-dark-dialog input[type="range"]::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--cm-bg-sunken);
+  border: 1px solid var(--cm-border);
+}
+#cm-campaign-overview input[type="range"]::-moz-range-thumb,
+#cm-map-manager input[type="range"]::-moz-range-thumb,
+#cm-exploration-manager input[type="range"]::-moz-range-thumb,
+#cm-location-viewer input[type="range"]::-moz-range-thumb,
+#cm-party-manager input[type="range"]::-moz-range-thumb,
+.cm-enc-popup input[type="range"]::-moz-range-thumb,
+.cm-config-dialog-app input[type="range"]::-moz-range-thumb,
+.cm-dark-dialog input[type="range"]::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--cm-slider-accent);
+  border: 1px solid var(--cm-border-emphasis);
+}
+
+/* Checkboxes / radios: tint from the theme. Per-element `accent-color` rules
+   elsewhere still win; this only covers the ones that had none and were
+   rendering in the browser's default blue. */
+#cm-campaign-overview input[type="checkbox"],
+#cm-campaign-overview input[type="radio"],
+#cm-map-manager input[type="checkbox"],
+#cm-map-manager input[type="radio"],
+#cm-exploration-manager input[type="checkbox"],
+#cm-exploration-manager input[type="radio"],
+#cm-location-viewer input[type="checkbox"],
+#cm-location-viewer input[type="radio"],
+#cm-party-manager input[type="checkbox"],
+.cm-enc-popup input[type="checkbox"],
+.cm-config-dialog-app input[type="checkbox"],
+.cm-config-dialog-app input[type="radio"],
+.cm-dark-dialog input[type="checkbox"] {
+  accent-color: var(--cm-control-accent);
 }
 
 /* ── UI scale ─────────────────────────────────────────────── */

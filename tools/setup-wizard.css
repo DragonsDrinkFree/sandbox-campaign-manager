@@ -56,11 +56,11 @@
 .cm-wiz-btn:hover { background: var(--cm-bg-raised); border-color: var(--cm-border-stronger); color: var(--cm-text-bright); }
 .cm-wiz-btn-primary {
   background: #e0b030;
-  border-color: #e0b030;
+  border-color: var(--cm-edge-e0b030);
   color: #1a1a1a;
   font-weight: 600;
 }
-.cm-wiz-btn-primary:hover { background: #ecc04a; border-color: #ecc04a; color: #1a1a1a; }
+.cm-wiz-btn-primary:hover { background: #ecc04a; border-color: var(--cm-edge-ecc04a); color: #1a1a1a; }
 
 /* Toggle rows */
 .cm-wiz-toggle {
