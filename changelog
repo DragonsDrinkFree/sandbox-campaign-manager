@@ -12,6 +12,7 @@
 - UI Scaling system added into game settings, adjusts window/font/button sizes.
 - Fixed Exploration Manager paint tools to no longer drag a selection box.
 - z-index overhaul. No longer forcing windows into certain z-index levels, focus on click now works properly.
+- Fixed a bug that was draining exploration movement post-combat.
 
 # v0.8.2
 ## Minor

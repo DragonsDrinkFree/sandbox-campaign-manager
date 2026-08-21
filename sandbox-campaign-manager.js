@@ -507,9 +507,7 @@ Hooks.on("refreshToken", (token) => {
   const actor = original.document?.actor;
   if (!actor) return;
 
-  const party = getActiveParty();
-  if (!party) return;
-  if (!party.members?.includes(actor.id) && party.partyTokenId !== actor.id) return;
+  if (!_resolveTrackedParty(actor)) return;
 
   const gs   = canvas.grid.size;
   const w    = token.document.width  * gs;
@@ -991,6 +989,14 @@ function _getHexesBetween(x0, y0, x1, y1) {
 // Store token centers just before each move so we can compute the full path.
 const _tokenPreMoveCenter = new Map();
 
+/** Returns the active party if `actor` is tracked by it (roster member or the
+ *  designated party token), else null. */
+function _resolveTrackedParty(actor) {
+  const party = getActiveParty();
+  const tracked = actor && party && (party.members?.includes(actor.id) || party.partyTokenId === actor.id);
+  return tracked ? party : null;
+}
+
 Hooks.on("preUpdateToken", (tokenDoc, changes) => {
   if (changes.x === undefined && changes.y === undefined) return;
 
@@ -999,19 +1005,22 @@ Hooks.on("preUpdateToken", (tokenDoc, changes) => {
 
   // ── Exploration movement limit check (all users) ───────────────────────────
   if (_isExplorationScene() && getExplorationMovementType() === "tracked") {
-    if (isInCombatMode()) return;
-
-    // Capture old center before any early-return — updateToken on ALL clients
-    // needs this because tokenDoc.x/y is already new by the time that hook fires.
+    // Capture old center before any early-return (including the combat-mode one
+    // below) — updateToken on ALL clients needs this because tokenDoc.x/y is
+    // already new by the time that hook fires, and it must stay accurate even
+    // during combat so the first post-combat move doesn't measure the entire
+    // distance traveled while combat suspended tracking.
     const _preGs = canvas.grid.size;
     _tokenPreMoveCenter.set(tokenDoc.id, {
       x: tokenDoc.x + tokenDoc.width  * _preGs / 2,
       y: tokenDoc.y + tokenDoc.height * _preGs / 2,
     });
 
+    if (isInCombatMode()) return;
+
     const actor = tokenDoc.actor;
-    const party = getActiveParty();
-    if (actor && party && (party.members?.includes(actor.id) || party.partyTokenId === actor.id)) {
+    const party = _resolveTrackedParty(actor);
+    if (party) {
 
       if (_explMoveAllowed.has(tokenDoc.id)) { _explMoveAllowed.delete(tokenDoc.id); return; }
 
@@ -1151,7 +1160,6 @@ Hooks.on("updateToken", async (tokenDoc, changes) => {
   // ── Exploration movement deduction (ALL clients update cache) ─────────────
   // deductExplMovement handles flag persistence only from GM.
   if (_isExplorationScene() && getExplorationMovementType() === "tracked") {
-    if (isInCombatMode()) return;
     const gs    = canvas.grid.size;
     const newCX = tokenDoc.x + tokenDoc.width  * gs / 2;
     const newCY = tokenDoc.y + tokenDoc.height * gs / 2;
@@ -1170,12 +1178,16 @@ Hooks.on("updateToken", async (tokenDoc, changes) => {
       try { dist = canvas.grid.measurePath([old, { x: newCX, y: newCY }])?.distance ?? 0; } catch { dist = 0; }
     }
     // Always advance the stored position so the next non-initiating-client move
-    // computes the correct delta.
+    // computes the correct delta — this must happen even during combat (checked
+    // below) so a stale baseline doesn't turn the first post-combat move into a
+    // phantom deduction covering the whole distance traveled during the fight.
     _tokenPreMoveCenter.set(tokenDoc.id, { x: newCX, y: newCY });
 
+    if (isInCombatMode()) return;
+
     const actor = tokenDoc.actor;
-    const party = getActiveParty();
-    if (actor && party && (party.members?.includes(actor.id) || party.partyTokenId === actor.id)) {
+    const party = _resolveTrackedParty(actor);
+    if (party) {
       if (dist > 0) {
         deductExplMovement(actor.id, dist);
         // If party token moved, deduct from all members too
