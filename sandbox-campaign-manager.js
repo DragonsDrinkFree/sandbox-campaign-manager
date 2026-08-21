@@ -4,6 +4,7 @@
    ============================================================ */
 
 import { refreshCampaignOverview, rerenderCampaignOverview, toggleCampaignOverview, closeCampaignOverview, CampaignConfigApp, PartyConfigApp, ResetCampaignOverviewPositionApp } from "./tools/campaign-overview.js";
+import { bringToFront, PANEL_SELECTORS } from "./tools/utils.js";
 import { addSessionNote, getActiveSession } from "./tools/co-sessions.js";
 import { startTracker, stopTracker }                     from "./tools/token-tracker.js";
 import { toggleMapManagerUI, refreshPanelLists, closeMapManagerUI,
@@ -580,6 +581,26 @@ Hooks.on("refreshToken", (token) => {
 // Hide movement HUD on any pointer release — covers cancelled drags where updateToken never fires.
 // For committed moves updateToken already hid it; calling _hideMvHud twice is harmless.
 document.addEventListener("pointerup", () => requestAnimationFrame(_hideMvHud), { capture: true });
+
+// Foundry core's ApplicationV2#bringToFront() only compares against its own
+// private static z-index counter — it never looks at the live DOM, so it has no
+// way to know our hand-rolled panels (Campaign Overview, Map Manager, …) exist.
+// That makes a real Foundry window (journal, actor sheet, item sheet…) fail to
+// re-focus above one of our panels even when Foundry believes it just brought
+// itself to top. Route real Foundry windows through the same DOM-driven
+// bringToFront() our panels use, so every window shares one stacking order.
+//
+// Bubble phase is required, not capture: each ApplicationV2 frame binds its own
+// pointerdown listener directly on itself with {capture: true} (see
+// ApplicationV2#_attachFrameListeners), which stomps style.zIndex with its
+// private counter during the capture pass. A capture-phase listener here would
+// fire first (document is outside the frame in the capture path) and just get
+// overwritten a moment later. Bubble only starts once capture has fully finished,
+// so listening on bubble guarantees our write happens last and sticks.
+document.addEventListener("pointerdown", (e) => {
+  const appRoot = e.target.closest?.(".app, .application");
+  if (appRoot) bringToFront(appRoot, PANEL_SELECTORS);
+});
 
 Hooks.on("canvasReady", async () => {
   destroyMapGfx();           // null zombie refs first (try-catch safe)

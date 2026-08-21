@@ -11,6 +11,7 @@
 - Created Light Theme, and Adjusted Colors in both light and dark for readability.
 - UI Scaling system added into game settings, adjusts window/font/button sizes.
 - Fixed Exploration Manager paint tools to no longer drag a selection box.
+- z-index overhaul. No longer forcing windows into certain z-index levels, focus on click now works properly.
 
 # v0.8.2
 ## Minor
