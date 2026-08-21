@@ -318,7 +318,6 @@ export function showAddEncounterDialog(opts = {}) {
   new Dialog({
     title: dialogTitle,
     content,
-    width: 400,
     buttons: {
       save: {
         icon:  '<i class="fa-solid fa-check"></i>',
@@ -529,7 +528,7 @@ export function showAddEncounterDialog(opts = {}) {
           <p><em>Example:</em> Event Type Daily, Encounter Die 1d6, Encounter On 1,2, Daily Check Hour 6 — every morning when the world clock hits 06:00 a d6 is rolled; on a 1 or 2, the table / macro fires.</p>`);
       });
     },
-  }).render(true);
+  }, { classes: ["cm-config-dialog-app"], width: 400 }).render(true);
 }
 
 // ── Table / macro picker popup ────────────────────────────────────────────────

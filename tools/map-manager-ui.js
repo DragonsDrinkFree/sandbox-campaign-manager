@@ -562,7 +562,7 @@ function _bindEvents(panel) {
         cancel:  { label: "Cancel" },
       },
       default: "confirm",
-    }).render(true);
+    }, { classes: ["cm-config-dialog-app"], width: 340 }).render(true);
   });
   panel.querySelector("#cm-ie-file-input").addEventListener("change", (e) => {
     const file = e.target.files[0];
@@ -720,7 +720,7 @@ function _showEditDialog(title, currentName, currentColor) {
       },
       default: "save",
       close:   () => resolve(null),
-    }).render(true);
+    }, { classes: ["cm-config-dialog-app"] }).render(true);
   });
 }
 
@@ -2181,7 +2181,7 @@ async function _ieImportFromScene(panel) {
           });
         });
       },
-    });
+    }, { classes: ["cm-config-dialog-app"], width: 340 });
     dlg.render(true);
   });
 }

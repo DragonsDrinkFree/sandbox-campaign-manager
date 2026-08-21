@@ -124,7 +124,7 @@
   outline: none;
 }
 .cm-em-filter-input::placeholder {
-  color: var(--cm-text-ghost);
+  color: var(--cm-text-placeholder);
 }
 .cm-em-filter-input:focus {
   color: var(--cm-text-strong);

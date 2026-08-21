@@ -60,6 +60,10 @@ body.theme-dark {
   --cm-text-fainter:  #9a9a9a;   /* was #666 */
   --cm-text-faintest: #999999;   /* was #555 */
   --cm-text-ghost:    #8a8a8a;   /* was #444/#333 — separators, placeholders, disabled */
+  /* Placeholder / empty-field text. Matches Foundry's own dark
+     --input-placeholder-color (--color-light-5). The warm hue separates
+     from the neutral dark inputs far better than an equal-luminance grey. */
+  --cm-text-placeholder: #9f8475;
 
   /* Tinted state surfaces — success/info/danger/special fills. Consolidated
      from ~67 near-identical dark tints so they retheme as one family. */
@@ -114,6 +118,7 @@ body.theme-light {
   --cm-text-fainter:  #736a59;
   --cm-text-faintest: #7e7462;
   --cm-text-ghost:    #8f8778;
+  --cm-text-placeholder: #444444;
 
   --cm-tint-green:         #dbead9;
   --cm-tint-green-strong:  #c3ddc0;
@@ -166,6 +171,7 @@ body.cm-theme-dark {
   --cm-text-fainter:  #9a9a9a;
   --cm-text-faintest: #999999;
   --cm-text-ghost:    #8a8a8a;
+  --cm-text-placeholder: #9f8475;
 
   /* Tinted state surfaces — success/info/danger/special fills. Consolidated
      from ~67 near-identical dark tints so they retheme as one family. */
@@ -219,6 +225,7 @@ body.cm-theme-light {
   --cm-text-fainter:  #736a59;
   --cm-text-faintest: #7e7462;
   --cm-text-ghost:    #8f8778;
+  --cm-text-placeholder: #444444;
 
   --cm-tint-green:         #dbead9;
   --cm-tint-green-strong:  #c3ddc0;
@@ -264,6 +271,26 @@ body.cm-theme-light {
   --cm-accent-green-soft: #35702f;
   --cm-accent-blue-soft:  #3a4d78;
   --cm-accent-red-soft:   #a03636;
+}
+
+/* ── Placeholder fallback ─────────────────────────────────── */
+/* Inputs without their own ::placeholder rule would otherwise inherit
+   Foundry's --input-placeholder-color. That is wrong whenever the two
+   themes disagree: a player running the module in Dark inside a Light
+   Foundry would get Foundry's near-black placeholder on our dark inputs.
+   Scoping the module's own token to our roots keeps them independent.
+   Per-element rules elsewhere still win; this only fills the gaps. */
+#cm-campaign-overview ::placeholder,
+#cm-map-manager ::placeholder,
+#cm-exploration-manager ::placeholder,
+#cm-location-viewer ::placeholder,
+#cm-party-manager ::placeholder,
+.cm-enc-popup ::placeholder,
+.cm-config-dialog-app ::placeholder,
+.cm-dark-dialog ::placeholder,
+.cm-ss-dialog ::placeholder,
+.cm-co-custom-time-dialog ::placeholder {
+  color: var(--cm-text-placeholder);
 }
 
 /* ── UI scale ─────────────────────────────────────────────── */

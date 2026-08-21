@@ -1073,7 +1073,7 @@ function _bindEvents(panel) {
         cancel: { icon: '<i class="fa-solid fa-xmark"></i>', label: "Cancel" },
       },
       default: "cancel",
-    }, { width: 340 }).render(true);
+    }, { classes: ["cm-config-dialog-app"], width: 340 }).render(true);
   });
   panel.querySelector("#cm-em-export-file").addEventListener("click", () => _exportToFile(panel));
 
@@ -1865,7 +1865,7 @@ async function _importFromScene(panel) {
       cancel: { icon: '<i class="fa-solid fa-xmark"></i>', label: "Cancel" },
     },
     default: "cancel",
-  }, { width: 340 }).render(true);
+  }, { classes: ["cm-config-dialog-app"], width: 340 }).render(true);
 }
 
 async function _exportToFile(panel) {

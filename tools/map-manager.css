@@ -2726,7 +2726,7 @@
   min-width: 0;
 }
 .cm-status-add-row input[type="text"]:focus { outline: none; border-color: #4a7c4e; }
-.cm-status-add-row input[type="text"]::placeholder { color: var(--cm-text-faintest); }
+.cm-status-add-row input[type="text"]::placeholder { color: var(--cm-text-placeholder); }
 
 .cm-status-add-btn {
   background: var(--cm-tint-green);

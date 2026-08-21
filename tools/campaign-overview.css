@@ -1027,7 +1027,7 @@
   font-style: italic;
 }
 .cm-sess-worlddate-input:focus { outline: none; border-color: var(--cm-border-emphasis); }
-.cm-sess-worlddate-input::placeholder { color: var(--cm-text-faintest); }
+.cm-sess-worlddate-input::placeholder { color: var(--cm-text-placeholder); }
 
 .cm-sess-start-btn {
   background: var(--cm-tint-green);
@@ -1267,7 +1267,7 @@
   padding: 3px 6px;
 }
 .cm-sess-editor-tags:focus { outline: none; border-color: #5a7aaa; }
-.cm-sess-editor-tags::placeholder { color: #446; font-style: italic; }
+.cm-sess-editor-tags::placeholder { color: var(--cm-text-placeholder); font-style: italic; }
 
 .cm-sess-editor-text {
   width: 100%;
@@ -1796,7 +1796,7 @@
   padding: 5px 8px;
   margin-bottom: 6px;
 }
-.cm-lv-note-filter::placeholder { color: var(--cm-text-faintest); }
+.cm-lv-note-filter::placeholder { color: var(--cm-text-placeholder); }
 .cm-lv-note-filter:focus {
   outline: none;
   border-color: #5a6a9a;
@@ -1814,7 +1814,7 @@
   padding: 4px 8px;
   margin-bottom: 4px;
 }
-.cm-lv-note-tags-input::placeholder { color: var(--cm-text-faintest); }
+.cm-lv-note-tags-input::placeholder { color: var(--cm-text-placeholder); }
 .cm-lv-note-tags-input:focus {
   outline: none;
   border-color: #5a6a9a;
