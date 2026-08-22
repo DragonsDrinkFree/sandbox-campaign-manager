@@ -170,8 +170,6 @@
       "Remaining": "Remaining:",
       "Allow": "Allow",
       "Cancel": "Cancel",
-      "UsedLabel": "movement used:",
-      "PartyRemainingLabel": "Party Remaining:",
       "Undo": "\u21a9 Undo"
     },
     "TokenTracker": {
@@ -181,6 +179,9 @@
       "Total": "Total:",
       "Space": "space",
       "Spaces": "spaces",
+      "Hex_unit": "hex",
+      "Hexes_unit": "hexes",
+      "Distance": "Distance:",
       "Region": "Region:",
       "Terrain": "Terrain:",
       "Tags": "Tags:",

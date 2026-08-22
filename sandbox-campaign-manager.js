@@ -318,6 +318,17 @@ function _startTracker() {
       if (!p) return null;
       return _partyMovementCache.has(p.id) ? _partyMovementCache.get(p.id) : (getParties()[p.id]?.movementRemaining ?? null);
     },
+    // The overland `updateToken` handler already sends a merged hex/region/
+    // terrain/distance/movement/Undo card for GM-triggered tracked party
+    // moves — skip the generic info card for those so it isn't duplicated.
+    isOverlandTrackedMove: (actorId) => {
+      if (!game.user.isGM) return false;
+      if (!_isOverlandScene()) return false;
+      if ((getMapConfig()?.movementType ?? "untracked") !== "overland") return false;
+      const party = getActiveParty();
+      if (!party) return false;
+      return party.members?.includes(actorId) || party.partyTokenId === actorId;
+    },
   });
 }
 
@@ -1275,16 +1286,52 @@ Hooks.on("updateToken", async (tokenDoc, changes) => {
   });
   _tokenUndoKey.set(tokenDoc.id, undoKey);
 
-  // Whisper breakdown to GM with Undo button
+  // ── Merged movement card: hex/region/terrain, distance, cost, Undo ─────────
   const breakdown = Object.entries(terrainCounts)
     .map(([name, { cost, count }]) => `${name} ×${count} (${cost * count})`)
     .join(", ");
-  const content = `<b>${actor.name}</b> — ${game.i18n.localize("CM.Movement.UsedLabel")} <b>${totalCost}</b>`
-    + (breakdown ? `<br><span style="font-size:11px;color:#aaa">${breakdown}</span>` : "")
-    + `<br>${game.i18n.localize("CM.Movement.PartyRemainingLabel")} <b>${remaining}</b>`
-    + `<br><button data-cm-undo="${undoKey}" style="margin-top:4px;padding:2px 10px;`
-    +   `background:#1a1a2a;border:1px solid #4a4a7c;color:#8b8bc7;border-radius:3px;cursor:pointer;">`
-    +   `${game.i18n.localize("CM.Movement.Undo")}</button>`;
+
+  const destOffset  = canvas.grid.getOffset({ x: newCX, y: newCY });
+  const destTerrain = getTerrainAtPoint(newCX, newCY);
+  const destRegion  = getRegionAtPoint(newCX, newCY);
+  const resolved    = getResolvedConfig(destOffset.i, destOffset.j);
+  const hexCfgName  = resolved?.hexName ?? null;
+  const hexLabel    = hexCfgName
+    ? `<b style="color:#ccc;">${hexCfgName}</b> <span style="color:#555;font-size:11px;">[${destOffset.i},${destOffset.j}]</span>`
+    : `<code>[${destOffset.i},${destOffset.j}]</code>`;
+
+  const regionLine = destRegion
+    ? `<div><span style="color:#666;">${game.i18n.localize("CM.TokenTracker.Region")}</span> <b style="color:${destRegion.color}">${destRegion.name}</b></div>`
+    : "";
+  const terrainLine = destTerrain
+    ? `<div><span style="color:#666;">${game.i18n.localize("CM.TokenTracker.Terrain")}</span> <b style="color:${destTerrain.color}">${destTerrain.name}</b></div>`
+    : "";
+
+  // Real-world distance traveled (scene grid units), falling back to a
+  // hex-count estimate if measurePath fails on a non-standard grid.
+  let travelDistance = enteredHexes.length * (canvas.grid.distance ?? 1);
+  try {
+    const measured = canvas.grid.measurePath([{ x: old.x, y: old.y }, { x: newCX, y: newCY }]);
+    travelDistance = measured?.distance ?? travelDistance;
+  } catch { /* fall back to hex-count estimate */ }
+  const hexUnit     = game.i18n.localize(enteredHexes.length === 1 ? "CM.TokenTracker.Hex_unit" : "CM.TokenTracker.Hexes_unit");
+  const distanceStr = `${travelDistance} ${canvas.grid.units} (${enteredHexes.length} ${hexUnit})`;
+
+  const movementLine = `<div><span style="color:#666;">${game.i18n.localize("CM.TokenTracker.Movement")}</span> `
+    + `<b style="color:#ccc;">${totalCost} (${remaining} ${game.i18n.localize("CM.TokenTracker.RemainingLabel")})</b>`
+    + (breakdown ? `<br><span style="font-size:11px;color:#5a7a80;">${breakdown}</span>` : "")
+    + `</div>`;
+
+  const content = `<div style="border:1px solid #3a6a7c;border-radius:6px;padding:6px 10px;background:#0f1a1e;font-size:12px;line-height:1.8;color:#aaa;">
+    <b style="color:#5ba3bf;">🗺️ ${game.i18n.format("CM.TokenTracker.MovedLabel", { name: actor.name })}</b>
+    <div><span style="color:#666;">${game.i18n.localize("CM.TokenTracker.Hex")}</span> ${hexLabel}</div>
+    ${regionLine}${terrainLine}
+    <div style="border-top:1px solid #23383d;margin-top:4px;padding-top:4px;">
+      <span style="color:#666;">${game.i18n.localize("CM.TokenTracker.Distance")}</span> <b style="color:#ccc;">${distanceStr}</b>
+    </div>
+    ${movementLine}
+    <button data-cm-undo="${undoKey}" style="margin-top:4px;padding:2px 10px;background:#1a1a2a;border:1px solid #4a4a7c;color:#8b8bc7;border-radius:3px;cursor:pointer;">${game.i18n.localize("CM.Movement.Undo")}</button>
+  </div>`;
   ChatMessage.create({
     content,
     whisper: ChatMessage.getWhisperRecipients("GM"),
