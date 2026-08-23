@@ -597,38 +597,13 @@
 
 /* ── Dark select dropdowns — color-scheme + explicit option styling for Electron ── */
 #cm-map-manager select,
-#cm-party-manager select,
 .cm-config-dialog-app select {
   color-scheme: dark;
 }
 #cm-map-manager option,
-#cm-party-manager option,
 .cm-config-dialog-app option {
   background: var(--cm-bg-elevated);
   color: var(--cm-text);
-}
-
-/* ── Party Manager Panel ── */
-#cm-party-manager {
-  /* UI scale: see tools/ui-scale.js. `zoom` scales fonts, icons and
-     chrome together; all pointer maths is converted in panel space. */
-  zoom: var(--cm-ui-scale);
-  color-scheme: var(--cm-color-scheme);
-  position: fixed;
-  z-index: 10000;
-  top: 80px;
-  left: 120px;
-  width: 300px;
-  display: none;
-  flex-direction: column;
-  background: var(--cm-bg-panel);
-  border: 1px solid var(--cm-border-strong);
-  border-radius: 8px;
-  font-family: var(--font-primary, sans-serif);
-  font-size: 13px;
-  color: var(--cm-text);
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.7);
-  user-select: none;
 }
 
 .cm-pm-body {

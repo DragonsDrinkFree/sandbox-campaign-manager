@@ -2,34 +2,6 @@
    Sandbox Campaign Manager — Location Viewer Styles
    ============================================================ */
 
-/* ── Panel shell ── */
-#cm-location-viewer {
-  /* UI scale: see tools/ui-scale.js. `zoom` scales fonts, icons and
-     chrome together; all pointer maths is converted in panel space. */
-  zoom: var(--cm-ui-scale);
-  color-scheme: var(--cm-color-scheme);
-  position: fixed;
-  z-index: 10001;
-  width: 360px;
-  height: 500px;
-  min-width: 280px;
-  min-height: 300px;
-  max-width: calc(100vw - 40px);
-  max-height: calc(100vh - 40px);
-  display: none;
-  flex-direction: column;
-  background: var(--cm-bg-panel);
-  border: 1px solid var(--cm-border-strong);
-  border-radius: 8px;
-  font-family: var(--font-primary, sans-serif);
-  font-size: 13px;
-  color: var(--cm-text);
-  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.8);
-  user-select: none;
-  overflow: hidden;
-  resize: both;
-}
-
 /* ── Header ── */
 .cm-lv-header {
   display: flex;
@@ -748,10 +720,6 @@
   transition: background 0.15s;
 }
 .cm-lv-note-cancel-btn:hover { background: var(--cm-bg-hover); color: var(--cm-text); }
-
-/* ── Dark select option styling ── */
-#cm-location-viewer select { color-scheme: dark; }
-#cm-location-viewer option { background: var(--cm-bg-elevated); color: var(--cm-text); }
 
 /* ── PDF sub-tab panel ── */
 .cm-lv-pdf-bar {

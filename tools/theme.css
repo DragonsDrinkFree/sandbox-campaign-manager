@@ -456,8 +456,6 @@ body.cm-theme-light {
 #cm-campaign-overview ::placeholder,
 #cm-map-manager ::placeholder,
 #cm-exploration-manager ::placeholder,
-#cm-location-viewer ::placeholder,
-#cm-party-manager ::placeholder,
 .cm-enc-popup ::placeholder,
 .cm-config-dialog-app ::placeholder,
 .cm-dark-dialog ::placeholder,
@@ -479,8 +477,6 @@ body.cm-theme-light {
 #cm-campaign-overview input[type="range"],
 #cm-map-manager input[type="range"],
 #cm-exploration-manager input[type="range"],
-#cm-location-viewer input[type="range"],
-#cm-party-manager input[type="range"],
 .cm-enc-popup input[type="range"],
 .cm-config-dialog-app input[type="range"],
 .cm-dark-dialog input[type="range"] {
@@ -496,8 +492,6 @@ body.cm-theme-light {
 #cm-campaign-overview input[type="range"]::-webkit-slider-runnable-track,
 #cm-map-manager input[type="range"]::-webkit-slider-runnable-track,
 #cm-exploration-manager input[type="range"]::-webkit-slider-runnable-track,
-#cm-location-viewer input[type="range"]::-webkit-slider-runnable-track,
-#cm-party-manager input[type="range"]::-webkit-slider-runnable-track,
 .cm-enc-popup input[type="range"]::-webkit-slider-runnable-track,
 .cm-config-dialog-app input[type="range"]::-webkit-slider-runnable-track,
 .cm-dark-dialog input[type="range"]::-webkit-slider-runnable-track {
@@ -509,8 +503,6 @@ body.cm-theme-light {
 #cm-campaign-overview input[type="range"]::-webkit-slider-thumb,
 #cm-map-manager input[type="range"]::-webkit-slider-thumb,
 #cm-exploration-manager input[type="range"]::-webkit-slider-thumb,
-#cm-location-viewer input[type="range"]::-webkit-slider-thumb,
-#cm-party-manager input[type="range"]::-webkit-slider-thumb,
 .cm-enc-popup input[type="range"]::-webkit-slider-thumb,
 .cm-config-dialog-app input[type="range"]::-webkit-slider-thumb,
 .cm-dark-dialog input[type="range"]::-webkit-slider-thumb {
@@ -528,8 +520,6 @@ body.cm-theme-light {
 #cm-campaign-overview input[type="range"]::-moz-range-track,
 #cm-map-manager input[type="range"]::-moz-range-track,
 #cm-exploration-manager input[type="range"]::-moz-range-track,
-#cm-location-viewer input[type="range"]::-moz-range-track,
-#cm-party-manager input[type="range"]::-moz-range-track,
 .cm-enc-popup input[type="range"]::-moz-range-track,
 .cm-config-dialog-app input[type="range"]::-moz-range-track,
 .cm-dark-dialog input[type="range"]::-moz-range-track {
@@ -541,8 +531,6 @@ body.cm-theme-light {
 #cm-campaign-overview input[type="range"]::-moz-range-thumb,
 #cm-map-manager input[type="range"]::-moz-range-thumb,
 #cm-exploration-manager input[type="range"]::-moz-range-thumb,
-#cm-location-viewer input[type="range"]::-moz-range-thumb,
-#cm-party-manager input[type="range"]::-moz-range-thumb,
 .cm-enc-popup input[type="range"]::-moz-range-thumb,
 .cm-config-dialog-app input[type="range"]::-moz-range-thumb,
 .cm-dark-dialog input[type="range"]::-moz-range-thumb {
@@ -562,9 +550,6 @@ body.cm-theme-light {
 #cm-map-manager input[type="radio"],
 #cm-exploration-manager input[type="checkbox"],
 #cm-exploration-manager input[type="radio"],
-#cm-location-viewer input[type="checkbox"],
-#cm-location-viewer input[type="radio"],
-#cm-party-manager input[type="checkbox"],
 .cm-enc-popup input[type="checkbox"],
 .cm-config-dialog-app input[type="checkbox"],
 .cm-config-dialog-app input[type="radio"],
