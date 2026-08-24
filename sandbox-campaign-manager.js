@@ -184,16 +184,15 @@ Hooks.once("init", () => {
     scope: "world", config: true, type: Boolean, default: false,
     onChange: () => rerenderCampaignOverview(),
   });
-  // Which calendar backend supplies date strings. Only "foundry" (native)
-  // today; the choices map + the switch in tools/calendar.js are the seam for
-  // future calendar-module integrations.
+  // Which calendar backend supplies date strings: Foundry's native calendar
+  // (V14+) or Simple Calendar: Reborn's API (V13/V14). See tools/calendar.js
+  // for the per-source formatting and feature-detect.
   game.settings.register(MODULE_ID, "calendarSource", {
     name: "CM.Settings.CalendarSourceName", hint: "CM.Settings.CalendarSourceHint",
     scope: "world", config: true, type: String, default: "foundry",
     choices: {
       foundry: "CM.Settings.CalendarSourceFoundry",
-      // Boilerplate for future calendar-module integrations, e.g.:
-      // "simple-calendar": "CM.Settings.CalendarSourceSimpleCalendar",
+      "simple-calendar": "CM.Settings.CalendarSourceSimpleCalendar",
     },
     onChange: () => rerenderCampaignOverview(),
   });

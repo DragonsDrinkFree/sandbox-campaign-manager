@@ -116,6 +116,7 @@ function _buildContent() {
         <span>${game.i18n.localize("CM.Settings.CalendarSourceName")}</span>
         <select id="cm-wiz-calendar-source">
           <option value="foundry" ${calendarSrc === "foundry" ? "selected" : ""}>${game.i18n.localize("CM.Settings.CalendarSourceFoundry")}</option>
+          <option value="simple-calendar" ${calendarSrc === "simple-calendar" ? "selected" : ""}>${game.i18n.localize("CM.Settings.CalendarSourceSimpleCalendar")}</option>
         </select>
       </div>` },
     // 4 — Dynamic Journal Integration

@@ -31,10 +31,11 @@
       "SuppressOnboardingName": "Suppress Onboarding Popup",
       "SuppressOnboardingHint": "Mirror of the onboarding dialog's \"Don't show\" checkbox. Uncheck to make the welcome popup appear again next time you load the world. The popup automatically returns once when the module is updated.",
       "CalendarEnabledName": "Calendar Integration",
-      "CalendarEnabledHint": "When enabled, session, location, and map note timestamps show proper calendar dates (e.g. \"1 Lymewald 1111, 08:00\") drawn from your world's configured calendar, instead of the plain \"Day N, HH:MM\" form. Requires Foundry V14's calendar system; on older versions it falls back to the plain form automatically.",
+      "CalendarEnabledHint": "When enabled, session, location, and map note timestamps show proper calendar dates (e.g. \"1 Lymewald 1111, 08:00\") drawn from your chosen Calendar Source, instead of the plain \"Day N, HH:MM\" form. Requires either Foundry V14's native calendar system or the Simple Calendar: Reborn module (see Calendar Source below); without one, it falls back to the plain form automatically.",
       "CalendarSourceName": "Calendar Source",
-      "CalendarSourceHint": "Which calendar backend supplies the date strings when Calendar Integration is on. More options may be added in the future to support dedicated calendar modules.",
-      "CalendarSourceFoundry": "Foundry Native Calendar"
+      "CalendarSourceHint": "Which calendar backend supplies the date strings when Calendar Integration is on. More options may be added in the future to support other dedicated calendar modules.",
+      "CalendarSourceFoundry": "Foundry Native Calendar",
+      "CalendarSourceSimpleCalendar": "Simple Calendar: Reborn"
     },
     "Controls": {
       "CampaignMaster": "Campaign Manager",
@@ -416,7 +417,7 @@
       "PartyBody":          "Configure the party panel: tracked member stats, derived party resources, and per-actor-type movement formulas. Open the full Party Configuration to set these up. Note that many of the tracking systems this module uses rely on movement being configured for the core character actor type in the very least.",
       "OpenPartyConfig":    "Open Party Configuration",
       "CalendarTitle":      "Calendar Integration",
-      "CalendarBody":       "When enabled, session, location, and map note timestamps use your world's configured calendar (proper month/day/year dates) instead of a plain day counter. Requires Foundry's calendar system.",
+      "CalendarBody":       "When enabled, session, location, and map note timestamps use your world's configured calendar (proper month/day/year dates) instead of a plain day counter. Requires Foundry's native calendar system or the Simple Calendar: Reborn module, picked below.",
       "CalendarToggle":     "Enable calendar integration",
       "DJTitle":            "Dynamic Journal Integration",
       "DJBody":             "When enabled, completed session pages are written as Dynamic Journal tag-blocks so their notes surface in the Dynamic Journal tag system. Requires the Dynamic Journal module to be active. This configuration requires that the GM's Dynamic Journal be the same as the Campaign Journal. After configuring this module you will need to point the Dynamic Journal settings to the Campaign Journal created in this wizard.",

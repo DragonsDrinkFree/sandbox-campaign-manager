@@ -5,10 +5,13 @@
    timestamps. Off by default; when off, callers fall back to
    their existing "Day N, HH:MM" formatting.
 
-   Only Foundry V14's native calendar (game.time.calendar) is
-   supported today. getCalendarSource() + the switch in
-   formatWorldStamp() are the seam where future calendar-module
-   integrations (e.g. Simple Calendar) plug in.
+   Two sources are supported: Foundry's native calendar
+   (game.time.calendar, V14+) and Simple Calendar: Reborn's global
+   SimpleCalendar.api (V13/V14 — see _hasSimpleCalendar). Both keep
+   their clock in lockstep with game.time.worldTime, so the same
+   `secs` argument works unchanged across sources. getCalendarSource()
+   + the per-source branches below are the seam for any future
+   calendar-module integration.
    ============================================================ */
 
 import { MODULE_ID } from "./map-manager.js";
@@ -16,14 +19,17 @@ import { MODULE_ID } from "./map-manager.js";
 // ── Enable / source ─────────────────────────────────────────────────────────
 
 /**
- * True only when the GM has enabled calendar integration AND the running
- * Foundry actually exposes the native calendar API. The feature-detect on
- * game.time.calendar.format means enabling this on V13 (where the API doesn't
- * exist) or before the `setup` hook silently no-ops back to legacy formatting.
+ * True only when the GM has enabled calendar integration AND the selected
+ * source's API is actually available. The feature-detects mean enabling the
+ * native source on V13 (no game.time.calendar), or selecting Simple Calendar
+ * source without that module active, silently no-ops back to legacy
+ * formatting instead of throwing.
  */
 export function isCalendarEnabled() {
   if (!game.settings.get(MODULE_ID, "calendarEnabled")) return false;
-  return !!game.time?.calendar?.format;
+  return getCalendarSource() === "simple-calendar"
+    ? _hasSimpleCalendar()
+    : !!game.time?.calendar?.format;
 }
 
 export function getCalendarSource() {
@@ -56,6 +62,39 @@ function _formatFoundry(secs) {
   return `${_foundryDate(cal, c)}, ${_pad2(c.hour)}:${_pad2(c.minute)}`;
 }
 
+// ── Simple Calendar: Reborn ───────────────────────────────────────────────────
+// SC:R (module id "foundryvtt-simple-calendar-reborn") exposes a global
+// `SimpleCalendar.api` once its own `init` hook runs. Its internal clock is
+// kept in sync with game.time.worldTime (see its syncTime()), so `secs` here
+// is the same world-time value used by the native path above. Verified
+// byte-identical between the V13 and V14 builds in Reference/, so there's no
+// version branch to make — one implementation covers both.
+
+function _hasSimpleCalendar() {
+  return !!window.SimpleCalendar?.api?.timestampToDate;
+}
+
+/**
+ * SC:R's date object for secs — numeric year/month/day/hour/minute/second
+ * plus a `display` block pre-formatted with the GM's configured date/time
+ * format strings — or null when the API isn't available.
+ */
+function _scDate(secs) {
+  return window.SimpleCalendar?.api?.timestampToDate?.(secs) ?? null;
+}
+
+/**
+ * Friendly date + clock, e.g. "1 Lymewald 1111, 08:00". Uses SC:R's own
+ * display.date (so month names / year affixes follow the GM's calendar
+ * config) but builds the clock from the raw hour/minute ourselves, so the
+ * compact "HH:MM" form matches the native path regardless of how the GM
+ * has SC:R's own time format configured (12h/24h, with/without seconds).
+ */
+function _formatSimpleCalendar(secs) {
+  const d = _scDate(secs);
+  return d ? `${d.display.date}, ${_pad2(d.hour)}:${_pad2(d.minute)}` : null;
+}
+
 /**
  * The calendar-aware replacement for the module's "Day N, HH:MM" timestamp,
  * or null when integration is off / unavailable / the input isn't a finite
@@ -66,8 +105,8 @@ export function formatWorldStamp(secs) {
   if (secs == null || !Number.isFinite(Number(secs))) return null;
   const s = Number(secs);
   switch (getCalendarSource()) {
-    // Future calendar-module integrations slot in here, e.g.:
-    // case "simple-calendar": return _formatSimpleCalendar(s);
+    case "simple-calendar":
+      return _formatSimpleCalendar(s);
     case "foundry":
     default:
       return _formatFoundry(s);
@@ -82,8 +121,10 @@ export function formatWorldStamp(secs) {
 export function formatWorldDate(secs) {
   if (!isCalendarEnabled()) return null;
   if (secs == null || !Number.isFinite(Number(secs))) return null;
+  const s = Number(secs);
+  if (getCalendarSource() === "simple-calendar") return _scDate(s)?.display?.date ?? null;
   const cal = game.time.calendar;
-  return _foundryDate(cal, cal.timeToComponents(Number(secs)));
+  return _foundryDate(cal, cal.timeToComponents(s));
 }
 
 /**
@@ -94,7 +135,12 @@ export function formatWorldDate(secs) {
 export function formatWorldClock(secs) {
   if (!isCalendarEnabled()) return null;
   if (secs == null || !Number.isFinite(Number(secs))) return null;
-  const c = game.time.calendar.timeToComponents(Number(secs));
+  const s = Number(secs);
+  if (getCalendarSource() === "simple-calendar") {
+    const d = _scDate(s);
+    return d ? `${_pad2(d.hour)}:${_pad2(d.minute)}` : null;
+  }
+  const c = game.time.calendar.timeToComponents(s);
   return `${_pad2(c.hour)}:${_pad2(c.minute)}`;
 }
 

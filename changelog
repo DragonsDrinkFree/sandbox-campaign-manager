@@ -5,6 +5,7 @@
 - Added Setup Wizard for initial configuration process.
 - Added additional Informational tags to Party config for better transparency.
 - Migrated to new centralized "Sandbox" tab Scene config.
+- Added: Simple Calendar: Reborn support for time-keeping.
 ## Minor
 - Changed movement preview labels
 - Added additional text to encounters tool to help guide users to usage.
