@@ -1306,13 +1306,12 @@ Hooks.on("updateToken", async (tokenDoc, changes) => {
     ? `<div><span style="color:#666;">${game.i18n.localize("CM.TokenTracker.Terrain")}</span> <b style="color:${destTerrain.color}">${destTerrain.name}</b></div>`
     : "";
 
-  // Real-world distance traveled (scene grid units), falling back to a
-  // hex-count estimate if measurePath fails on a non-standard grid.
-  let travelDistance = enteredHexes.length * (canvas.grid.distance ?? 1);
-  try {
-    const measured = canvas.grid.measurePath([{ x: old.x, y: old.y }, { x: newCX, y: newCY }]);
-    travelDistance = measured?.distance ?? travelDistance;
-  } catch { /* fall back to hex-count estimate */ }
+  // Real-world distance traveled: hex count × the scene's grid distance-per-hex,
+  // not canvas.grid.measurePath's pixel-space measurement — that produces long,
+  // ugly floats on hex grids instead of a clean "N hexes × distance" value.
+  // Math.round(...*100)/100 guards against float-multiplication artifacts
+  // (e.g. 0.1 * 3 === 0.30000000000000004) on fractional distance-per-hex configs.
+  const travelDistance = Math.round(enteredHexes.length * (canvas.grid.distance ?? 1) * 100) / 100;
   const hexUnit     = game.i18n.localize(enteredHexes.length === 1 ? "CM.TokenTracker.Hex_unit" : "CM.TokenTracker.Hexes_unit");
   const distanceStr = `${travelDistance} ${canvas.grid.units} (${enteredHexes.length} ${hexUnit})`;
 
