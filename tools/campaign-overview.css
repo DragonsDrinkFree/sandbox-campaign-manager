@@ -1859,7 +1859,11 @@
 }
 
 
-/* Dialog buttons — horizontal layout for all cm-config dialogs */
+/* Dialog buttons — horizontal layout for all cm-config dialogs. Pinned to
+   the bottom of .window-content (the scrolling ancestor for legacy V1
+   Dialog apps) so they stay visible when the body content overflows —
+   mirrors the footer.form-footer sticky rule in map-manager.css for
+   DialogV2 apps. */
 .cm-config-dialog-app .dialog-buttons {
   display: flex !important;
   flex-direction: row !important;
@@ -1868,6 +1872,9 @@
   padding: 6px 8px;
   background: var(--cm-bg-sunken);
   border-top: 1px solid var(--cm-border-faint);
+  position: sticky !important;
+  bottom: 0 !important;
+  z-index: 10 !important;
 }
 .cm-config-dialog-app .dialog-buttons button {
   flex: 1;
