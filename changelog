@@ -1,3 +1,7 @@
+# v0.9.3
+## Minor
+- Fixed overland mount logic to be more flexible and work as logic would expect. Individual party members set to mounted will use that value as their overland movement, party token set to mounted will use the movement speed of the primary mount set for each character, falling back to their walking speed if no mount is attached to them.
+
 # v0.9.1 -> v0.9.2
 ## minor
 - Fixed css issue where save/cancel buyttons on map config were off screen.

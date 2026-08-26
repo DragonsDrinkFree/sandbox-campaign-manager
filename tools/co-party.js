@@ -10,7 +10,8 @@ import {
   getParties, getActiveParty, getActivePartyId, saveActivePartyId,
   getPartyConfig, savePartyConfig, saveParties, newPartyId,
   getActorStat, formatTimeDelta, isWalkingMode,
-  resolveMovementField, aggregationDerivation,
+  aggregationDerivation,
+  resolveMemberMovementActor, resolveMemberMovementValue,
   enumerateActorTypes, actorTypeLabel, movementFieldsForType,
   MOVEMENT_FIELD_IDS, MOVEMENT_FIELD_DEFAULTS,
 } from "./party-manager.js";
@@ -360,32 +361,21 @@ function _pmRenderToken() {
           // current scene's movement type.
           if (party?.movementRemaining != null)
             valStr = `${party.movementRemaining} / ${f.computed}`;
-          const tokenMode = party?.movementModes?.[party?.partyTokenId] ?? "walking";
-          if (!isWalkingMode(tokenMode) && party?.partyTokenId) {
-            const mountActor = game.actors.get(party.partyTokenId);
-            const spd = mountActor ? (resolveMovementField(cfg, mountActor, "overland") ?? "?") : "?";
-            dotTip = mountActor ? `${mountActor.name}: ${spd}` : "";
-          } else {
-            dotTip = (party?.members ?? []).map(id => {
-              const a = game.actors.get(id);
-              if (!a) return null;
-              return `${a.name}: ${resolveMovementField(cfg, a, "overland") ?? "?"}`;
-            }).filter(Boolean).join("\n");
-          }
+          const tokenMode    = party?.movementModes?.[party?.partyTokenId] ?? "walking";
+          const tokenMounted = !isWalkingMode(tokenMode);
+          dotTip = (party?.members ?? [])
+            .map(id => _pmMovementContribLine(party, cfg, id, "overland", { fallbackToPrimaryMount: tokenMounted }))
+            .filter(Boolean).join("\n");
         } else if (f.id === "exploration") {
           if (isTrackedExploration && explStats) valStr = `${fmtExplDist(explStats.remaining)} / ${fmtExplDist(explStats.max)}`;
           if (explStats?.members?.length)
             dotTip = explStats.members.map(m => `${m.name}: ${fmtExplDist(Math.max(0, m.max - m.used))}/${fmtExplDist(m.max)}`).join("\n");
         } else if (f.id === "combat") {
-          dotTip = (party?.members ?? []).map(id => {
-            const a = game.actors.get(id);
-            if (!a) return null;
-            // Respect each member's own mode — a mounted member's combat speed
-            // comes from their mount's actor-type formula.
-            const mode = party?.movementModes?.[id] ?? "walking";
-            const statActor = isWalkingMode(mode) ? a : (game.actors.get(mode) ?? a);
-            return `${a.name}: ${resolveMovementField(cfg, statActor, "combat") ?? "?"}`;
-          }).filter(Boolean).join("\n");
+          // Respect each member's own mode — a mounted member's combat speed
+          // comes from their mount's actor-type formula.
+          dotTip = (party?.members ?? [])
+            .map(id => _pmMovementContribLine(party, cfg, id, "combat"))
+            .filter(Boolean).join("\n");
         }
 
         const dotHtml = dotTip
@@ -1535,13 +1525,16 @@ function _pmComputeDerived(field, party) {
   }
 }
 
-/** Aggregate a movement field across all party members, each resolved via their own actor-type formula. */
-function _pmAggregateMovement(party, cfg, fieldId) {
+/**
+ * Aggregate a movement field across all party members, each resolved via
+ * resolveMemberMovementValue (own actor, an explicit mount selection, or —
+ * when opts asks for it — their primary mount, falling back to their own
+ * actor if the driving actor's type has no value configured for this field).
+ */
+function _pmAggregateMovement(party, cfg, fieldId, opts) {
   if (!party?.members?.length) return null;
   const values = party.members
-    .map(id => game.actors.get(id))
-    .filter(Boolean)
-    .map(a => resolveMovementField(cfg, a, fieldId))
+    .map(id => resolveMemberMovementValue(party, cfg, id, fieldId, opts))
     .filter(v => v != null && !isNaN(v));
   if (!values.length) return null;
   switch (aggregationDerivation(cfg, party, fieldId)) {
@@ -1554,19 +1547,30 @@ function _pmAggregateMovement(party, cfg, fieldId) {
 }
 
 /**
- * Overland movement is party-token-driven: when the token is Mounted the whole
- * party rides one conveyance (read the party-token actor via its own type's
- * overland formula); when Walking, aggregate every member via their own
- * actor-type overland formula. Each type's fixed-max override (if set) is
- * applied inside resolveMovementField.
+ * Overland movement always aggregates per-member: each member's own explicit
+ * Movement Mode selection (a specific mount) wins; otherwise, when the party
+ * token is Mounted, that member's own primary mount; otherwise their own
+ * actor-type overland formula. The party-token actor's own stats are never
+ * read here — its Movement Mode is purely the party-wide walking/mounted
+ * switch. Each type's fixed-max override (if set) is applied inside
+ * resolveMovementField.
  */
 function _pmComputeOverlandMax(party, cfg) {
-  const tokenMode = party?.movementModes?.[party?.partyTokenId] ?? "walking";
-  if (!isWalkingMode(tokenMode)) {
-    const actor = party?.partyTokenId ? game.actors.get(party.partyTokenId) : null;
-    return actor ? resolveMovementField(cfg, actor, "overland") : null;
-  }
-  return _pmAggregateMovement(party, cfg, "overland");
+  const tokenMode    = party?.movementModes?.[party?.partyTokenId] ?? "walking";
+  const tokenMounted = !isWalkingMode(tokenMode);
+  return _pmAggregateMovement(party, cfg, "overland", { fallbackToPrimaryMount: tokenMounted });
+}
+
+/** One "Name (mount or Walking): value" line for a derived-resource tooltip. */
+function _pmMovementContribLine(party, cfg, memberId, fieldId, opts) {
+  const owner = game.actors.get(memberId);
+  if (!owner) return null;
+  const statActor = resolveMemberMovementActor(party, memberId, opts) ?? owner;
+  const value = resolveMemberMovementValue(party, cfg, memberId, fieldId, opts);
+  const label = statActor.id === owner.id
+    ? game.i18n.localize("CM.PartyManager.MovementModeWalking")
+    : statActor.name;
+  return `${owner.name} (${label}): ${value ?? "?"}`;
 }
 
 // ── Party config dialog ────────────────────────────────────────────────────────

@@ -9,7 +9,7 @@
 import { MODULE_ID, getSceneSettings } from "./map-manager.js";
 import { escHtml, makeDraggable, safeFromUuid, uid, showInfoPopup, bringToFront, liftAbove, PANEL_SELECTORS } from "./utils.js";
 import { anchorRect } from "./ui-scale.js";
-import { getActiveParty, getPartyConfig, isWalkingMode, resolveMovementField, aggregationDerivation } from "./party-manager.js";
+import { getActiveParty, getPartyConfig, aggregationDerivation, resolveMemberMovementValue } from "./party-manager.js";
 import {
   EP,
   activatePainting, deactivatePainting,
@@ -260,14 +260,11 @@ function _getExplMax(actor) {
   if (!actor) return 0;
   const cfg   = getPartyConfig();
   const party = getActiveParty();
-  const mode  = party?.movementModes?.[actor.id] ?? "walking";
-  // `mode` decides WHICH actor drives the stat: a mount's actor ID reads off
-  // that mount (falling back to `actor` for the party-token "mounted" sentinel),
-  // walking reads off the actor itself. The formula then comes from that
-  // driving actor's TYPE config (see resolveMovementField).
-  const statActor = isWalkingMode(mode) ? actor : (game.actors.get(mode) ?? actor);
-  // Formula-vs-fixed-max is decided per actor type inside resolveMovementField.
-  let base = resolveMovementField(cfg, statActor, "exploration") ?? 0;
+  // resolveMemberMovementValue decides WHICH actor drives the stat (an
+  // explicit Movement Mode selection, or the actor itself when walking),
+  // falling back to the actor's own formula if the mount's type has no
+  // exploration value configured.
+  let base = resolveMemberMovementValue(party, cfg, actor.id, "exploration") ?? 0;
   // "Previously Explored" terrain bonus — a party-wide toggle that scales the
   // budget on top of whatever base resolved above (override or derived). The
   // matching `used` value is scaled once at toggle time (see
@@ -335,7 +332,7 @@ export function getPartyExplorationStats(party) {
   });
 
   // Each member's max already reflects its actor-type override (via _getExplMax
-  // → resolveMovementField); aggregate them by the party-token type's derivation.
+  // → resolveMemberMovementValue); aggregate them by the party-token type's derivation.
   const maxes = members.map(m => m.max).filter(v => v > 0);
   const partyMax = maxes.length ? _derive(maxes, mode) : 0;
   // Party "used" is always the highest individual usage — one member moving

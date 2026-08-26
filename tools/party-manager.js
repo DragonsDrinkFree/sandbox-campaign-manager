@@ -25,15 +25,25 @@
                                      // stays a mount. A legacy party saved before
                                      // `mounts` existed may have only this field
                                      // set (its one value being the sole mount) —
-                                     // see _pmMemberMounts in co-party.js.
+                                     // see _pmMemberMounts in co-party.js. Also
+                                     // used as each member's overland fallback
+                                     // mount when the party token is Mounted and
+                                     // that member has no explicit Movement Mode
+                                     // selection — see resolveMemberMovementActor.
      movementModes: { [actorId: string]: string } | undefined,
                                      // per-actor Movement Mode, keyed by member
                                      // OR party-token actor ID. Absent → walking.
                                      // For a member: "walking" or a specific
                                      // mount's actor ID (which mount they're
-                                     // riding). For the party token: "walking" or
+                                     // riding) — this always wins for that
+                                     // member's exploration AND overland
+                                     // contribution (resolveMemberMovementActor).
+                                     // For the party token: "walking" or
                                      // "mounted" (binary — a token has no mounts
-                                     // list of its own). Legacy values "standard"
+                                     // of its own and its own stats are never
+                                     // read for overland; Mounted only widens
+                                     // per-member resolution to fall back on
+                                     // primaryMounts). Legacy values "standard"
                                      // and "mount" are also still read correctly.
                                      // Use isWalkingMode() below rather than
                                      // comparing against a literal string.
@@ -82,6 +92,26 @@ export function newPartyId() { return foundry.utils.randomID(8); }
  */
 export function isWalkingMode(mode) {
   return !mode || mode === "standard" || mode === "walking";
+}
+
+/**
+ * The actor whose stats should drive memberId's contribution to a movement
+ * field: an explicit per-member Movement Mode selection (a mount actor ID)
+ * always wins; otherwise, when fallbackToPrimaryMount is set (party token is
+ * Mounted), the member's own starred primary mount; otherwise the member's
+ * own actor.
+ */
+export function resolveMemberMovementActor(party, memberId, { fallbackToPrimaryMount = false } = {}) {
+  const actor = game.actors.get(memberId);
+  if (!actor) return null;
+  const mode = party?.movementModes?.[memberId] ?? "walking";
+  if (!isWalkingMode(mode)) return game.actors.get(mode) ?? actor;
+  if (fallbackToPrimaryMount) {
+    const primaryId = party?.primaryMounts?.[memberId];
+    const primaryActor = primaryId ? game.actors.get(primaryId) : null;
+    if (primaryActor) return primaryActor;
+  }
+  return actor;
 }
 
 /** Deep property read from an Actor document using a dot-path or arithmetic formula.
@@ -195,6 +225,23 @@ export function resolveMovementField(cfg, actor, fieldId) {
   if (!path) return null;
   const v = getActorStat(actor, path);
   return v != null ? Number(v) : null;
+}
+
+/**
+ * A member's resolved value for a movement field: read from whichever actor
+ * resolveMemberMovementActor selects (own actor, an explicit mount, or the
+ * primary-mount fallback), falling back to the member's own actor when that
+ * actor's type has no override/path configured for this field — e.g. a mount
+ * whose type was only ever set up for Exploration before Overland became
+ * mount-aware. Returns null only when neither actor resolves a value.
+ */
+export function resolveMemberMovementValue(party, cfg, memberId, fieldId, opts) {
+  const ownActor = game.actors.get(memberId);
+  if (!ownActor) return null;
+  const statActor = resolveMemberMovementActor(party, memberId, opts) ?? ownActor;
+  const value = resolveMovementField(cfg, statActor, fieldId);
+  if (value != null) return value;
+  return statActor.id !== ownActor.id ? resolveMovementField(cfg, ownActor, fieldId) : null;
 }
 
 /** Derivation used to aggregate a movement field across the party — from the party-token actor's type config, else "lowest". */
