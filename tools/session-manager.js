@@ -116,21 +116,40 @@ export function formatSessionDelta(deltaSecs) {
 }
 
 /**
- * Returns sessions for a specific party, sorted newest-first (by worldTimestamp
- * or creation order via id string comparison as a tiebreaker).
+ * Sessions for a party, ordered for display: active first, then prep, then
+ * completed; within a bucket newest real-world session first, oldest last.
+ * Falls back to archival/creation order when no timestamp is stored.
+ *
+ * Note: worldTimestamp is dropped when a session is archived, so it can't be
+ * used to order completed sessions — realWorldStart/End (and the date strings)
+ * survive archival and are used instead.
  */
 export function getSessionsForParty(partyId) {
-  const all = getAllSessions();
-  return Object.values(all)
-    .filter(s => s.partyId === partyId)
-    .sort((a, b) => {
-      // Active first, then prep, then completed at the bottom
-      const order = { active: 0, prep: 1, completed: 2 };
-      const od = (order[a.status] ?? 1) - (order[b.status] ?? 1);
-      if (od !== 0) return od;
-      // Within same status: most-recent worldTimestamp first
-      const ta = a.worldTimestamp ?? -Infinity;
-      const tb = b.worldTimestamp ?? -Infinity;
-      return tb - ta;
-    });
+  const all  = getAllSessions();
+  const list = Object.values(all).filter(s => s.partyId === partyId);
+
+  // Stable "newer last" tiebreaker: getAllSessions() yields archived records
+  // (in archival order) then active/prep, so a higher index == more recent.
+  const seq = new Map(list.map((s, i) => [s.id, i]));
+
+  const bucket = { active: 0, prep: 1, completed: 2 };
+
+  // Real-world ms for a session, or null when nothing usable is stored.
+  const stamp = (s) => {
+    if (Number.isFinite(s.realWorldStart)) return s.realWorldStart;
+    if (Number.isFinite(s.realWorldEnd))   return s.realWorldEnd;
+    const d = Date.parse(s.completedAt ?? s.dateRan ?? "");
+    return Number.isFinite(d) ? d : null;
+  };
+
+  return list.sort((a, b) => {
+    const bd = (bucket[a.status] ?? 1) - (bucket[b.status] ?? 1);
+    if (bd !== 0) return bd;
+
+    const ta = stamp(a), tb = stamp(b);
+    if (ta !== null && tb !== null && ta !== tb) return tb - ta; // newer first
+    if (ta !== null && tb === null) return -1;                   // dated before undated
+    if (ta === null && tb !== null) return 1;
+    return (seq.get(b.id) ?? 0) - (seq.get(a.id) ?? 0);          // newer-created first
+  });
 }

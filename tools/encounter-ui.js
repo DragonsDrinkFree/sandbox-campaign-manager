@@ -32,7 +32,7 @@ export function migrateEncounterEntry(enc) {
 
   // Translate legacy trigger/frequency to eventType
   const legacyTrigger = enc.frequency ?? enc.trigger ?? "daily";
-  const triggerMap = { enter: "entering", leave: "leaving", entering: "entering", leaving: "leaving", daily: "daily", turn: "turn" };
+  const triggerMap = { enter: "entering", leave: "leaving", entering: "entering", leaving: "leaving", daily: "daily", turn: "turn", manual: "manual" };
   const eventType = isSubtable ? "subtable" : (triggerMap[legacyTrigger] ?? "daily");
 
   return {
@@ -76,9 +76,10 @@ export function readEncounterRows(listEl) {
 
 // ── Event-type label helpers ──────────────────────────────────────────────────
 
-function _eventTypeLabel(eventType) {
+export function eventTypeLabel(eventType) {
   const L = game.i18n;
   switch (eventType) {
+    case "manual":   return L.localize("CM.Config.TriggerManual");
     case "daily":    return L.localize("CM.Config.TriggerDaily");
     case "entering": return L.localize("CM.Config.TriggerEnter");
     case "leaving":  return L.localize("CM.Config.TriggerLeave");
@@ -131,7 +132,7 @@ export function makeEncounterRow(enc, opts = {}) {
   if (isSubtable) {
     detail = `keyword: <em class="cm-enc-row-keyword">${escHtml(enc.keyword ?? "—")}</em>`;
   } else {
-    detail = _eventTypeLabel(eventType);
+    detail = eventTypeLabel(eventType);
     if (enc.die?.trim())       detail += ` · ${escHtml(enc.die)}`;
     if (enc.threshold?.trim()) detail += ` on ${escHtml(enc.threshold)}`;
     if (eventType === "turn" && (enc.frequency ?? 1) > 1) detail += ` (×${enc.frequency})`;
@@ -263,6 +264,7 @@ export function showAddEncounterDialog(opts = {}) {
       <div class="cm-add-enc-row">
         <label class="cm-add-enc-label">${game.i18n.localize("CM.Config.AddEncounterEventType")}</label>
         <select id="cm-add-enc-eventtype">
+          <option value="manual"   ${selIf(initEv)("manual")}  >${game.i18n.localize("CM.Config.TriggerManual")}</option>
           <option value="daily"    ${selIf(initEv)("daily")}   >${game.i18n.localize("CM.Config.TriggerDaily")}</option>
           ${perTurnOption}
           <option value="entering" ${selIf(initEv)("entering")}>${game.i18n.localize("CM.Config.TriggerEnter")}</option>
@@ -513,6 +515,7 @@ export function showAddEncounterDialog(opts = {}) {
             </li>
             <li><strong>Event Type</strong> — Determines when an encounter check will be rolled.
               <ul>
+                <li><strong>Manual</strong> — Never fires on its own. The entry only appears in the <strong>Encounters</strong> tool on the scene controls, where the GM rolls it on demand. Encounter Die and Encounter On still apply when the check is rolled from there. Use for tables that belong to a place but only come up when you say so: rumours, searching a location, one-off situational tables.</li>
                 <li><strong>Daily</strong> — Every day at the "Daily Check Hour".</li>
                 <li><strong>Enter Hex</strong> — Whenever the party token enters a hex.</li>
                 <li><strong>Leave Hex</strong> — Whenever the party token leaves a hex.</li>

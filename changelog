@@ -1,3 +1,6 @@
+# v0.9.4
+## Minor
+- Updated the way the session list is rendered so that older sessions drop off the list instead of newer ones.
 # v0.9.3
 ## Minor
 - Fixed overland mount logic to be more flexible and work as logic would expect. Individual party members set to mounted will use that value as their overland movement, party token set to mounted will use the movement speed of the primary mount set for each character, falling back to their walking speed if no mount is attached to them.

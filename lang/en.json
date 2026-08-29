@@ -134,6 +134,7 @@
       "TypePrimary": "Primary",
       "TypeSubTable": "Sub-Table",
       "TypeSecondary": "Secondary",
+      "TriggerManual": "Manual",
       "TriggerEnter": "Enter Hex",
       "TriggerLeave": "Leave Hex",
       "TriggerDaily": "Daily",

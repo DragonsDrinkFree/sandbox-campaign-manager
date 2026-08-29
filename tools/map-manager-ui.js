@@ -26,6 +26,7 @@ import {
   readEncounterRows,
   migrateEncounterEntry,
   migrateEncounterArray,
+  eventTypeLabel,
 } from "./encounter-ui.js";
 
 const _infoBadge = (id) =>
@@ -1234,7 +1235,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
         function renderInheritedPrimary() {
           if (!ipEl) return;
           if (inheritedPrimary) {
-            const freq = inheritedPrimary.eventType ?? inheritedPrimary.frequency ?? "daily";
+            const freq = eventTypeLabel(inheritedPrimary.eventType ?? inheritedPrimary.frequency ?? "daily");
             const det  = [inheritedPrimary.die, inheritedPrimary.threshold].filter(Boolean).join(" / ");
             ipEl.innerHTML = `<div class="cm-enc-inherited-row">
               <span class="cm-enc-inherited-label">${game.i18n.format("CM.Config.InheritedFrom", {from: escHtml(inheritedPrimary.inheritedFrom)})}</span>

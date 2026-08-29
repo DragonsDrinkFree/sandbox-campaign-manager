@@ -506,7 +506,8 @@ function _refreshSessionList(panel) {
     completed: "Completed",
   };
 
-  // Show last 10 sessions; always include the currently active one
+  // Show the 10 most recent sessions (getSessionsForParty is newest-first);
+  // always include the currently selected one even if it fell past the cap.
   const MAX_SHOWN = 10;
   let shown = sessions.slice(0, MAX_SHOWN);
   if (CO.activeSessionId && !shown.find(s => s.id === CO.activeSessionId)) {

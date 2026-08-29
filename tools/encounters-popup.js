@@ -210,7 +210,10 @@ function _buildRawContext() {
   const primariesAndSecondaries = (cfg, level) =>
     migrateEncounterArray(cfg?.encounters ?? [])
       .filter(e => e.eventType !== "subtable")
-      .map(e => ({ ...e, inheritedFrom: e.inheritedFrom ?? level, frequency: e.eventType }));
+      .map(e => ({ ...e, inheritedFrom: e.inheritedFrom ?? level, frequency: e.eventType }))
+      // Sorted per group, not on allEntries — the flat array below is built from
+      // these same arrays, so the data-entry indices stay aligned with the render.
+      .sort(_manualFirst);
 
   const subtablesFrom = (cfg, level) =>
     migrateEncounterArray(cfg?.encounters ?? [])
@@ -261,6 +264,10 @@ function _buildRawContext() {
 
 // ── Rendering ────────────────────────────────────────────────────────────────
 
+// Manual entries exist only for this tool, so they lead the list. Stable —
+// everything else keeps the order the resolver produced it in.
+const _manualFirst = (a, b) => (b.eventType === "manual") - (a.eventType === "manual");
+
 function _resolveTableName(uuid) {
   if (!uuid) return "(unset)";
   const sync = typeof fromUuidSync === "function" ? fromUuidSync : foundry.utils.fromUuidSync;
@@ -272,6 +279,10 @@ function _rowHtml(enc, idx) {
   const isList = enc.tableType === "list";
   const via    = enc.inheritedFrom
     ? `<span class="cm-enc-popup-via">via ${escHtml(enc.inheritedFrom)}</span>`
+    : "";
+  // Flags entries that never fire automatically — this tool is their only trigger.
+  const manualTag = enc.eventType === "manual"
+    ? `<span class="cm-enc-popup-manual">${escHtml(game.i18n.localize("CM.Config.TriggerManual"))}</span>`
     : "";
   const checkTitle = escAttr(game.i18n.localize("CM.Encounter.Popup.RollCheck"));
 
@@ -289,7 +300,7 @@ function _rowHtml(enc, idx) {
         </button>
         <div class="cm-enc-popup-list-tables">
           ${tableBtns}
-          ${via ? `<div class="cm-enc-popup-via-row">${via}</div>` : ""}
+          ${(manualTag || via) ? `<div class="cm-enc-popup-via-row">${manualTag}${via}</div>` : ""}
         </div>
       </div>`;
   }
@@ -302,7 +313,7 @@ function _rowHtml(enc, idx) {
       </button>
       <button class="cm-enc-popup-table" data-entry="${idx}" data-uuid="${escAttr(enc.uuid ?? "")}" title="${escAttr(game.i18n.localize("CM.Encounter.Popup.RollTable"))}">
         <span class="cm-enc-popup-table-name">${escHtml(name)}</span>
-        ${via}
+        ${manualTag}${via}
       </button>
     </div>`;
 }
@@ -337,7 +348,9 @@ function _openDisabled(anchorEl) {
 }
 
 function _open(anchorEl, { resolved, ctx, sceneType, tokenDoc }) {
-  const entries = [resolved?.primary, ...(resolved?.secondaries ?? [])].filter(Boolean);
+  const entries = [resolved?.primary, ...(resolved?.secondaries ?? [])]
+    .filter(Boolean)
+    .sort(_manualFirst);
   const subtables = resolved?.subtables ?? [];
 
   const el = document.createElement("div");

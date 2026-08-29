@@ -170,6 +170,20 @@
   flex-shrink: 0;
 }
 
+/* Marks entries that only ever fire from this tool. */
+.cm-enc-popup-manual {
+  background: var(--cm-tint-purple);
+  border: 1px solid var(--cm-edge-3a3a5a);
+  color: var(--cm-ink-7a7aaa);
+  font-size: 9px;
+  padding: 1px 5px;
+  border-radius: 3px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
 /* ── List-type: curly-brace visual + nested table buttons ─────────────────── */
 .cm-enc-popup-row--list .cm-enc-popup-list-tables {
   flex: 1;
@@ -235,6 +249,9 @@
   color: var(--cm-text-faintest);
   font-style: italic;
   padding: 2px 4px 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 /* ── Raw catalogue (untracked exploration scenes) ─────────────────────────── */
