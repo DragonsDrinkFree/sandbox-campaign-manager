@@ -7,8 +7,9 @@
    ============================================================ */
 
 import { MODULE_ID, getSceneSettings } from "./map-manager.js";
-import { escHtml, makeDraggable, safeFromUuid, uid, showInfoPopup } from "./utils.js";
-import { getActiveParty, getPartyConfig, getActorStat } from "./party-manager.js";
+import { escHtml, makeDraggable, safeFromUuid, uid, showInfoPopup, bringToFront, liftAbove, PANEL_SELECTORS } from "./utils.js";
+import { anchorRect } from "./ui-scale.js";
+import { getActiveParty, getPartyConfig, aggregationDerivation, resolveMemberMovementValue } from "./party-manager.js";
 import {
   EP,
   activatePainting, deactivatePainting,
@@ -220,6 +221,17 @@ export function clearExplorationMovementCache() {
   _explorationMovementCache.clear();
 }
 
+/**
+ * Force a fresh max lookup for one actor (e.g. after their Movement Mode
+ * changes). resolveExplMax only recomputes when entry.max === 0, so a mode
+ * switch would otherwise keep reading the pre-switch cached value until the
+ * whole cache is cleared. Keeps used/warned intact — only the max resets.
+ */
+export function invalidateExplMax(actorId) {
+  const entry = _explorationMovementCache.get(actorId);
+  if (entry) entry.max = 0;
+}
+
 // When the GM writes updated flag data (e.g. turn reset), sync every client's cache
 // so preUpdateToken sees the correct used/warned values without a scene reload.
 Hooks.on("updateActor", (actor, changes) => {
@@ -246,13 +258,33 @@ export async function setExplMovementEntry(actorId, data) {
 
 function _getExplMax(actor) {
   if (!actor) return 0;
-  const cfg = getPartyConfig();
-  if (cfg.overrideExploration && cfg.explorationMax) return Number(cfg.explorationMax);
-  const derivedFields = cfg.derivedFields ?? [];
-  const explField = derivedFields.find(f => f.id === "exploration");
-  const path = explField?.path?.trim();
-  if (!path) return 0;
-  return Number(getActorStat(actor, path) ?? 0);
+  const cfg   = getPartyConfig();
+  const party = getActiveParty();
+  // resolveMemberMovementValue decides WHICH actor drives the stat (an
+  // explicit Movement Mode selection, or the actor itself when walking),
+  // falling back to the actor's own formula if the mount's type has no
+  // exploration value configured.
+  let base = resolveMemberMovementValue(party, cfg, actor.id, "exploration") ?? 0;
+  // "Previously Explored" terrain bonus — a party-wide toggle that scales the
+  // budget on top of whatever base resolved above (override or derived). The
+  // matching `used` value is scaled once at toggle time (see
+  // _pmToggleExploredBonus in co-party.js), so remaining stays proportional.
+  if (party?.exploredBonusActive) {
+    const multiplier = Number(cfg.explorationMultiplier) || 1;
+    base *= multiplier;
+  }
+  return base;
+}
+
+/**
+ * Display-only rounding for an exploration-movement distance. On gridless
+ * scenes measurePath()/measureMovementPath() return continuous floats (e.g.
+ * 20.22342790980234); the underlying values keep full precision for cap/clamp
+ * math (see deductExplMovement, preUpdateToken's hard-cap check) — this is
+ * only for turning a distance into text.
+ */
+export function fmtExplDist(n) {
+  return Math.round(n);
 }
 
 export function resolveExplMax(actorId) {
@@ -290,9 +322,7 @@ function _derive(values, mode) {
 export function getPartyExplorationStats(party) {
   if (!party) return { max: 0, used: 0, mode: "lowest", members: [] };
   const cfg = getPartyConfig();
-  const derivedFields = cfg.derivedFields ?? [];
-  const explField = derivedFields.find(f => f.id === "exploration") ?? { derivation: "lowest" };
-  const mode = explField.derivation ?? "lowest";
+  const mode = aggregationDerivation(cfg, party, "exploration");
 
   const members = (party.members ?? []).map(id => {
     const actor = game.actors.get(id);
@@ -301,13 +331,10 @@ export function getPartyExplorationStats(party) {
     return { name: actor?.name ?? "?", used: entry.used, max };
   });
 
-  let partyMax;
-  if (cfg.overrideExploration && cfg.explorationMax) {
-    partyMax = Number(cfg.explorationMax);
-  } else {
-    const maxes = members.map(m => m.max).filter(v => v > 0);
-    partyMax = maxes.length ? _derive(maxes, mode) : 0;
-  }
+  // Each member's max already reflects its actor-type override (via _getExplMax
+  // → resolveMemberMovementValue); aggregate them by the party-token type's derivation.
+  const maxes = members.map(m => m.max).filter(v => v > 0);
+  const partyMax = maxes.length ? _derive(maxes, mode) : 0;
   // Party "used" is always the highest individual usage — one member moving
   // far advances the whole party's frontier regardless of derivation mode.
   const partyUsed = members.length ? Math.max(...members.map(m => m.used)) : 0;
@@ -590,6 +617,7 @@ function _buildPanel() {
   });
   _bindEvents(panel);
   _refreshAll(panel);
+  bringToFront(panel, PANEL_SELECTORS);
   _syncFromJournal(panel);  // async — updates after any new journal pages are found
   activatePainting();
 
@@ -862,6 +890,10 @@ function _importExportTabHTML() {
 // ── Bind events ───────────────────────────────────────────────────────────────
 
 function _bindEvents(panel) {
+  // Bring to front on interaction — normal window behavior: the panel comes
+  // forward when clicked, but another panel can still cover it afterward.
+  panel.addEventListener("pointerdown", () => bringToFront(panel, PANEL_SELECTORS));
+
   panel.querySelector("#cm-em-close").addEventListener("click", () => closeExplorationManagerUI());
 
   // Tab switching
@@ -1043,7 +1075,7 @@ function _bindEvents(panel) {
         cancel: { icon: '<i class="fa-solid fa-xmark"></i>', label: "Cancel" },
       },
       default: "cancel",
-    }, { width: 340 }).render(true);
+    }, { classes: ["cm-config-dialog-app"], width: 340 }).render(true);
   });
   panel.querySelector("#cm-em-export-file").addEventListener("click", () => _exportToFile(panel));
 
@@ -1305,10 +1337,11 @@ function _openMapConfig(panel) {
 
   const hookId = Hooks.on("renderDialog", (app) => {
     if (app === dlg) {
-      // Lift above the Exploration Manager panel (z-index 10000) — this dialog
-      // is opened from inside the panel and must visually layer on top of it.
+      // Lift above whatever's currently on top (dynamic — see liftAbove in
+      // utils.js) — this dialog is opened from inside the panel and must
+      // visually layer on top of it.
       const root = app.element?.[0] ?? app.element;
-      if (root) root.style.zIndex = "10200";
+      if (root) liftAbove(root, 10);
 
       const el = document.querySelector(".cm-config-dialog-app .cm-config-dialog");
       if (!el) return;
@@ -1472,9 +1505,9 @@ function _editZone(panel, id) {
   dlg.render(true);
   const hookId = Hooks.on("renderDialog", (app) => {
     if (app === dlg) {
-      // Lift above the Exploration Manager panel (z-index 10000).
+      // Lift above whatever's currently on top (dynamic — see liftAbove in utils.js).
       const root = app.element?.[0] ?? app.element;
-      if (root) root.style.zIndex = "10200";
+      if (root) liftAbove(root, 10);
       const el = document.querySelector(".cm-config-dialog-app .cm-config-dialog");
       if (el) {
         _wireEncounterSection(el, "#em-zone-enc-list", "#em-zone-enc-add", z.encounters ?? []);
@@ -1605,9 +1638,9 @@ function _editRoom(panel, id) {
   dlg.render(true);
   const hookId = Hooks.on("renderDialog", (app) => {
     if (app === dlg) {
-      // Lift above the Exploration Manager panel (z-index 10000).
+      // Lift above whatever's currently on top (dynamic — see liftAbove in utils.js).
       const root = app.element?.[0] ?? app.element;
-      if (root) root.style.zIndex = "10200";
+      if (root) liftAbove(root, 10);
       const el = document.querySelector(".cm-config-dialog-app .cm-config-dialog");
       if (el) {
         _wireEncounterSection(el, "#em-room-enc-list", "#em-room-enc-add", r.encounters ?? []);
@@ -1688,13 +1721,13 @@ function _openJournalPicker(anchorEl, onSelect) {
   const existing  = document.getElementById(PICKER_ID);
   if (existing) { existing.remove(); return; }
 
-  const rect   = anchorEl.getBoundingClientRect();
+  const rect   = anchorRect(anchorEl);
   const picker = document.createElement("div");
   picker.id        = PICKER_ID;
   picker.className = "cm-em-journal-picker";
   picker.style.left   = `${rect.left}px`;
   picker.style.top    = `${rect.bottom + 4}px`;
-  picker.style.zIndex = "10200";
+  liftAbove(picker, 10);
 
   const journals = [...game.journal.contents].sort((a, b) => a.name.localeCompare(b.name));
 
@@ -1835,7 +1868,7 @@ async function _importFromScene(panel) {
       cancel: { icon: '<i class="fa-solid fa-xmark"></i>', label: "Cancel" },
     },
     default: "cancel",
-  }, { width: 340 }).render(true);
+  }, { classes: ["cm-config-dialog-app"], width: 340 }).render(true);
 }
 
 async function _exportToFile(panel) {

@@ -1,0 +1,566 @@
+/* ============================================================
+   Campaign Master — Theme tokens (light / dark)
+   ============================================================
+
+   Single source of truth for the module's structural colours.
+   Imported first (see sandbox-campaign-manager.css) so every
+   consumer stylesheet resolves against defined tokens.
+
+   Two blocks, because tools/theme.js ALWAYS stamps exactly one of
+   `cm-theme-dark` / `cm-theme-light` on <body>:
+
+     :root, body.cm-theme-dark   → dark (:root also covers pre-ready)
+     body.cm-theme-light         → light
+
+   Keying only on the module's own class is deliberate. Foundry's
+   `theme-*` classes stay on <body> independently, so a block that
+   also matched those would mis-resolve whenever the two disagree
+   (Foundry light + module dark would pick up light values).
+   ============================================================ */
+
+/* ── Dark ─────────────────────────────────────────────────── */
+:root,
+body.cm-theme-dark {
+  --cm-color-scheme:       dark;
+  --cm-bg-sunken:          #0d0d0d;
+  --cm-bg-well:            #111111;
+  --cm-bg-deep:            #161616;
+  --cm-bg-panel:           #1a1a1a;
+  --cm-bg-elevated:        #1e1e1e;
+  --cm-bg-raised:          #222222;
+  --cm-bg-hover:           #252525;
+  --cm-bg-active:          #2a2a2a;
+  --cm-bg-control:         #333333;
+  --cm-border-subtle:      #242424;
+  --cm-border-faint:       #2a2a2a;
+  --cm-border:             #333333;
+  --cm-border-mid:         #3a3a3a;
+  --cm-border-strong:      #444444;
+  --cm-border-stronger:    #555555;
+  --cm-border-emphasis:    #666666;
+  --cm-text-max:           #ffffff;
+  --cm-text-bright:        #eeeeee;
+  --cm-text-strong:        #dddddd;
+  --cm-text:               #cccccc;
+  --cm-text-soft:          #bbbbbb;
+  --cm-text-muted:         #aaaaaa;
+  --cm-text-dim:           #aaaaaa;
+  --cm-text-faint:         #a5a5a5;
+  --cm-text-fainter:       #9a9a9a;
+  --cm-text-faintest:      #999999;
+  --cm-text-ghost:         #8a8a8a;
+  --cm-text-placeholder:   #9f8475;
+  --cm-control-accent:     #4a7c4e;   /* checkbox / radio tint */
+  --cm-slider-accent:      #7ab0dd;   /* range thumb + filled track */
+  --cm-tint-green:         #1a3a1a;
+  --cm-tint-green-strong:  #2a4a2a;
+  --cm-tint-blue:          #1a2a3a;
+  --cm-tint-blue-strong:   #223344;
+  --cm-tint-purple:        #1a1a2a;
+  --cm-tint-purple-strong: #262636;
+  --cm-tint-red:           #2a1414;
+  --cm-tint-red-strong:    #3a1515;
+  --cm-tint-amber:         #2a2000;
+  --cm-tint-green-deep:    #0f1f0f;
+  --cm-tint-blue-deep:     #131e22;
+  --cm-tint-purple-deep:   #0e0e20;
+  --cm-tint-amber-deep:    #1a1500;
+  --cm-tint-indigo:        #3a4a70;
+  --cm-tint-olive:         #3a3a1f;
+  --cm-accent-gold:        #e0b030;
+  --cm-accent-green:       #6dbf72;
+  --cm-accent-blue:        #7ab0dd;
+  --cm-accent-red:         #e07070;
+  --cm-accent-teal:        #5a8a8a;
+  --cm-accent-green-soft:  #8bc78e;
+  --cm-accent-blue-soft:   #8899bb;
+  --cm-accent-red-soft:    #e87070;
+
+  /* Generated ink tokens — one per colour that was hardcoded for a dark
+     background. The dark value IS the original hex (hence the name), so the
+     dark theme is unchanged; the light block darkens each to clear 4.5:1.
+     See scratchpad/ink.py. */
+  --cm-ink-3a7a3e:         #3a7a3e;
+  --cm-ink-4a7c9e:         #4a7c9e;
+  --cm-ink-4a8a4e:         #4a8a4e;
+  --cm-ink-50c050:         #50c050;
+  --cm-ink-555544:         #555544;
+  --cm-ink-555566:         #555566;
+  --cm-ink-555588:         #555588;
+  --cm-ink-557755:         #557755;
+  --cm-ink-5577aa:         #5577aa;
+  --cm-ink-5588bb:         #5588bb;
+  --cm-ink-5a8a5e:         #5a8a5e;
+  --cm-ink-5dbf6a:         #5dbf6a;
+  --cm-ink-5fbf6f:         #5fbf6f;
+  --cm-ink-6666aa:         #6666aa;
+  --cm-ink-6699aa:         #6699aa;
+  --cm-ink-66aa99:         #66aa99;
+  --cm-ink-6a7a9a:         #6a7a9a;
+  --cm-ink-6a9c6a:         #6a9c6a;
+  --cm-ink-6bbf6b:         #6bbf6b;
+  --cm-ink-7090cc:         #7090cc;
+  --cm-ink-776688:         #776688;
+  --cm-ink-77aa77:         #77aa77;
+  --cm-ink-77aa99:         #77aa99;
+  --cm-ink-77aaaa:         #77aaaa;
+  --cm-ink-7a7aaa:         #7a7aaa;
+  --cm-ink-7a9abc:         #7a9abc;
+  --cm-ink-7aadcc:         #7aadcc;
+  --cm-ink-7ab89a:         #7ab89a;
+  --cm-ink-884444:         #884444;
+  --cm-ink-888833:         #888833;
+  --cm-ink-8888cc:         #8888cc;
+  --cm-ink-8899cc:         #8899cc;
+  --cm-ink-88aabb:         #88aabb;
+  --cm-ink-88aadd:         #88aadd;
+  --cm-ink-88bbdd:         #88bbdd;
+  --cm-ink-8a9ab5:         #8a9ab5;
+  --cm-ink-8aabcc:         #8aabcc;
+  --cm-ink-8ab08e:         #8ab08e;
+  --cm-ink-8ab0dd:         #8ab0dd;
+  --cm-ink-8ac88a:         #8ac88a;
+  --cm-ink-90b0ee:         #90b0ee;
+  --cm-ink-90c0f0:         #90c0f0;
+  --cm-ink-9999bb:         #9999bb;
+  --cm-ink-99aacc:         #99aacc;
+  --cm-ink-99cc99:         #99cc99;
+  --cm-ink-99cccc:         #99cccc;
+  --cm-ink-9dd0b2:         #9dd0b2;
+  --cm-ink-a8c8e8:         #a8c8e8;
+  --cm-ink-aaaacc:         #aaaacc;
+  --cm-ink-aaccdd:         #aaccdd;
+  --cm-ink-b07a40:         #b07a40;
+  --cm-ink-b088cc:         #b088cc;
+  --cm-ink-b0d0b4:         #b0d0b4;
+  --cm-ink-bbccdd:         #bbccdd;
+  --cm-ink-c78b8b:         #c78b8b;
+  --cm-ink-c78b8e:         #c78b8e;
+  --cm-ink-c7c08b:         #c7c08b;
+  --cm-ink-c8a030:         #c8a030;
+  --cm-ink-c8a060:         #c8a060;
+  --cm-ink-cc0000:         #cc0000;
+  --cm-ink-cc2222:         #cc2222;
+  --cm-ink-cc7777:         #cc7777;
+  --cm-ink-cc8888:         #cc8888;
+  --cm-ink-d04848:         #d04848;
+  --cm-ink-d07070:         #d07070;
+  --cm-ink-d4a050:         #d4a050;
+  --cm-ink-d4af37:         #d4af37;
+  --cm-ink-d8c060:         #d8c060;
+  --cm-ink-e87030:         #e87030;
+  --cm-ink-e8a030:         #e8a030;
+  --cm-ink-e8aaaa:         #e8aaaa;
+  --cm-ink-e8c040:         #e8c040;
+  --cm-ink-e8c050:         #e8c050;
+  --cm-ink-e8c87a:         #e8c87a;
+  --cm-ink-ff7070:         #ff7070;
+  --cm-ink-ff7777:         #ff7777;
+  --cm-ink-ff8080:         #ff8080;
+  --cm-ink-ffaa44:         #ffaa44;
+
+  /* Generated edge tokens — accent BORDER colours that were hardcoded for
+     dark. Dark value is the original; light is the same hue moved to the
+     weight of the theme's own borders. See scratchpad/edge.py. */
+  --cm-edge-181818:        #181818;
+  --cm-edge-1e4060:        #1e4060;
+  --cm-edge-252545:        #252545;
+  --cm-edge-2a2a4a:        #2a2a4a;
+  --cm-edge-2a3a4a:        #2a3a4a;
+  --cm-edge-2a3a50:        #2a3a50;
+  --cm-edge-2a4a2a:        #2a4a2a;
+  --cm-edge-2a4a2e:        #2a4a2e;
+  --cm-edge-2a4a35:        #2a4a35;
+  --cm-edge-2a6090:        #2a6090;
+  --cm-edge-2d2d2d:        #2d2d2d;
+  --cm-edge-335577:        #335577;
+  --cm-edge-363636:        #363636;
+  --cm-edge-383838:        #383838;
+  --cm-edge-3a2a55:        #3a2a55;
+  --cm-edge-3a3a18:        #3a3a18;
+  --cm-edge-3a3a4a:        #3a3a4a;
+  --cm-edge-3a3a55:        #3a3a55;
+  --cm-edge-3a3a5a:        #3a3a5a;
+  --cm-edge-3a3a6a:        #3a3a6a;
+  --cm-edge-3a4a5a:        #3a4a5a;
+  --cm-edge-3a4a6a:        #3a4a6a;
+  --cm-edge-3a4a70:        #3a4a70;
+  --cm-edge-3a5a3a:        #3a5a3a;
+  --cm-edge-3a5a5a:        #3a5a5a;
+  --cm-edge-3a5a6a:        #3a5a6a;
+  --cm-edge-3a5a7a:        #3a5a7a;
+  --cm-edge-3a5a8a:        #3a5a8a;
+  --cm-edge-3a5aaa:        #3a5aaa;
+  --cm-edge-3a6a3a:        #3a6a3a;
+  --cm-edge-3a6a3e:        #3a6a3e;
+  --cm-edge-3d6b4e:        #3d6b4e;
+  --cm-edge-446688:        #446688;
+  --cm-edge-4a2222:        #4a2222;
+  --cm-edge-4a4a4a:        #4a4a4a;
+  --cm-edge-4a5a7a:        #4a5a7a;
+  --cm-edge-4a6a8a:        #4a6a8a;
+  --cm-edge-4a6a8e:        #4a6a8e;
+  --cm-edge-4a7a8a:        #4a7a8a;
+  --cm-edge-4a7c4e:        #4a7c4e;
+  --cm-edge-4a8a4a:        #4a8a4a;
+  --cm-edge-5070bb:        #5070bb;
+  --cm-edge-555577:        #555577;
+  --cm-edge-5a6a9a:        #5a6a9a;
+  --cm-edge-5a7a9a:        #5a7a9a;
+  --cm-edge-5a7aaa:        #5a7aaa;
+  --cm-edge-5a8aaa:        #5a8aaa;
+  --cm-edge-5fbf6f:        #5fbf6f;
+  --cm-edge-662222:        #662222;
+  --cm-edge-6a3333:        #6a3333;
+  --cm-edge-6a3a3a:        #6a3a3a;
+  --cm-edge-6a4a9a:        #6a4a9a;
+  --cm-edge-6b2a2a:        #6b2a2a;
+  --cm-edge-7090cc:        #7090cc;
+  --cm-edge-772222:        #772222;
+  --cm-edge-7a5a2a:        #7a5a2a;
+  --cm-edge-7a6020:        #7a6020;
+  --cm-edge-7c4a4a:        #7c4a4a;
+  --cm-edge-7c4a4e:        #7c4a4e;
+  --cm-edge-7c764a:        #7c764a;
+  --cm-edge-88aaff:        #88aaff;
+  --cm-edge-8a4a4a:        #8a4a4a;
+  --cm-edge-8a7a2a:        #8a7a2a;
+  --cm-edge-8bbf8e:        #8bbf8e;
+  --cm-edge-aa4444:        #aa4444;
+  --cm-edge-b04040:        #b04040;
+  --cm-edge-c8a030:        #c8a030;
+  --cm-edge-cc0000:        #cc0000;
+  --cm-edge-d4af37:        #d4af37;
+  --cm-edge-e0b030:        #e0b030;
+  --cm-edge-ecc04a:        #ecc04a;
+  --cm-edge-ff4444:        #ff4444;
+}
+
+/* ── Light ────────────────────────────────────────────────── */
+body.cm-theme-light {
+  --cm-color-scheme:       light;
+  --cm-bg-sunken:          #e0dbcd;
+  --cm-bg-well:            #e7e2d5;
+  --cm-bg-deep:            #ebe6da;
+  --cm-bg-panel:           #f3f0e8;
+  --cm-bg-elevated:        #f7f4ed;
+  --cm-bg-raised:          #ece7dc;
+  --cm-bg-hover:           #e3ddcf;
+  --cm-bg-active:          #d9d2c0;
+  --cm-bg-control:         #cfc7b3;
+  --cm-border-subtle:      #ddd7c7;
+  --cm-border-faint:       #d3ccba;
+  --cm-border:             #c6bda7;
+  --cm-border-mid:         #bbb19a;
+  --cm-border-strong:      #aca287;
+  --cm-border-stronger:    #998f75;
+  --cm-border-emphasis:    #857c64;
+  --cm-text-max:           #000000;
+  --cm-text-bright:        #14120e;
+  --cm-text-strong:        #23201a;
+  --cm-text:               #302c24;
+  --cm-text-soft:          #423d33;
+  --cm-text-muted:         #524c40;
+  --cm-text-dim:           #5c5547;
+  --cm-text-faint:         #675f50;
+  --cm-text-fainter:       #736a59;
+  --cm-text-faintest:      #7e7462;
+  --cm-text-ghost:         #827a6c;
+  --cm-text-placeholder:   #444444;
+  --cm-control-accent:     #3d6b41;
+  --cm-slider-accent:      #2c6690;
+  --cm-tint-green:         #dbead9;
+  --cm-tint-green-strong:  #c3ddc0;
+  --cm-tint-blue:          #d9e3ef;
+  --cm-tint-blue-strong:   #c2d3e6;
+  --cm-tint-purple:        #ddd9ec;
+  --cm-tint-purple-strong: #cac4e0;
+  --cm-tint-red:           #f0dad8;
+  --cm-tint-red-strong:    #e5c3c0;
+  --cm-tint-amber:         #efe4c4;
+  --cm-tint-green-deep:    #e8f0e6;
+  --cm-tint-blue-deep:     #e4ecf2;
+  --cm-tint-purple-deep:   #e8e5f2;
+  --cm-tint-amber-deep:    #f4eeda;
+  --cm-tint-indigo:        #ccd3ea;
+  --cm-tint-olive:         #e9e6cb;
+  --cm-accent-gold:        #8a6410;
+  --cm-accent-green:       #2f7a35;
+  --cm-accent-blue:        #2c6690;
+  --cm-accent-red:         #a83a3a;
+  --cm-accent-teal:        #2f6060;
+  --cm-accent-green-soft:  #35702f;
+  --cm-accent-blue-soft:   #3a4d78;
+  --cm-accent-red-soft:    #a03636;
+
+  --cm-ink-3a7a3e:         #3a7a3e;
+  --cm-ink-4a7c9e:         #457494;
+  --cm-ink-4a8a4e:         #3b7a3f;
+  --cm-ink-50c050:         #2d7d2d;
+  --cm-ink-555544:         #555544;
+  --cm-ink-555566:         #555566;
+  --cm-ink-555588:         #555588;
+  --cm-ink-557755:         #557755;
+  --cm-ink-5577aa:         #4e6fa2;
+  --cm-ink-5588bb:         #4171a1;
+  --cm-ink-5a8a5e:         #3b7b40;
+  --cm-ink-5dbf6a:         #327f3c;
+  --cm-ink-5fbf6f:         #327c3e;
+  --cm-ink-6666aa:         #5e5eb2;
+  --cm-ink-6699aa:         #417687;
+  --cm-ink-66aa99:         #3b7a6a;
+  --cm-ink-6a7a9a:         #516ea9;
+  --cm-ink-6a9c6a:         #377337;
+  --cm-ink-6bbf6b:         #377e37;
+  --cm-ink-7090cc:         #32518b;
+  --cm-ink-776688:         #776688;
+  --cm-ink-77aa77:         #387438;
+  --cm-ink-77aa99:         #3b7b66;
+  --cm-ink-77aaaa:         #397777;
+  --cm-ink-7a7aaa:         #5757ae;
+  --cm-ink-7a9abc:         #44678c;
+  --cm-ink-7aadcc:         #376e8f;
+  --cm-ink-7ab89a:         #387558;
+  --cm-ink-884444:         #884444;
+  --cm-ink-888833:         #6e6e29;
+  --cm-ink-8888cc:         #5252b5;
+  --cm-ink-8899cc:         #3d518e;
+  --cm-ink-88aabb:         #3b657a;
+  --cm-ink-88aadd:         #3264af;
+  --cm-ink-88bbdd:         #255d83;
+  --cm-ink-8a9ab5:         #4f6ea4;
+  --cm-ink-8aabcc:         #4673a0;
+  --cm-ink-8ab08e:         #36703c;
+  --cm-ink-8ab0dd:         #3571b7;
+  --cm-ink-8ac88a:         #367336;
+  --cm-ink-90b0ee:         #1c52b9;
+  --cm-ink-90c0f0:         #1964af;
+  --cm-ink-9999bb:         #5f5fb2;
+  --cm-ink-99aacc:         #465f91;
+  --cm-ink-99cc99:         #3c7c3c;
+  --cm-ink-99cccc:         #356e6e;
+  --cm-ink-9dd0b2:         #36704e;
+  --cm-ink-a8c8e8:         #2f71b3;
+  --cm-ink-aaaacc:         #6565b5;
+  --cm-ink-aaccdd:         #346882;
+  --cm-ink-b07a40:         #926535;
+  --cm-ink-b088cc:         #6f3e91;
+  --cm-ink-b0d0b4:         #37733f;
+  --cm-ink-bbccdd:         #375472;
+  --cm-ink-c78b8b:         #984949;
+  --cm-ink-c78b8e:         #98494d;
+  --cm-ink-c7c08b:         #6c6534;
+  --cm-ink-c8a030:         #82681f;
+  --cm-ink-c8a060:         #8c6931;
+  --cm-ink-cc0000:         #cc0000;
+  --cm-ink-cc2222:         #cc2222;
+  --cm-ink-cc7777:         #923737;
+  --cm-ink-cc8888:         #b44f4f;
+  --cm-ink-d04848:         #cc3838;
+  --cm-ink-d07070:         #c14242;
+  --cm-ink-d4a050:         #845d20;
+  --cm-ink-d4af37:         #846b1c;
+  --cm-ink-d8c060:         #806c1f;
+  --cm-ink-e87030:         #b7501a;
+  --cm-ink-e8a030:         #976516;
+  --cm-ink-e8aaaa:         #9c2a2a;
+  --cm-ink-e8c040:         #866b13;
+  --cm-ink-e8c050:         #7e6112;
+  --cm-ink-e8c87a:         #a04a14;
+  --cm-ink-ff7070:         #c01b1b;
+  --cm-ink-ff7777:         #d81f1f;
+  --cm-ink-ff8080:         #c01b1b;
+  --cm-ink-ffaa44:         #9e6017;
+
+  --cm-edge-181818:        #bc9a9a;
+  --cm-edge-1e4060:        #77a7d5;
+  --cm-edge-252545:        #9f9fcb;
+  --cm-edge-2a2a4a:        #9f9fc9;
+  --cm-edge-2a3a4a:        #8da6be;
+  --cm-edge-2a3a50:        #8fa5c4;
+  --cm-edge-2a4a2a:        #76b176;
+  --cm-edge-2a4a2e:        #75b17c;
+  --cm-edge-2a4a35:        #73b088;
+  --cm-edge-2a6090:        #73a7d6;
+  --cm-edge-2d2d2d:        #bc9a9a;
+  --cm-edge-335577:        #84a7ca;
+  --cm-edge-363636:        #bc9a9a;
+  --cm-edge-383838:        #bc9a9a;
+  --cm-edge-3a2a55:        #ad9acd;
+  --cm-edge-3a3a18:        #a8a845;
+  --cm-edge-3a3a4a:        #a0a0c0;
+  --cm-edge-3a3a55:        #a0a0c0;
+  --cm-edge-3a3a5a:        #a0a0c2;
+  --cm-edge-3a3a6a:        #9f9fcb;
+  --cm-edge-3a4a5a:        #92a6b9;
+  --cm-edge-3a4a6a:        #94a4c4;
+  --cm-edge-3a4a70:        #93a3c7;
+  --cm-edge-3a5a3a:        #81ae81;
+  --cm-edge-3a5a5a:        #7dabab;
+  --cm-edge-3a5a6a:        #83a9bb;
+  --cm-edge-3a5a7a:        #86a6c5;
+  --cm-edge-3a5a8a:        #8aa5ce;
+  --cm-edge-3a5aaa:        #8da2d8;
+  --cm-edge-3a6a3a:        #73b273;
+  --cm-edge-3a6a3e:        #71b177;
+  --cm-edge-3d6b4e:        #75b08b;
+  --cm-edge-446688:        #88a6c4;
+  --cm-edge-4a2222:        #ce9494;
+  --cm-edge-4a4a4a:        #bc9a9a;
+  --cm-edge-4a5a7a:        #96a4bf;
+  --cm-edge-4a6a8a:        #8ba6c1;
+  --cm-edge-4a6a8e:        #8ba5c3;
+  --cm-edge-4a7a8a:        #7ca9b9;
+  --cm-edge-4a7c4e:        #7ab07f;
+  --cm-edge-4a8a4a:        #70b270;
+  --cm-edge-5070bb:        #8fa3d3;
+  --cm-edge-555577:        #a0a0c0;
+  --cm-edge-5a6a9a:        #98a3c3;
+  --cm-edge-5a7a9a:        #8ea6bd;
+  --cm-edge-5a7aaa:        #8ea4c5;
+  --cm-edge-5a8aaa:        #84a8c0;
+  --cm-edge-5fbf6f:        #4db85e;
+  --cm-edge-662222:        #da9090;
+  --cm-edge-6a3333:        #cc9696;
+  --cm-edge-6a3a3a:        #c69797;
+  --cm-edge-6a4a9a:        #ae99ce;
+  --cm-edge-6b2a2a:        #d49191;
+  --cm-edge-7090cc:        #89a3d5;
+  --cm-edge-772222:        #de8c8c;
+  --cm-edge-7a5a2a:        #c79c5c;
+  --cm-edge-7a6020:        #c89d34;
+  --cm-edge-7c4a4a:        #c29999;
+  --cm-edge-7c4a4e:        #c2999c;
+  --cm-edge-7c764a:        #aba472;
+  --cm-edge-88aaff:        #89a2e1;
+  --cm-edge-8a4a4a:        #c79696;
+  --cm-edge-8a7a2a:        #b8a238;
+  --cm-edge-8bbf8e:        #73b277;
+  --cm-edge-aa4444:        #d39292;
+  --cm-edge-b04040:        #d79191;
+  --cm-edge-c8a030:        #c69f31;
+  --cm-edge-cc0000:        #e28b8b;
+  --cm-edge-d4af37:        #c2a030;
+  --cm-edge-e0b030:        #c69d31;
+  --cm-edge-ecc04a:        #c69e31;
+  --cm-edge-ff4444:        #e28b8b;
+}
+
+/* ── Placeholder fallback ─────────────────────────────────── */
+/* Inputs without their own ::placeholder rule would otherwise inherit
+   Foundry's --input-placeholder-color. That is wrong whenever the two
+   themes disagree: a player running the module in Dark inside a Light
+   Foundry would get Foundry's near-black placeholder on our dark inputs.
+   Scoping the module's own token to our roots keeps them independent.
+   Per-element rules elsewhere still win; this only fills the gaps. */
+#cm-campaign-overview ::placeholder,
+#cm-map-manager ::placeholder,
+#cm-exploration-manager ::placeholder,
+.cm-enc-popup ::placeholder,
+.cm-config-dialog-app ::placeholder,
+.cm-dark-dialog ::placeholder,
+.cm-ss-dialog ::placeholder,
+.cm-co-custom-time-dialog ::placeholder {
+  color: var(--cm-text-placeholder);
+}
+
+/* ── Native controls ──────────────────────────────────────── */
+/* Range sliders and checkboxes were left to the browser's own rendering, which
+   follows `color-scheme` — so in light mode they came out as default grey
+   widgets that read as "not part of the module". Style them from the tokens
+   instead, so they match the panel in both themes.
+
+   `appearance: none` disables `accent-color` on the slider, so the track and
+   thumb are drawn explicitly (and twice, since WebKit and Gecko expose
+   different pseudo-elements). Checkboxes keep native rendering and are just
+   re-tinted — styling those from scratch costs far more than it gains. */
+#cm-campaign-overview input[type="range"],
+#cm-map-manager input[type="range"],
+#cm-exploration-manager input[type="range"],
+.cm-enc-popup input[type="range"],
+.cm-config-dialog-app input[type="range"],
+.cm-dark-dialog input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  height: 14px;
+  margin: 0;
+  cursor: pointer;
+}
+
+/* WebKit / Blink */
+#cm-campaign-overview input[type="range"]::-webkit-slider-runnable-track,
+#cm-map-manager input[type="range"]::-webkit-slider-runnable-track,
+#cm-exploration-manager input[type="range"]::-webkit-slider-runnable-track,
+.cm-enc-popup input[type="range"]::-webkit-slider-runnable-track,
+.cm-config-dialog-app input[type="range"]::-webkit-slider-runnable-track,
+.cm-dark-dialog input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--cm-bg-sunken);
+  border: 1px solid var(--cm-border);
+}
+#cm-campaign-overview input[type="range"]::-webkit-slider-thumb,
+#cm-map-manager input[type="range"]::-webkit-slider-thumb,
+#cm-exploration-manager input[type="range"]::-webkit-slider-thumb,
+.cm-enc-popup input[type="range"]::-webkit-slider-thumb,
+.cm-config-dialog-app input[type="range"]::-webkit-slider-thumb,
+.cm-dark-dialog input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--cm-slider-accent);
+  border: 1px solid var(--cm-border-emphasis);
+  margin-top: -5px;   /* centre on the 4px track + 1px border */
+}
+
+/* Gecko */
+#cm-campaign-overview input[type="range"]::-moz-range-track,
+#cm-map-manager input[type="range"]::-moz-range-track,
+#cm-exploration-manager input[type="range"]::-moz-range-track,
+.cm-enc-popup input[type="range"]::-moz-range-track,
+.cm-config-dialog-app input[type="range"]::-moz-range-track,
+.cm-dark-dialog input[type="range"]::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--cm-bg-sunken);
+  border: 1px solid var(--cm-border);
+}
+#cm-campaign-overview input[type="range"]::-moz-range-thumb,
+#cm-map-manager input[type="range"]::-moz-range-thumb,
+#cm-exploration-manager input[type="range"]::-moz-range-thumb,
+.cm-enc-popup input[type="range"]::-moz-range-thumb,
+.cm-config-dialog-app input[type="range"]::-moz-range-thumb,
+.cm-dark-dialog input[type="range"]::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--cm-slider-accent);
+  border: 1px solid var(--cm-border-emphasis);
+}
+
+/* Checkboxes / radios: tint from the theme. Per-element `accent-color` rules
+   elsewhere still win; this only covers the ones that had none and were
+   rendering in the browser's default blue. */
+#cm-campaign-overview input[type="checkbox"],
+#cm-campaign-overview input[type="radio"],
+#cm-map-manager input[type="checkbox"],
+#cm-map-manager input[type="radio"],
+#cm-exploration-manager input[type="checkbox"],
+#cm-exploration-manager input[type="radio"],
+.cm-enc-popup input[type="checkbox"],
+.cm-config-dialog-app input[type="checkbox"],
+.cm-config-dialog-app input[type="radio"],
+.cm-dark-dialog input[type="checkbox"] {
+  accent-color: var(--cm-control-accent);
+}
+
+/* ── UI scale ─────────────────────────────────────────────── */
+/* Written to <body> by tools/ui-scale.js; panel roots consume it
+   via `zoom`. Declared here so the cascade always has a value even
+   before the ready hook runs. */
+:root {
+  --cm-ui-scale: 1;
+}

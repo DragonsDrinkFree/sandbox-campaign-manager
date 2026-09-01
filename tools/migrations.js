@@ -7,7 +7,7 @@
 import { MODULE_ID } from "./map-manager.js";
 import { migrateEncounterArray } from "./encounter-ui.js";
 
-export const CURRENT_SCHEMA_VERSION = 4;
+export const CURRENT_SCHEMA_VERSION = 5;
 
 // ── Migration functions ───────────────────────────────────────────────────────
 // Each function migrates from the previous version to the named version.
@@ -195,6 +195,45 @@ async function _migrate_v4() {
   console.log(`SCM | v4 migration: moved ${moved} completed session(s) to the archive store`);
 }
 
+// v4 → v5: party members can now have more than one mount, not just a single
+// Primary Mount. Materialize each member's legacy single `primaryMounts`
+// value into a real `mounts[memberId]` array, and normalize Movement Mode
+// values: "standard" → "walking" everywhere, and a member's "mount" → the
+// specific mount actor ID they were riding (their old primaryMounts value —
+// the only mount that could have meant), while the party token's "mount" →
+// the new binary "mounted" sentinel (a token has no mounts list of its own).
+async function _migrate_v5() {
+  const parties = game.settings.get(MODULE_ID, "parties") ?? {};
+  let changed = false;
+  for (const party of Object.values(parties)) {
+    const legacyMounts = party.primaryMounts ?? {};
+    for (const memberId of party.members ?? []) {
+      const legacyMount = legacyMounts[memberId];
+      if (legacyMount) {
+        party.mounts ??= {};
+        if (!party.mounts[memberId]) { party.mounts[memberId] = [legacyMount]; changed = true; }
+      }
+      const mode = party.movementModes?.[memberId];
+      if (mode === "standard") {
+        party.movementModes[memberId] = "walking";
+        changed = true;
+      } else if (mode === "mount") {
+        party.movementModes[memberId] = legacyMount ?? "walking";
+        changed = true;
+      }
+    }
+    if (party.partyTokenId) {
+      const tokenMode = party.movementModes?.[party.partyTokenId];
+      if (tokenMode === "standard") { party.movementModes[party.partyTokenId] = "walking";  changed = true; }
+      else if (tokenMode === "mount") { party.movementModes[party.partyTokenId] = "mounted"; changed = true; }
+    }
+  }
+  if (changed) {
+    await game.settings.set(MODULE_ID, "parties", parties);
+    console.log("SCM | v5 migration: normalized party mounts/movement modes");
+  }
+}
+
 // ── Runner ────────────────────────────────────────────────────────────────────
 
 export async function runMigrationsIfNeeded() {
@@ -208,6 +247,7 @@ export async function runMigrationsIfNeeded() {
   if (stored < 2) await _migrate_v2();
   if (stored < 3) await _migrate_v3();
   if (stored < 4) await _migrate_v4();
+  if (stored < 5) await _migrate_v5();
 
   await game.settings.set(MODULE_ID, "schemaVersion", CURRENT_SCHEMA_VERSION);
   console.log(`SCM | Migration complete. Schema version: ${CURRENT_SCHEMA_VERSION}`);

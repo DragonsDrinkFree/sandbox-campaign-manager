@@ -3,16 +3,21 @@
    FoundryVTT V13 — Entry point
    ============================================================ */
 
-import { refreshCampaignOverview, toggleCampaignOverview, closeCampaignOverview, resetCampaignOverviewPosition, CampaignConfigApp } from "./tools/campaign-overview.js";
+import { refreshCampaignOverview, rerenderCampaignOverview, toggleCampaignOverview, closeCampaignOverview, CampaignConfigApp, PartyConfigApp, ResetCampaignOverviewPositionApp } from "./tools/campaign-overview.js";
+import { bringToFront, PANEL_SELECTORS } from "./tools/utils.js";
 import { addSessionNote, getActiveSession } from "./tools/co-sessions.js";
 import { startTracker, stopTracker }                     from "./tools/token-tracker.js";
 import { toggleMapManagerUI, refreshPanelLists, closeMapManagerUI,
          toggleTerrainVisibility, toggleRegionVisibility, toggleFogVisibility } from "./tools/map-manager-ui.js";
-import { getActiveParty, getActivePartyId, getParties, saveParties, getPartyConfig, getActorStat } from "./tools/party-manager.js";
+import { getActiveParty, getActivePartyId, getParties, saveParties, getPartyConfig, isWalkingMode, resolveMovementField } from "./tools/party-manager.js";
 import { startEncounterWatcher }                          from "./tools/encounter-manager.js";
 import { toggleEncountersPopup, closeEncountersPopup }   from "./tools/encounters-popup.js";
 import { runMigrationsIfNeeded }                          from "./tools/migrations.js";
-import { escHtml }                                        from "./tools/utils.js";
+import { maybePromptMovementMigration }                  from "./tools/movement-config-migration.js";
+import { showSetupWizard, SetupWizardApp }               from "./tools/setup-wizard.js";
+import { getSandboxSceneSection }                        from "./tools/sandbox-scene-tab.js";
+import { applyTheme, initThemeWatcher }                  from "./tools/theme.js";
+import { applyUiScale, toPanelSpace }                    from "./tools/ui-scale.js";
 import {
   toggleExplorationManagerUI, closeExplorationManagerUI,
   getResolvedExplorationConfig, getZones, getRooms,
@@ -26,6 +31,7 @@ import {
   onUpdateWorldTimeExploration,
   isInCombatMode,
   setCombatMode,
+  fmtExplDist,
 } from "./tools/exploration-manager.js";
 import {
   initExplorationPainter, destroyExplorationPainter,
@@ -147,6 +153,11 @@ Hooks.once("init", () => {
   game.settings.register(MODULE_ID, "onboardingVersion", {
     scope: "world", config: false, type: String, default: "",
   });
+  // LEGACY MOVEMENT MIGRATION — one-time "have we shown the wizard?" flag.
+  // Remove alongside tools/movement-config-migration.js in a future patch.
+  game.settings.register(MODULE_ID, "movementMigrationPrompted", {
+    scope: "world", config: false, type: Boolean, default: false,
+  });
   // Visible mirror of the onboarding dialog's "Don't show" checkbox. Toggling
   // this propagates to onboardingVersion via onChange, so the GM can flip
   // between seeing and not seeing the popup without waiting for a version bump.
@@ -165,7 +176,59 @@ Hooks.once("init", () => {
     name: "CM.Settings.SyncDJName", hint: "CM.Settings.SyncDJHint",
     scope: "world", config: true, type: Boolean, default: false,
   });
+  // Calendar integration — when enabled, note timestamps use Foundry's native
+  // calendar (game.time.calendar) for proper month/day/year dates instead of
+  // the bare "Day N, HH:MM" form. See tools/calendar.js.
+  game.settings.register(MODULE_ID, "calendarEnabled", {
+    name: "CM.Settings.CalendarEnabledName", hint: "CM.Settings.CalendarEnabledHint",
+    scope: "world", config: true, type: Boolean, default: false,
+    onChange: () => rerenderCampaignOverview(),
+  });
+  // Which calendar backend supplies date strings: Foundry's native calendar
+  // (V14+) or Simple Calendar: Reborn's API (V13/V14). See tools/calendar.js
+  // for the per-source formatting and feature-detect.
+  game.settings.register(MODULE_ID, "calendarSource", {
+    name: "CM.Settings.CalendarSourceName", hint: "CM.Settings.CalendarSourceHint",
+    scope: "world", config: true, type: String, default: "foundry",
+    choices: {
+      foundry: "CM.Settings.CalendarSourceFoundry",
+      "simple-calendar": "CM.Settings.CalendarSourceSimpleCalendar",
+    },
+    onChange: () => rerenderCampaignOverview(),
+  });
+  // ── Appearance (client scope — each player sets their own) ───────────────────
+  // Percentage applied as CSS `zoom` on the module's panel roots, scaling
+  // fonts, icons and chrome together. All pointer maths is converted through
+  // tools/ui-scale.js, so drag/resize/anchoring stay correct at any scale.
+  game.settings.register(MODULE_ID, "uiScale", {
+    name: "CM.Settings.UiScaleName", hint: "CM.Settings.UiScaleHint",
+    scope: "client", config: true, type: Number, default: 100,
+    range: { min: 50, max: 200, step: 5 },
+    onChange: () => applyUiScale(),
+  });
+  // "auto" follows Foundry's own colour scheme (core.uiConfig →
+  // colorScheme.applications, falling back to prefers-color-scheme); light/dark
+  // override it. See tools/theme.js.
+  game.settings.register(MODULE_ID, "uiTheme", {
+    name: "CM.Settings.UiThemeName", hint: "CM.Settings.UiThemeHint",
+    scope: "client", config: true, type: String, default: "auto",
+    choices: {
+      auto:  "CM.Settings.UiThemeAuto",
+      light: "CM.Settings.UiThemeLight",
+      dark:  "CM.Settings.UiThemeDark",
+    },
+    onChange: () => applyTheme(),
+  });
+
   // ── Settings menus ───────────────────────────────────────────────────────────
+  game.settings.registerMenu(MODULE_ID, "setupWizard", {
+    name:       "CM.Settings.SetupWizardName",
+    label:      "CM.Settings.SetupWizardLabel",
+    hint:       "CM.Settings.SetupWizardHint",
+    icon:       "fa-solid fa-wand-magic-sparkles",
+    type:       SetupWizardApp,
+    restricted: false,
+  });
   game.settings.registerMenu(MODULE_ID, "campaignConfiguration", {
     name:       "CM.Settings.CampaignConfiguration",
     label:      "CM.CampaignOverview.ConfigureButton",
@@ -174,19 +237,32 @@ Hooks.once("init", () => {
     type:       CampaignConfigApp,
     restricted: false,
   });
+  game.settings.registerMenu(MODULE_ID, "partyConfiguration", {
+    name:       "CM.Settings.PartyConfiguration",
+    label:      "CM.Settings.PartyConfigurationLabel",
+    hint:       "CM.Settings.PartyConfigurationHint",
+    icon:       "fa-solid fa-users",
+    type:       PartyConfigApp,
+    restricted: false,
+  });
+  // Escape hatch for a Campaign Overview window dragged out of the visible
+  // viewport (and thus persisted somewhere unreachable). Lives in Module
+  // Settings rather than a keybinding — this is a rare recovery action, not
+  // something worth binding to a key, and it's more discoverable here.
+  game.settings.registerMenu(MODULE_ID, "resetCampaignOverviewPosition", {
+    name:       "CM.Settings.ResetCampaignOverviewPositionName",
+    label:      "CM.Settings.ResetCampaignOverviewPositionLabel",
+    hint:       "CM.Settings.ResetCampaignOverviewPositionHint",
+    icon:       "fa-solid fa-arrows-to-dot",
+    type:       ResetCampaignOverviewPositionApp,
+    restricted: false,
+  });
   // ── Keybindings ─────────────────────────────────────────────────────────────
   game.keybindings.register(MODULE_ID, "toggleCampaignOverview", {
     name: "CM.Keybinding.ToggleCampaignOverview",
     editable: [{ key: "KeyF", modifiers: ["Control"] }],
+    restricted: true,
     onDown: () => { toggleCampaignOverview(); return true; },
-  });
-  // Escape hatch for a Campaign Overview window dragged out of the visible
-  // viewport (and thus persisted somewhere unreachable). Unbound by default —
-  // discoverable via Configure Controls, works regardless of panel position.
-  game.keybindings.register(MODULE_ID, "resetCampaignOverviewPosition", {
-    name: "CM.Keybinding.ResetCampaignOverviewPosition",
-    editable: [],
-    onDown: () => { resetCampaignOverviewPosition(); return true; },
   });
   game.keybindings.register(MODULE_ID, "toggleMapManager", {
     name: "CM.Keybinding.ToggleMapManager",
@@ -240,6 +316,17 @@ function _startTracker() {
       const p = getActiveParty();
       if (!p) return null;
       return _partyMovementCache.has(p.id) ? _partyMovementCache.get(p.id) : (getParties()[p.id]?.movementRemaining ?? null);
+    },
+    // The overland `updateToken` handler already sends a merged hex/region/
+    // terrain/distance/movement/Undo card for GM-triggered tracked party
+    // moves — skip the generic info card for those so it isn't duplicated.
+    isOverlandTrackedMove: (actorId) => {
+      if (!game.user.isGM) return false;
+      if (!_isOverlandScene()) return false;
+      if ((getMapConfig()?.movementType ?? "untracked") !== "overland") return false;
+      const party = getActiveParty();
+      if (!party) return false;
+      return party.members?.includes(actorId) || party.partyTokenId === actorId;
     },
   });
 }
@@ -314,86 +401,18 @@ function _setTrackerActive(active) {
   if (active) _startTracker(); else stopTracker();
 }
 
-/** Create the Campaign Journal if missing. Returns the new journal's name, or null. */
-async function _ensureCampaignJournal() {
-  const existingId = game.settings.get(MODULE_ID, "campaignJournalId") ?? "";
-  if (existingId) return null;
-  const doc = await JournalEntry.create({ name: "Campaign Journal" });
-  if (!doc) return null;
-  await game.settings.set(MODULE_ID, "campaignJournalId", doc.id);
-  return doc.name;
-}
-
-/**
- * Build the checklist of setup items shown by the onboarding dialog. Each item
- * is always rendered; `verified` decides whether it gets the green check or the
- * red X. Add new items here as the module's required setup grows.
- */
-function _gatherOnboardingItems() {
-  const journalId = game.settings.get(MODULE_ID, "campaignJournalId") ?? "";
-  const journal   = journalId ? game.journal.get(journalId) : null;
-  return [
-    {
-      label:    game.i18n.localize("CM.Onboarding.ItemJournal"),
-      verified: !!journal,
-      hint:     journal
-        ? game.i18n.format("CM.Onboarding.ItemJournalConfigured", { name: journal.name })
-        : game.i18n.localize("CM.Onboarding.ItemJournalMissing"),
-    },
-  ];
-}
-
-function _onboardingItemHtml(item) {
-  const icon = item.verified
-    ? `<i class="fa-solid fa-circle-check cm-onb-ok" title="${game.i18n.localize("CM.Onboarding.Verified")}"></i>`
-    : `<i class="fa-solid fa-circle-xmark cm-onb-bad" title="${game.i18n.localize("CM.Onboarding.NeedsAttention")}"></i>`;
-  return `<li class="cm-onb-item">
-    ${icon}
-    <div class="cm-onb-item-body">
-      <div class="cm-onb-item-label">${escHtml(item.label)}</div>
-      <div class="cm-onb-item-hint">${item.hint}</div>
-    </div>
-  </li>`;
-}
-
-/**
- * Show the onboarding dialog. It pops every GM ready until the user ticks the
- * "Don't show again" checkbox — that writes the current ONBOARDING_VERSION,
- * which the ready-hook gate compares against. Bumping ONBOARDING_VERSION
- * resurrects the dialog once for users who previously dismissed it.
- */
-function _showOnboardingDialog() {
-  const items = _gatherOnboardingItems();
-  const itemsHtml = items.map(_onboardingItemHtml).join("");
-
-  new Dialog({
-    title: game.i18n.localize("CM.Onboarding.Title"),
-    content: `
-      <div class="cm-onboarding">
-        <p>${game.i18n.localize("CM.Onboarding.Welcome")}</p>
-        <ul class="cm-onb-list">${itemsHtml}</ul>
-        <label class="cm-onboarding-dontshow">
-          <input type="checkbox" name="cm-onb-dontshow">
-          ${game.i18n.localize("CM.Onboarding.DontShow")}
-        </label>
-      </div>`,
-    buttons: {
-      ok: { label: game.i18n.localize("CM.Onboarding.GotIt"), icon: '<i class="fa-solid fa-check"></i>' },
-    },
-    default: "ok",
-    close: (html) => {
-      // Reading the checkbox in close (rather than the button callback) means
-      // ticking-then-Escape silences the dialog the same as ticking-then-Got-It.
-      // Write through suppressOnboarding so the visible settings toggle mirrors
-      // the dismissal — its onChange cascades to onboardingVersion.
-      const checked = html.find('input[name="cm-onb-dontshow"]').is(":checked");
-      if (checked) game.settings.set(MODULE_ID, "suppressOnboarding", true);
-    },
-  }).render(true);
-}
+// Campaign Journal creation and the first-run experience now live in the Setup
+// Wizard (tools/setup-wizard.js) — ensureCampaignJournal / showSetupWizard.
 
 Hooks.once("ready", async () => {
   console.debug("SCM | Ready.");
+
+  // Appearance — stamp the theme class and UI scale before any panel opens,
+  // then watch <body> for Foundry theme changes (core fires no hook, and its
+  // settings form live-previews without persisting; see tools/theme.js).
+  applyTheme();
+  initThemeWatcher();
+  applyUiScale();
 
   // Expose public API for other modules
   game.modules.get(MODULE_ID).api = {
@@ -431,14 +450,15 @@ Hooks.once("ready", async () => {
     if (game.settings.get(MODULE_ID, "suppressOnboarding") !== actuallySuppressed) {
       await game.settings.set(MODULE_ID, "suppressOnboarding", actuallySuppressed);
     }
-    // True first run = never dismissed AND no journal yet. Gate journal creation
-    // on this so we don't auto-recreate one the GM has since deleted.
-    if (stored === "" && (game.settings.get(MODULE_ID, "campaignJournalId") ?? "") === "") {
-      await _ensureCampaignJournal();
+    // First-run (or after an ONBOARDING_VERSION bump) setup wizard — only the
+    // primary GM prompts, to avoid duplicate popups in multi-GM worlds. It
+    // handles Campaign Journal creation itself (Create button / Finish safety
+    // net), so there's no separate auto-create here.
+    if (stored !== ONBOARDING_VERSION && game.users.activeGM?.id === game.user.id) {
+      await showSetupWizard();
     }
-    if (stored !== ONBOARDING_VERSION) {
-      _showOnboardingDialog();
-    }
+    // One-time per-actor-type movement migration wizard (legacy — removable).
+    await maybePromptMovementMigration();
   }
   _prevActivePartyId = getActivePartyId();
   // syncExplorationTurnStart guards against pre-ready writes; call again now that game is ready
@@ -497,9 +517,7 @@ Hooks.on("refreshToken", (token) => {
   const actor = original.document?.actor;
   if (!actor) return;
 
-  const party = getActiveParty();
-  if (!party) return;
-  if (!party.members?.includes(actor.id) && party.partyTokenId !== actor.id) return;
+  if (!_resolveTrackedParty(actor)) return;
 
   const gs   = canvas.grid.size;
   const w    = token.document.width  * gs;
@@ -524,11 +542,13 @@ Hooks.on("refreshToken", (token) => {
 
   let budgetMax, budgetRemaining, wouldExceed;
   if (isInCombatMode()) {
-    const cfg         = getPartyConfig();
-    const combatField = (cfg.derivedFields ?? []).find(f => f.id === "combat") ?? { path: "" };
-    const rawMax      = cfg.overrideCombat && cfg.combatMax
-      ? Number(cfg.combatMax)
-      : Number(getActorStat(actor, combatField.path) ?? 0);
+    const cfg          = getPartyConfig();
+    const mode         = getActiveParty()?.movementModes?.[actor.id] ?? "walking";
+    // `mode` decides which actor drives the stat (mount actor vs the actor
+    // itself); the combat formula (or its per-type fixed-max override) comes
+    // from that actor's TYPE config via resolveMovementField.
+    const statActor    = isWalkingMode(mode) ? actor : (game.actors.get(mode) ?? actor);
+    const rawMax       = resolveMovementField(cfg, statActor, "combat") ?? 0;
     budgetMax       = rawMax > 0 ? rawMax : null;
     budgetRemaining = budgetMax;   // no "used" tracking in combat mode
     wouldExceed     = false;
@@ -541,9 +561,11 @@ Hooks.on("refreshToken", (token) => {
 
   // Position HUD at upper-right corner of the dragged token
   const hud    = _ensureMvHud();
+  // _canvasToScreen returns viewport pixels; the HUD carries `zoom`, so
+  // convert into its own space (see tools/ui-scale.js).
   const screen = _canvasToScreen(token.document.x + w, token.document.y);
-  hud.style.left    = `${screen.x + 4}px`;
-  hud.style.top     = `${screen.y}px`;
+  hud.style.left    = `${toPanelSpace(screen.x + 4)}px`;
+  hud.style.top     = `${toPanelSpace(screen.y)}px`;
   hud.style.display = "block";
   hud.className     = wouldExceed ? "cm-mv-hud--over" : "";
 
@@ -551,9 +573,9 @@ Hooks.on("refreshToken", (token) => {
     const afterRemaining = isInCombatMode()
       ? (budgetMax - dist)
       : budgetRemaining;
-    hud.textContent = `(${Math.round(afterRemaining)}/${budgetMax})`;
+    hud.textContent = `(${Math.round(afterRemaining)}/${fmtExplDist(budgetMax)})`;
   } else {
-    hud.textContent = `−${dist} ft`;
+    hud.textContent = `−${fmtExplDist(dist)} ft`;
   }
 
   // Draw drag line
@@ -567,6 +589,26 @@ Hooks.on("refreshToken", (token) => {
 // Hide movement HUD on any pointer release — covers cancelled drags where updateToken never fires.
 // For committed moves updateToken already hid it; calling _hideMvHud twice is harmless.
 document.addEventListener("pointerup", () => requestAnimationFrame(_hideMvHud), { capture: true });
+
+// Foundry core's ApplicationV2#bringToFront() only compares against its own
+// private static z-index counter — it never looks at the live DOM, so it has no
+// way to know our hand-rolled panels (Campaign Overview, Map Manager, …) exist.
+// That makes a real Foundry window (journal, actor sheet, item sheet…) fail to
+// re-focus above one of our panels even when Foundry believes it just brought
+// itself to top. Route real Foundry windows through the same DOM-driven
+// bringToFront() our panels use, so every window shares one stacking order.
+//
+// Bubble phase is required, not capture: each ApplicationV2 frame binds its own
+// pointerdown listener directly on itself with {capture: true} (see
+// ApplicationV2#_attachFrameListeners), which stomps style.zIndex with its
+// private counter during the capture pass. A capture-phase listener here would
+// fire first (document is outside the frame in the capture path) and just get
+// overwritten a moment later. Bubble only starts once capture has fully finished,
+// so listening on bubble guarantees our write happens last and sticks.
+document.addEventListener("pointerdown", (e) => {
+  const appRoot = e.target.closest?.(".app, .application");
+  if (appRoot) bringToFront(appRoot, PANEL_SELECTORS);
+});
 
 Hooks.on("canvasReady", async () => {
   destroyMapGfx();           // null zombie refs first (try-catch safe)
@@ -729,97 +771,81 @@ Hooks.on("renderSceneConfig", (app, html) => {
   const scene = app.document ?? app.object;
   if (!root || !scene) return;
 
+  // Find-or-create this module's section in the shared "Sandbox" tab. Returns
+  // the fieldset only on fresh creation; null once it already exists (so we
+  // populate unconditionally without duplicating fields on re-render).
+  const section = getSandboxSceneSection(app, root, {
+    moduleId: MODULE_ID,
+    legend:   game.modules.get(MODULE_ID)?.title ?? game.i18n.localize("CM.SceneConfig.Title"),
+  });
+  if (!section) return;
+
   const ss        = scene.getFlag(MODULE_ID, "sceneSettings") ?? {};
   const enabled   = !!ss.enabled;
   const sType     = ss.sceneType                ?? "overland";
   const movLims   = ss.movementLimits           ?? "untracked";
   const exMovLims = ss.explorationMovementLimits ?? "untracked";
 
-  const fieldset = document.createElement("fieldset");
-  fieldset.className = "cm-scene-fieldset";
-  fieldset.innerHTML = `
-    <legend>${game.i18n.localize("CM.SceneConfig.Title")}</legend>
+  // Inputs are named flags.<moduleId>.sceneSettings.<key> so DocumentSheetV2
+  // persists them straight into the scene's flags on submit — no custom save
+  // handler. The stored shape is unchanged, so all consumers keep working.
+  const F = `flags.${MODULE_ID}.sceneSettings`;
+  section.insertAdjacentHTML("beforeend", `
     <div class="form-group">
       <label>${game.i18n.localize("CM.SceneConfig.EnableMapManager")}</label>
       <div class="form-fields">
         <label class="checkbox">
-          <input type="checkbox" id="cm-ss-enabled" ${enabled ? "checked" : ""}>
+          <input type="checkbox" name="${F}.enabled" ${enabled ? "checked" : ""}>
         </label>
       </div>
     </div>
-    <div id="cm-ss-body" ${enabled ? "" : 'style="display:none"'}>
+    <div class="cm-ss-body" ${enabled ? "" : 'style="display:none"'}>
       <div class="form-group">
         <label>${game.i18n.localize("CM.SceneConfig.SceneType")}</label>
         <div class="form-fields">
-          <select id="cm-ss-type">
+          <select name="${F}.sceneType">
             <option value="overland"    ${sType === "overland"    ? "selected" : ""}>${game.i18n.localize("CM.SceneConfig.SceneTypeOverland")}</option>
             <option value="exploration" ${sType === "exploration" ? "selected" : ""}>${game.i18n.localize("CM.SceneConfig.SceneTypeExploration")}</option>
           </select>
         </div>
       </div>
-      <div id="cm-ss-overland" ${sType !== "overland"   ? 'style="display:none"' : ""}>
+      <div class="cm-ss-overland" ${sType !== "overland"   ? 'style="display:none"' : ""}>
         <div class="form-group">
           <label>${game.i18n.localize("CM.SceneConfig.MovementLimits")}</label>
           <div class="form-fields">
-            <select id="cm-ss-movement">
+            <select name="${F}.movementLimits">
               <option value="untracked" ${movLims === "untracked" ? "selected" : ""}>${game.i18n.localize("CM.SceneConfig.MovementLimitsUntracked")}</option>
               <option value="tracked"   ${movLims === "tracked"   ? "selected" : ""}>${game.i18n.localize("CM.SceneConfig.MovementLimitsTracked")}</option>
             </select>
           </div>
         </div>
       </div>
-      <div id="cm-ss-exploration" ${sType !== "exploration" ? 'style="display:none"' : ""}>
+      <div class="cm-ss-exploration" ${sType !== "exploration" ? 'style="display:none"' : ""}>
         <div class="form-group">
           <label>${game.i18n.localize("CM.SceneConfig.MovementLimits")}</label>
           <div class="form-fields">
-            <select id="cm-ss-expl-movement">
+            <select name="${F}.explorationMovementLimits">
               <option value="untracked" ${exMovLims === "untracked" ? "selected" : ""}>${game.i18n.localize("CM.SceneConfig.MovementLimitsUntracked")}</option>
               <option value="tracked"   ${exMovLims === "tracked"   ? "selected" : ""}>${game.i18n.localize("CM.SceneConfig.MovementLimitsTracked")}</option>
             </select>
           </div>
         </div>
       </div>
-    </div>`;
+    </div>`);
 
-  // Show/hide wiring
-  const enabledCb = fieldset.querySelector("#cm-ss-enabled");
-  const body      = fieldset.querySelector("#cm-ss-body");
-  const typeEl    = fieldset.querySelector("#cm-ss-type");
-  const ovEl      = fieldset.querySelector("#cm-ss-overland");
-  const exEl      = fieldset.querySelector("#cm-ss-exploration");
-  enabledCb.addEventListener("change", () => {
+  // Client-side show/hide wiring, scoped to our section.
+  const enabledCb = section.querySelector(`[name="${F}.enabled"]`);
+  const typeEl    = section.querySelector(`[name="${F}.sceneType"]`);
+  const body      = section.querySelector(".cm-ss-body");
+  const ovEl      = section.querySelector(".cm-ss-overland");
+  const exEl      = section.querySelector(".cm-ss-exploration");
+  enabledCb?.addEventListener("change", () => {
     body.style.display = enabledCb.checked ? "" : "none";
   });
-  typeEl.addEventListener("change", () => {
-    ovEl.style.display = typeEl.value === "overland"   ? "" : "none";
+  typeEl?.addEventListener("change", () => {
+    ovEl.style.display = typeEl.value === "overland"    ? "" : "none";
     exEl.style.display = typeEl.value === "exploration" ? "" : "none";
   });
-
-  // Inject at the end of the "Basics" tab only (not every tab).
-  const basicsTab = root.querySelector('.tab[data-tab="basics"]')
-    ?? root.querySelector('[data-tab="basics"]');
-  if (basicsTab) basicsTab.appendChild(fieldset);
-  else {
-    // Fallback: inject before footer if tab structure isn't found.
-    const footer = root.querySelector("footer")
-      ?? root.querySelector(".form-footer")
-      ?? root.querySelector(".sheet-footer");
-    if (footer) footer.before(fieldset);
-    else (root.querySelector("form") ?? root).appendChild(fieldset);
-  }
-
-  // Save when the config form submits
-  const form = root.querySelector("form") ?? root.closest("form");
-  if (form) {
-    form.addEventListener("submit", () => {
-      scene.setFlag(MODULE_ID, "sceneSettings", {
-        enabled:                   enabledCb.checked,
-        sceneType:                 typeEl.value,
-        movementLimits:            fieldset.querySelector("#cm-ss-movement")?.value      ?? "untracked",
-        explorationMovementLimits: fieldset.querySelector("#cm-ss-expl-movement")?.value ?? "untracked",
-      });
-    });
-  }
 });
 
 // ── Movement cache ────────────────────────────────────────────────────────────
@@ -874,6 +900,18 @@ Hooks.on("cm:partyRest", (partyId) => {
   _partyMovementCache.delete(partyId);
   // Drop any queued pre-rest movement patch so a pending flush can't overwrite
   // the freshly-reset value (tokenGridPos, if queued, is still valid).
+  const pending = _pendingPartyPatches.get(partyId);
+  if (pending && "movementRemaining" in pending) {
+    delete pending.movementRemaining;
+    if (!Object.keys(pending).length) _pendingPartyPatches.delete(partyId);
+  }
+});
+
+// Manual +/- overland-movement adjustment — mirrors cm:partyRest's cache
+// invalidation so the in-session _partyMovementCache doesn't clobber the
+// adjustment on the next hex move.
+Hooks.on("cm:partyMovementAdjusted", (partyId) => {
+  _partyMovementCache.delete(partyId);
   const pending = _pendingPartyPatches.get(partyId);
   if (pending && "movementRemaining" in pending) {
     delete pending.movementRemaining;
@@ -961,6 +999,14 @@ function _getHexesBetween(x0, y0, x1, y1) {
 // Store token centers just before each move so we can compute the full path.
 const _tokenPreMoveCenter = new Map();
 
+/** Returns the active party if `actor` is tracked by it (roster member or the
+ *  designated party token), else null. */
+function _resolveTrackedParty(actor) {
+  const party = getActiveParty();
+  const tracked = actor && party && (party.members?.includes(actor.id) || party.partyTokenId === actor.id);
+  return tracked ? party : null;
+}
+
 Hooks.on("preUpdateToken", (tokenDoc, changes) => {
   if (changes.x === undefined && changes.y === undefined) return;
 
@@ -969,19 +1015,22 @@ Hooks.on("preUpdateToken", (tokenDoc, changes) => {
 
   // ── Exploration movement limit check (all users) ───────────────────────────
   if (_isExplorationScene() && getExplorationMovementType() === "tracked") {
-    if (isInCombatMode()) return;
-
-    // Capture old center before any early-return — updateToken on ALL clients
-    // needs this because tokenDoc.x/y is already new by the time that hook fires.
+    // Capture old center before any early-return (including the combat-mode one
+    // below) — updateToken on ALL clients needs this because tokenDoc.x/y is
+    // already new by the time that hook fires, and it must stay accurate even
+    // during combat so the first post-combat move doesn't measure the entire
+    // distance traveled while combat suspended tracking.
     const _preGs = canvas.grid.size;
     _tokenPreMoveCenter.set(tokenDoc.id, {
       x: tokenDoc.x + tokenDoc.width  * _preGs / 2,
       y: tokenDoc.y + tokenDoc.height * _preGs / 2,
     });
 
+    if (isInCombatMode()) return;
+
     const actor = tokenDoc.actor;
-    const party = getActiveParty();
-    if (actor && party && (party.members?.includes(actor.id) || party.partyTokenId === actor.id)) {
+    const party = _resolveTrackedParty(actor);
+    if (party) {
 
       if (_explMoveAllowed.has(tokenDoc.id)) { _explMoveAllowed.delete(tokenDoc.id); return; }
 
@@ -995,14 +1044,14 @@ Hooks.on("preUpdateToken", (tokenDoc, changes) => {
         if (entry.max > 0 && newUsed > entry.max) {
           if (game.user.isGM) {
             const label     = game.i18n.localize("CM.ExplorationMovement.WarningTitle");
-            const remaining = Math.max(0, entry.max - entry.used);
+            const remaining = fmtExplDist(Math.max(0, entry.max - entry.used));
             const key       = foundry.utils.randomID(8);
             _explPendingMoves.set(key, { tokenId: tokenDoc.id, changes: { x: changes.x, y: changes.y } });
             ChatMessage.create({
               content: `<div style="border:1px solid #a06020;border-radius:6px;padding:6px 10px;background:#1a1000;font-size:12px;line-height:1.8;color:#aaa;">
                 <b style="color:#e8a040;">${label}</b>
                 <div><span style="color:#666;">${game.i18n.localize("CM.Movement.Token")}</span> ${tokenDoc.name}
-                  &nbsp;·&nbsp; <span style="color:#666;">${game.i18n.localize("CM.Movement.Cost")}</span> <b style="color:#ccc;">${dist}</b>
+                  &nbsp;·&nbsp; <span style="color:#666;">${game.i18n.localize("CM.Movement.Cost")}</span> <b style="color:#ccc;">${fmtExplDist(dist)}</b>
                   &nbsp;·&nbsp; <span style="color:#666;">${game.i18n.localize("CM.Movement.Remaining")}</span> <b style="color:#ccc;">${remaining}</b>
                 </div>
                 <div style="display:flex;gap:6px;margin-top:5px;">
@@ -1121,7 +1170,6 @@ Hooks.on("updateToken", async (tokenDoc, changes) => {
   // ── Exploration movement deduction (ALL clients update cache) ─────────────
   // deductExplMovement handles flag persistence only from GM.
   if (_isExplorationScene() && getExplorationMovementType() === "tracked") {
-    if (isInCombatMode()) return;
     const gs    = canvas.grid.size;
     const newCX = tokenDoc.x + tokenDoc.width  * gs / 2;
     const newCY = tokenDoc.y + tokenDoc.height * gs / 2;
@@ -1140,12 +1188,16 @@ Hooks.on("updateToken", async (tokenDoc, changes) => {
       try { dist = canvas.grid.measurePath([old, { x: newCX, y: newCY }])?.distance ?? 0; } catch { dist = 0; }
     }
     // Always advance the stored position so the next non-initiating-client move
-    // computes the correct delta.
+    // computes the correct delta — this must happen even during combat (checked
+    // below) so a stale baseline doesn't turn the first post-combat move into a
+    // phantom deduction covering the whole distance traveled during the fight.
     _tokenPreMoveCenter.set(tokenDoc.id, { x: newCX, y: newCY });
 
+    if (isInCombatMode()) return;
+
     const actor = tokenDoc.actor;
-    const party = getActiveParty();
-    if (actor && party && (party.members?.includes(actor.id) || party.partyTokenId === actor.id)) {
+    const party = _resolveTrackedParty(actor);
+    if (party) {
       if (dist > 0) {
         deductExplMovement(actor.id, dist);
         // If party token moved, deduct from all members too
@@ -1233,16 +1285,51 @@ Hooks.on("updateToken", async (tokenDoc, changes) => {
   });
   _tokenUndoKey.set(tokenDoc.id, undoKey);
 
-  // Whisper breakdown to GM with Undo button
+  // ── Merged movement card: hex/region/terrain, distance, cost, Undo ─────────
   const breakdown = Object.entries(terrainCounts)
     .map(([name, { cost, count }]) => `${name} ×${count} (${cost * count})`)
     .join(", ");
-  const content = `<b>${actor.name}</b> — ${game.i18n.localize("CM.Movement.UsedLabel")} <b>${totalCost}</b>`
-    + (breakdown ? `<br><span style="font-size:11px;color:#aaa">${breakdown}</span>` : "")
-    + `<br>${game.i18n.localize("CM.Movement.PartyRemainingLabel")} <b>${remaining}</b>`
-    + `<br><button data-cm-undo="${undoKey}" style="margin-top:4px;padding:2px 10px;`
-    +   `background:#1a1a2a;border:1px solid #4a4a7c;color:#8b8bc7;border-radius:3px;cursor:pointer;">`
-    +   `${game.i18n.localize("CM.Movement.Undo")}</button>`;
+
+  const destOffset  = canvas.grid.getOffset({ x: newCX, y: newCY });
+  const destTerrain = getTerrainAtPoint(newCX, newCY);
+  const destRegion  = getRegionAtPoint(newCX, newCY);
+  const resolved    = getResolvedConfig(destOffset.i, destOffset.j);
+  const hexCfgName  = resolved?.hexName ?? null;
+  const hexLabel    = hexCfgName
+    ? `<b style="color:#ccc;">${hexCfgName}</b> <span style="color:#555;font-size:11px;">[${destOffset.i},${destOffset.j}]</span>`
+    : `<code>[${destOffset.i},${destOffset.j}]</code>`;
+
+  const regionLine = destRegion
+    ? `<div><span style="color:#666;">${game.i18n.localize("CM.TokenTracker.Region")}</span> <b style="color:${destRegion.color}">${destRegion.name}</b></div>`
+    : "";
+  const terrainLine = destTerrain
+    ? `<div><span style="color:#666;">${game.i18n.localize("CM.TokenTracker.Terrain")}</span> <b style="color:${destTerrain.color}">${destTerrain.name}</b></div>`
+    : "";
+
+  // Real-world distance traveled: hex count × the scene's grid distance-per-hex,
+  // not canvas.grid.measurePath's pixel-space measurement — that produces long,
+  // ugly floats on hex grids instead of a clean "N hexes × distance" value.
+  // Math.round(...*100)/100 guards against float-multiplication artifacts
+  // (e.g. 0.1 * 3 === 0.30000000000000004) on fractional distance-per-hex configs.
+  const travelDistance = Math.round(enteredHexes.length * (canvas.grid.distance ?? 1) * 100) / 100;
+  const hexUnit     = game.i18n.localize(enteredHexes.length === 1 ? "CM.TokenTracker.Hex_unit" : "CM.TokenTracker.Hexes_unit");
+  const distanceStr = `${travelDistance} ${canvas.grid.units} (${enteredHexes.length} ${hexUnit})`;
+
+  const movementLine = `<div><span style="color:#666;">${game.i18n.localize("CM.TokenTracker.Movement")}</span> `
+    + `<b style="color:#ccc;">${totalCost} (${remaining} ${game.i18n.localize("CM.TokenTracker.RemainingLabel")})</b>`
+    + (breakdown ? `<br><span style="font-size:11px;color:#5a7a80;">${breakdown}</span>` : "")
+    + `</div>`;
+
+  const content = `<div style="border:1px solid #3a6a7c;border-radius:6px;padding:6px 10px;background:#0f1a1e;font-size:12px;line-height:1.8;color:#aaa;">
+    <b style="color:#5ba3bf;">🗺️ ${game.i18n.format("CM.TokenTracker.MovedLabel", { name: actor.name })}</b>
+    <div><span style="color:#666;">${game.i18n.localize("CM.TokenTracker.Hex")}</span> ${hexLabel}</div>
+    ${regionLine}${terrainLine}
+    <div style="border-top:1px solid #23383d;margin-top:4px;padding-top:4px;">
+      <span style="color:#666;">${game.i18n.localize("CM.TokenTracker.Distance")}</span> <b style="color:#ccc;">${distanceStr}</b>
+    </div>
+    ${movementLine}
+    <button data-cm-undo="${undoKey}" style="margin-top:4px;padding:2px 10px;background:#1a1a2a;border:1px solid #4a4a7c;color:#8b8bc7;border-radius:3px;cursor:pointer;">${game.i18n.localize("CM.Movement.Undo")}</button>
+  </div>`;
   ChatMessage.create({
     content,
     whisper: ChatMessage.getWhisperRecipients("GM"),

@@ -3,6 +3,8 @@
    Common helpers used across multiple tool panels.
    ============================================================ */
 
+import { getUiScale, toPanelSpace } from "./ui-scale.js";
+
 // ── HTML escaping ────────────────────────────────────────────────────────────
 
 export function escHtml(str) {
@@ -39,6 +41,55 @@ export function safeFromUuid(id) {
   }
 }
 
+// ── Window stacking ───────────────────────────────────────────────────────────
+
+/**
+ * Raise a hand-rolled panel above the current highest real Foundry window
+ * (`.app`/`.application` — this codebase's established selector for a real
+ * Application root, see tools/map-manager-ui.js) plus any extraSelectors
+ * (e.g. sibling module panels). No-ops if el is already on top, so repeated
+ * clicks on an already-frontmost panel don't ratchet z-index upward forever.
+ */
+export function bringToFront(el, extraSelectors = []) {
+  if (!el) return;
+  const selector = [".app", ".application", ...extraSelectors].join(", ");
+  let max = 0;
+  document.querySelectorAll(selector).forEach(other => {
+    if (other === el) return;
+    const z = parseInt(getComputedStyle(other).zIndex, 10);
+    if (!isNaN(z) && z > max) max = z;
+  });
+  const current = parseInt(getComputedStyle(el).zIndex, 10) || 0;
+  if (current <= max) el.style.zIndex = String(max + 1);
+}
+
+/** Every hand-rolled top-level panel root — the shared sibling list bringToFront()
+ *  and liftAbove() scan so each panel knows about all the others, not just itself. */
+export const PANEL_SELECTORS = [
+  "#cm-campaign-overview", "#cm-map-manager", "#cm-exploration-manager", ".cm-enc-popup",
+];
+
+/**
+ * Unconditionally place el above the current highest real Foundry window, sibling
+ * panel (see PANEL_SELECTORS), or extraSelectors match. Unlike bringToFront(), this
+ * always writes a new z-index rather than no-op'ing when el is already on top — for
+ * a freshly-created child dialog/popover that must land above its true live parent
+ * (whatever that parent's current z-index actually is) rather than a guessed
+ * constant. Because it recomputes the real max each call, chained lifts (dialog ->
+ * sub-picker) stack correctly without needing a distinct magic number per level.
+ */
+export function liftAbove(el, offset = 10, extraSelectors = []) {
+  if (!el) return;
+  const selector = [".app", ".application", ...PANEL_SELECTORS, ...extraSelectors].join(", ");
+  let max = 0;
+  document.querySelectorAll(selector).forEach(other => {
+    if (other === el) return;
+    const z = parseInt(getComputedStyle(other).zIndex, 10);
+    if (!isNaN(z) && z > max) max = z;
+  });
+  el.style.zIndex = String(max + offset);
+}
+
 // ── Draggable / Resizable panels ─────────────────────────────────────────────
 
 /**
@@ -62,8 +113,11 @@ export function makeDraggable(panel, handle, opts = {}) {
     startLeft = parseInt(panel.style.left) || defaultX;
     startTop  = parseInt(panel.style.top)  || defaultY;
     const onMove = (e) => {
-      panel.style.left = `${startLeft + e.clientX - startX}px`;
-      panel.style.top  = `${startTop  + e.clientY - startY}px`;
+      // Pointer deltas are viewport pixels; the panel's left/top live in its
+      // own (zoomed) space, so convert before applying — otherwise the panel
+      // drifts away from the cursor at any scale other than 100%.
+      panel.style.left = `${startLeft + toPanelSpace(e.clientX - startX)}px`;
+      panel.style.top  = `${startTop  + toPanelSpace(e.clientY - startY)}px`;
     };
     const onUp = () => {
       document.removeEventListener("mousemove", onMove);
@@ -91,24 +145,28 @@ export function makeResizable(panel, handle, opts = {}) {
   const minW = opts.minW ?? 420;
   const minH = opts.minH ?? 300;
   let startX, startY, startW, startH;
+  // offsetWidth/offsetHeight are unreliable under `zoom`; getBoundingClientRect
+  // always reports real viewport pixels, so measure with it and convert into
+  // the panel's own space — the same space style.width/height are written in.
+  const sizeOf = () => {
+    const z = getUiScale();
+    const r = panel.getBoundingClientRect();
+    return { width: r.width / z, height: r.height / z };
+  };
   handle.addEventListener("mousedown", (e) => {
     e.preventDefault();
     e.stopPropagation();
     startX = e.clientX;
     startY = e.clientY;
-    startW = panel.offsetWidth;
-    startH = panel.offsetHeight;
+    ({ width: startW, height: startH } = sizeOf());
     const onMove = (e) => {
-      panel.style.width  = `${Math.max(minW, startW + e.clientX - startX)}px`;
-      panel.style.height = `${Math.max(minH, startH + e.clientY - startY)}px`;
+      panel.style.width  = `${Math.max(minW, startW + toPanelSpace(e.clientX - startX))}px`;
+      panel.style.height = `${Math.max(minH, startH + toPanelSpace(e.clientY - startY))}px`;
     };
     const onUp = () => {
       document.removeEventListener("mousemove", onMove);
       document.removeEventListener("mouseup",   onUp);
-      opts.onEnd?.({
-        width:  panel.offsetWidth,
-        height: panel.offsetHeight,
-      });
+      opts.onEnd?.(sizeOf());
     };
     document.addEventListener("mousemove", onMove);
     document.addEventListener("mouseup",   onUp);
@@ -170,15 +228,22 @@ export function showInfoPopup(anchorEl, htmlContent) {
   document.body.appendChild(pop);
   _infoPopAnchor = anchorEl;
 
-  const rect   = anchorEl.getBoundingClientRect();
+  // The popup carries `zoom`, so work entirely in its own coordinate space:
+  // convert the anchor rect and the viewport bounds once, then the layout
+  // maths below is unchanged.
+  const z      = getUiScale();
+  const r      = anchorEl.getBoundingClientRect();
+  const rect   = { left: r.left / z, top: r.top / z, bottom: r.bottom / z };
+  const vw     = window.innerWidth  / z;
+  const vh     = window.innerHeight / z;
   const W      = 280;
   const margin = 12;
-  const left   = Math.min(Math.max(8, rect.left), window.innerWidth - W - 8);
+  const left   = Math.min(Math.max(8, rect.left), vw - W - 8);
   pop.style.cssText = `left:${left}px;top:0;width:${W}px;visibility:hidden`;
 
-  const belowSpace = window.innerHeight - rect.bottom - margin;
+  const belowSpace = vh - rect.bottom - margin;
   const aboveSpace = rect.top - margin;
-  const popH       = pop.offsetHeight;
+  const popH       = pop.getBoundingClientRect().height / z;
   let top;
   if (popH + 6 <= belowSpace)       top = rect.bottom + 6;
   else if (popH + 6 <= aboveSpace)  top = rect.top - popH - 6;

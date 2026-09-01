@@ -18,13 +18,15 @@ import {
   DEFAULT_STATUS_OPTIONS,
   getMapStatusOptions,
 } from "./map-manager.js";
-import { escHtml, makeDraggable, safeFromUuid, showInfoPopup, closeInfoPopup } from "./utils.js";
+import { escHtml, makeDraggable, safeFromUuid, showInfoPopup, closeInfoPopup, bringToFront, liftAbove, PANEL_SELECTORS } from "./utils.js";
+import { anchorRect } from "./ui-scale.js";
 import {
   makeEncounterRow,
   showAddEncounterDialog,
   readEncounterRows,
   migrateEncounterEntry,
   migrateEncounterArray,
+  eventTypeLabel,
 } from "./encounter-ui.js";
 
 const _infoBadge = (id) =>
@@ -84,6 +86,7 @@ function buildMapManagerUI() {
   makeDraggable(panel, panel.querySelector(".cm-panel-header"));
   _bindEvents(panel);
   _refreshAll(panel);
+  bringToFront(panel, PANEL_SELECTORS);
   // Start canvas mode immediately so events are intercepted even before
   // a brush is selected, preventing the previous canvas tool from firing.
   startPainting();
@@ -286,6 +289,10 @@ function _panelHTML() {
 // ── Event binding ─────────────────────────────────────────────────────────────
 
 function _bindEvents(panel) {
+  // Bring to front on interaction — normal window behavior: the panel comes
+  // forward when clicked, but another panel can still cover it afterward.
+  panel.addEventListener("pointerdown", () => bringToFront(panel, PANEL_SELECTORS));
+
   // Panel tab switching
   panel.querySelectorAll(".cm-panel-tab").forEach(tab => {
     tab.addEventListener("click", () => {
@@ -561,7 +568,7 @@ function _bindEvents(panel) {
         cancel:  { label: "Cancel" },
       },
       default: "confirm",
-    }).render(true);
+    }, { classes: ["cm-config-dialog-app"], width: 340 }).render(true);
   });
   panel.querySelector("#cm-ie-file-input").addEventListener("change", (e) => {
     const file = e.target.files[0];
@@ -719,7 +726,7 @@ function _showEditDialog(title, currentName, currentColor) {
       },
       default: "save",
       close:   () => resolve(null),
-    }).render(true);
+    }, { classes: ["cm-config-dialog-app"] }).render(true);
   });
 }
 
@@ -861,6 +868,10 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
     <div class="cm-config-section-title">
       ${game.i18n.localize("CM.Config.BasicSettings")} ${_infoBadge("dlg-basic-info-btn")}
     </div>
+    <div class="cm-config-row">
+      <label>Region Outline Width</label>
+      <input type="number" id="dlg-region-line-width" min="1" max="40" value="${data.regionLineWidth ?? 12}" style="width:60px"> px
+    </div>
   ` : "";
 
   const journalSection = isMapLevel ? `
@@ -871,9 +882,9 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
         <div class="cm-journal-picker-row">
           <input id="dlg-hex-journal-uuid" type="text" placeholder="JournalEntry.XXXXXXXX"
             value="${escHtml(data.hexJournalId ?? '')}">
-          <button id="dlg-hex-journal-browse" class="cm-journal-pick-btn"
+          <button id="dlg-hex-journal-browse" class="cm-journal-pick-btn" type="button"
             title="Browse journals"><i class="fa-solid fa-magnifying-glass"></i></button>
-          <button id="dlg-hex-journal-new" class="cm-journal-pick-btn cm-journal-pick-btn--new"
+          <button id="dlg-hex-journal-new" class="cm-journal-pick-btn cm-journal-pick-btn--new" type="button"
             title="Create new journal"><i class="fa-solid fa-plus"></i></button>
         </div>
         <span id="dlg-hex-journal-name" class="cm-journal-resolve"></span>
@@ -1015,7 +1026,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
     <div class="cm-config-section-title">${game.i18n.localize("CM.Config.MovementCost")}</div>
     <div class="cm-config-row"><label>${game.i18n.localize("CM.Config.MovementCost")}</label>
       <input id="dlg-movement-cost" type="number" min="0" step="0.5"
-        value="${data.movementCost ?? 1}" style="width:44px"
+        value="${data.movementCost ?? 1}" style="width:60px"
         title="${game.i18n.localize("CM.Config.MovementCostTitle")}">
     </div>
     <div class="cm-config-section-title">Overland Vision</div>
@@ -1114,6 +1125,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
               });
             const result = { data: { tags: tList, encounters } };
             if (isMapLevel) {
+              result.data.regionLineWidth = Math.max(1, Math.min(40, parseInt(el.querySelector("#dlg-region-line-width")?.value) || 12));
               const journalUuid = el.querySelector("#dlg-hex-journal-uuid")?.value.trim();
               if (journalUuid) result.data.hexJournalId = journalUuid;
               else delete result.data.hexJournalId;
@@ -1223,7 +1235,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
         function renderInheritedPrimary() {
           if (!ipEl) return;
           if (inheritedPrimary) {
-            const freq = inheritedPrimary.eventType ?? inheritedPrimary.frequency ?? "daily";
+            const freq = eventTypeLabel(inheritedPrimary.eventType ?? inheritedPrimary.frequency ?? "daily");
             const det  = [inheritedPrimary.die, inheritedPrimary.threshold].filter(Boolean).join(" / ");
             ipEl.innerHTML = `<div class="cm-enc-inherited-row">
               <span class="cm-enc-inherited-label">${game.i18n.format("CM.Config.InheritedFrom", {from: escHtml(inheritedPrimary.inheritedFrom)})}</span>
@@ -1352,7 +1364,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
           Hooks.once("renderFilePicker", (app, html) => {
             if (app !== fp) return;
             const root = (html instanceof HTMLElement ? html : html[0])?.closest?.(".app, .application");
-            if (root) root.style.zIndex = "10500";
+            if (root) liftAbove(root, 10);
           });
           fp.render(true);
         });
@@ -1519,7 +1531,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
           Hooks.once("renderFilePicker", (app, html) => {
             if (app !== fp) return;
             const root = (html instanceof HTMLElement ? html : html[0])?.closest?.(".app, .application");
-            if (root) root.style.zIndex = "10500";
+            if (root) liftAbove(root, 10);
           });
           fp.render(true);
         });
@@ -1682,7 +1694,7 @@ function _showDlgHexPicker(anchorBtn, onSelect) {
     </div>
     <div class="cm-lv-picker-list" id="cm-dlg-picker-list">${itemsHtml}</div>`;
 
-  const rect = anchorBtn.getBoundingClientRect();
+  const rect = anchorRect(anchorBtn);
   popup.style.left = `${rect.left}px`;
   popup.style.top  = `${rect.bottom + 6}px`;
   document.body.appendChild(popup);
@@ -1869,13 +1881,13 @@ function _openHexJournalPicker(anchorEl, onSelect) {
   const existing  = document.getElementById(PICKER_ID);
   if (existing) { existing.remove(); return; }
 
-  const rect   = anchorEl.getBoundingClientRect();
+  const rect   = anchorRect(anchorEl);
   const picker = document.createElement("div");
   picker.id        = PICKER_ID;
   picker.className = "cm-em-journal-picker";   // reuse exploration-manager picker styles
   picker.style.left    = `${rect.left}px`;
   picker.style.top     = `${rect.bottom + 4}px`;
-  picker.style.zIndex  = "10200";
+  liftAbove(picker, 10);
 
   const journals = [...game.journal.contents].sort((a, b) => a.name.localeCompare(b.name));
 
@@ -2175,7 +2187,7 @@ async function _ieImportFromScene(panel) {
           });
         });
       },
-    });
+    }, { classes: ["cm-config-dialog-app"], width: 340 });
     dlg.render(true);
   });
 }

@@ -574,7 +574,7 @@ function _openTimerDialog({ mode = "createTimer", preset = null } = {}) {
         dlg.setPosition({ height: "auto" });
       });
     },
-  });
+  }, { classes: ["cm-config-dialog-app"], width: 360 });
   dlg.render(true);
 }
 

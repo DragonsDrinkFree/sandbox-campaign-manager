@@ -14,17 +14,24 @@
   top: -3px;
   right: -5px;
   font-size: 0.55em;
-  color: #ffaa44;
+  color: var(--cm-ink-ffaa44);
   text-shadow: 0 0 2px #000, 0 0 2px #000;
   pointer-events: none;
 }
 
 /* ── Popup chrome ─────────────────────────────────────────────────────────── */
 .cm-enc-popup {
+  /* UI scale: see tools/ui-scale.js. `zoom` scales fonts, icons and
+     chrome together; all pointer maths is converted in panel space. */
+  zoom: var(--cm-ui-scale);
+  color-scheme: var(--cm-color-scheme);
   position: fixed;
-  z-index: 10200;
-  background: #1c1c1c;
-  border: 1px solid #555;
+  /* Resting default only — bringToFront() (tools/utils.js) sets the real
+     value dynamically on open, so this popup can be covered by other
+     windows instead of always rendering on top. */
+  z-index: 100;
+  background: var(--cm-bg-elevated);
+  border: 1px solid var(--cm-border-stronger);
   border-radius: 7px;
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.75);
   min-width: 320px;
@@ -33,7 +40,7 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  color: #ddd;
+  color: var(--cm-text-strong);
 }
 
 .cm-enc-popup-header {
@@ -41,10 +48,10 @@
   align-items: center;
   justify-content: space-between;
   padding: 7px 11px;
-  background: #111;
-  border-bottom: 1px solid #333;
+  background: var(--cm-bg-well);
+  border-bottom: 1px solid var(--cm-border);
   font-size: 12px;
-  color: #ddd;
+  color: var(--cm-text-strong);
   gap: 8px;
 }
 .cm-enc-popup-loc {
@@ -56,18 +63,30 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.cm-enc-popup-loc i.fa-location-dot { color: #888; }
-.cm-enc-popup-arrow { color: #666; }
+.cm-enc-popup-loc i.fa-location-dot { color: var(--cm-text-dim); }
+.cm-enc-popup-arrow { color: var(--cm-text-fainter); }
+.cm-enc-popup-token-select {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 140px;
+  background: var(--cm-bg-elevated);
+  border: 1px solid var(--cm-border);
+  color: var(--cm-text-strong);
+  font-size: 12px;
+  border-radius: 3px;
+  padding: 2px 4px;
+}
+.cm-enc-popup-token-select:hover { border-color: var(--cm-border-stronger); }
 .cm-enc-popup-close {
   background: none;
   border: none;
-  color: #888;
+  color: var(--cm-text-dim);
   cursor: pointer;
   font-size: 14px;
   padding: 0 4px;
   flex: 0 0 auto;
 }
-.cm-enc-popup-close:hover { color: #fff; }
+.cm-enc-popup-close:hover { color: var(--cm-text-max); }
 
 .cm-enc-popup-list {
   overflow-y: auto;
@@ -77,11 +96,21 @@
   gap: 6px;
 }
 .cm-enc-popup-empty {
-  padding: 14px 8px;
+  padding: 14px 10px;
   text-align: center;
-  color: #777;
+  color: var(--cm-text-faint);
   font-style: italic;
   font-size: 11px;
+}
+.cm-enc-popup-empty-title {
+  color: var(--cm-text-soft);
+  margin-bottom: 8px;
+}
+.cm-enc-popup-empty-hint {
+  font-style: normal;
+  font-size: 10px;
+  line-height: 1.5;
+  color: var(--cm-text-fainter);
 }
 
 /* ── Rows ─────────────────────────────────────────────────────────────────── */
@@ -92,10 +121,10 @@
 }
 .cm-enc-popup-check {
   flex: 0 0 36px;
-  background: #0f1f0f;
-  border: 1px solid #2a4a2e;
+  background: var(--cm-tint-green-deep);
+  border: 1px solid var(--cm-edge-2a4a2e);
   border-radius: 4px;
-  color: #8ab08e;
+  color: var(--cm-ink-8ab08e);
   cursor: pointer;
   font-size: 14px;
   display: flex;
@@ -104,18 +133,18 @@
   padding: 0;
 }
 .cm-enc-popup-check:hover {
-  background: #1a3a1a;
-  border-color: #4a7c4e;
-  color: #b0d0b4;
+  background: var(--cm-tint-green);
+  border-color: var(--cm-edge-4a7c4e);
+  color: var(--cm-ink-b0d0b4);
 }
 .cm-enc-popup-table {
   flex: 1;
   padding: 7px 10px;
   text-align: left;
-  background: #232323;
-  border: 1px solid #3a3a3a;
+  background: var(--cm-bg-raised);
+  border: 1px solid var(--cm-border-mid);
   border-radius: 4px;
-  color: #ddd;
+  color: var(--cm-text-strong);
   cursor: pointer;
   font-size: 12px;
   display: flex;
@@ -125,8 +154,8 @@
   overflow: hidden;
 }
 .cm-enc-popup-table:hover {
-  background: #2c2c2c;
-  border-color: #555;
+  background: var(--cm-bg-active);
+  border-color: var(--cm-border-stronger);
 }
 .cm-enc-popup-table-name {
   overflow: hidden;
@@ -135,10 +164,24 @@
   flex: 1;
 }
 .cm-enc-popup-via {
-  color: #666;
+  color: var(--cm-text-fainter);
   font-size: 10px;
   font-style: italic;
   flex-shrink: 0;
+}
+
+/* Marks entries that only ever fire from this tool. */
+.cm-enc-popup-manual {
+  background: var(--cm-tint-purple);
+  border: 1px solid var(--cm-edge-3a3a5a);
+  color: var(--cm-ink-7a7aaa);
+  font-size: 9px;
+  padding: 1px 5px;
+  border-radius: 3px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
 }
 
 /* ── List-type: curly-brace visual + nested table buttons ─────────────────── */
@@ -169,7 +212,7 @@
   top: 6px;
   height: 6px;
   width: 6px;
-  border-top: 2px solid #555;
+  border-top: 2px solid var(--cm-border-stronger);
   border-radius: 4px 0 0 0;
   box-shadow:
     0 calc(100% + 0px) 0 -2px transparent;
@@ -179,7 +222,7 @@
   content: "";
   width: 6px;
   align-self: center;
-  border-top: 2px solid #555;
+  border-top: 2px solid var(--cm-border-stronger);
   margin-left: -8px;
   margin-right: -4px;
 }
@@ -194,18 +237,21 @@
 .cm-enc-popup-row--list .cm-enc-popup-table {
   padding: 5px 8px;
   font-size: 11px;
-  background: #1f1f1f;
-  border-color: #2e2e2e;
+  background: var(--cm-bg-elevated);
+  border-color: var(--cm-border-faint);
 }
 .cm-enc-popup-row--list .cm-enc-popup-table:hover {
-  background: #292929;
-  border-color: #4a4a4a;
+  background: var(--cm-bg-hover);
+  border-color: var(--cm-edge-4a4a4a);
 }
 .cm-enc-popup-via-row {
   font-size: 10px;
-  color: #555;
+  color: var(--cm-text-faintest);
   font-style: italic;
   padding: 2px 4px 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 /* ── Raw catalogue (untracked exploration scenes) ─────────────────────────── */
@@ -216,28 +262,28 @@
   align-items: center;
   gap: 6px;
   padding: 6px 11px;
-  background: #161616;
-  border-bottom: 1px solid #2a2a2a;
-  color: #888;
+  background: var(--cm-bg-deep);
+  border-bottom: 1px solid var(--cm-border-faint);
+  color: var(--cm-text-dim);
   font-size: 11px;
 }
-.cm-enc-popup-filter-row i.fa-magnifying-glass { color: #666; }
+.cm-enc-popup-filter-row i.fa-magnifying-glass { color: var(--cm-text-fainter); }
 .cm-enc-popup-filter {
   flex: 1;
-  background: #0e0e0e;
-  border: 1px solid #333;
-  color: #ddd;
+  background: var(--cm-bg-sunken);
+  border: 1px solid var(--cm-border);
+  color: var(--cm-text-strong);
   padding: 4px 7px;
   border-radius: 3px;
   font-size: 12px;
   outline: none;
 }
-.cm-enc-popup-filter:focus { border-color: #4a7c4e; }
+.cm-enc-popup-filter:focus { border-color: var(--cm-edge-4a7c4e); }
 
 .cm-enc-popup-section { padding: 2px 6px; }
 .cm-enc-popup-section > summary {
   font-weight: 600;
-  color: #ccc;
+  color: var(--cm-text);
   cursor: pointer;
   padding: 4px 2px;
   user-select: none;
@@ -249,7 +295,7 @@
   font-family: "Font Awesome 6 Free";
   font-weight: 900;
   font-size: 9px;
-  color: #666;
+  color: var(--cm-text-fainter);
   margin-right: 6px;
   display: inline-block;
   transition: transform 0.12s;
@@ -259,7 +305,7 @@
 .cm-enc-popup-subgroup { padding: 2px 0 2px 10px; }
 .cm-enc-popup-subgroup > summary {
   font-size: 11px;
-  color: #bbb;
+  color: var(--cm-text-soft);
   cursor: pointer;
   padding: 3px 0;
   user-select: none;
@@ -271,14 +317,14 @@
   font-family: "Font Awesome 6 Free";
   font-weight: 900;
   font-size: 8px;
-  color: #555;
+  color: var(--cm-text-faintest);
   margin-right: 5px;
   display: inline-block;
   transition: transform 0.12s;
 }
 .cm-enc-popup-subgroup:not([open]) > summary::before { transform: rotate(-90deg); }
 .cm-enc-popup-subgroup-via {
-  color: #666;
+  color: var(--cm-text-fainter);
   font-size: 10px;
   font-style: italic;
   margin-left: 6px;

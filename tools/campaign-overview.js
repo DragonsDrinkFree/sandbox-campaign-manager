@@ -8,7 +8,8 @@
    ============================================================ */
 
 import { MODULE_ID } from "./map-manager.js";
-import { escHtml, escAttr, makeDraggable, makeResizable } from "./utils.js";
+import { escHtml, escAttr, makeDraggable, makeResizable, bringToFront, liftAbove, PANEL_SELECTORS } from "./utils.js";
+import { anchorRect, panelViewport } from "./ui-scale.js";
 import {
   getParties, getActivePartyId, saveActivePartyId,
 } from "./party-manager.js";
@@ -21,7 +22,7 @@ import {
   locRefreshDisplay, locCloseHexPicker,
 } from "./co-location.js";
 import {
-  renderPartyTab, pmRender, setupPartyHooks, teardownPartyHooks,
+  renderPartyTab, pmRender, setupPartyHooks, teardownPartyHooks, _pmOpenConfigDialog,
 } from "./co-party.js";
 import { getExplorationConfig, getZones, getRooms, isInCombatMode } from "./exploration-manager.js";
 import { renderCombatTab, setupCombatHooks, teardownCombatHooks } from "./co-combat.js";
@@ -39,7 +40,6 @@ const CO_DEFAULT_POS = { left: 120, top: 80, width: 620, height: 480 };
 // Minimum strip of the header (drag handle) kept on-screen when restoring a
 // saved position, so the panel can never become fully unreachable.
 const CO_HEADER_MARGIN = 40;
-
 // ── Settings menu wrapper ─────────────────────────────────────────────────────
 
 export class CampaignConfigApp extends FormApplication {
@@ -47,6 +47,31 @@ export class CampaignConfigApp extends FormApplication {
     return foundry.utils.mergeObject(super.defaultOptions, { title: "Campaign Configuration" });
   }
   render() { _openConfig(); return this; }
+  async _updateObject() {}
+  getData() { return {}; }
+}
+
+// Party Manager Configuration, surfaced as its own Game Settings menu entry.
+// Same shim pattern as CampaignConfigApp — render() opens the party config
+// DialogV2 (which edits the global partyConfig setting, no active party
+// needed) and returns without rendering a form of its own.
+export class PartyConfigApp extends FormApplication {
+  static get defaultOptions() {
+    return foundry.utils.mergeObject(super.defaultOptions, { title: "Party Manager Configuration" });
+  }
+  render() { _pmOpenConfigDialog(); return this; }
+  async _updateObject() {}
+  getData() { return {}; }
+}
+
+// Settings-menu entries always render as a clickable button; this class never
+// actually opens a form — render() performs the one-shot reset directly and
+// returns without rendering, matching CampaignConfigApp's pattern above.
+export class ResetCampaignOverviewPositionApp extends FormApplication {
+  static get defaultOptions() {
+    return foundry.utils.mergeObject(super.defaultOptions, { title: "Reset Campaign Overview Position" });
+  }
+  render() { resetCampaignOverviewPosition(); return this; }
   async _updateObject() {}
   getData() { return {}; }
 }
@@ -110,6 +135,12 @@ export function closeCampaignOverview() {
   if (CO.visible) _hide();
 }
 
+/** Re-render the active tab if the overview is open — used by settings whose
+ *  change alters displayed content (e.g. calendar integration toggle). */
+export function rerenderCampaignOverview() {
+  if (CO.visible) _render();
+}
+
 /** Called from canvasReady — resets location state and re-renders if the location tab is active. */
 export function refreshCampaignOverview() {
   if (!CO.visible) return;
@@ -140,6 +171,7 @@ export function refreshCampaignOverview() {
 function _show() {
   const el = _ensurePanel();
   el.style.display = "flex";
+  bringToFront(el, PANEL_SELECTORS);
   CO.visible = true;
   // Clear out timers that expired before today (covers world reloads that span
   // a day boundary while the overview was closed). GM-gated internally.
@@ -328,13 +360,16 @@ function _ensurePanel() {
   const pos    = game.settings.get(MODULE_ID, "campaignOverviewPos") ?? {};
   const width  = pos.width  ?? CO_DEFAULT_POS.width;
   const height = pos.height ?? CO_DEFAULT_POS.height;
+  // Clamp in the panel's own space — the panel is scaled, so the usable
+  // viewport shrinks as the UI scale grows.
+  const vp = panelViewport();
   const left = Math.min(
     Math.max(pos.left ?? CO_DEFAULT_POS.left, -(width - CO_HEADER_MARGIN)),
-    window.innerWidth - CO_HEADER_MARGIN
+    vp.width - CO_HEADER_MARGIN
   );
   const top = Math.min(
     Math.max(pos.top ?? CO_DEFAULT_POS.top, 0),
-    window.innerHeight - CO_HEADER_MARGIN
+    vp.height - CO_HEADER_MARGIN
   );
   el.style.left   = `${left}px`;
   el.style.top    = `${top}px`;
@@ -460,13 +495,16 @@ function _showTrackerTip(anchor, encs) {
   document.body.appendChild(el);
 
   // Position: prefer below the cell; flip above if it would clip; clamp horizontally.
-  const a  = anchor.getBoundingClientRect();
-  const tt = el.getBoundingClientRect();
+  // Rects and viewport bounds are real viewport pixels; this tooltip is
+  // itself scaled, so convert both into its own space before positioning.
+  const a  = anchorRect(anchor);
+  const tt = anchorRect(el);
+  const vp = panelViewport();
   let left = a.left;
   let top  = a.bottom + 4;
-  if (left + tt.width > window.innerWidth - 4)  left = window.innerWidth - tt.width - 4;
-  if (left < 4)                                 left = 4;
-  if (top  + tt.height > window.innerHeight - 4) top = a.top - tt.height - 4;
+  if (left + tt.width > vp.width - 4)   left = vp.width - tt.width - 4;
+  if (left < 4)                         left = 4;
+  if (top  + tt.height > vp.height - 4) top = a.top - tt.height - 4;
   el.style.left = `${left}px`;
   el.style.top  = `${top}px`;
   _trackerTipEl = el;
@@ -651,6 +689,10 @@ function _renderTrackerTab(panel) {
 // ── Bind events ───────────────────────────────────────────────────────────────
 
 function _bindEvents(el) {
+  // Bring to front on interaction — normal window behavior: CO comes forward
+  // when clicked, but another window can still cover it afterward.
+  el.addEventListener("pointerdown", () => bringToFront(el, PANEL_SELECTORS));
+
   // Close
   el.querySelector("#cm-co-close-btn").addEventListener("click", () => _hide());
 
@@ -697,7 +739,7 @@ function _showCustomTimeDialog() {
   ];
   const scaleOpts = SCALES.map((s, i) => `<option value="${i}">${s.label}</option>`).join("");
 
-  new Dialog({
+  const dlg = new Dialog({
     title: "Custom Time Adjustment",
     content: `
       <div class="cm-co-custom-time">
@@ -724,7 +766,16 @@ function _showCustomTimeDialog() {
       cancel: { icon: '<i class="fa-solid fa-xmark"></i>', label: "Cancel" },
     },
     default: "apply",
-  }, { width: 300, classes: ["cm-co-custom-time-dialog"] }).render(true);
+  }, { width: 300, classes: ["cm-co-custom-time-dialog"] });
+  dlg.render(true);
+
+  // Layer above whatever's currently on top (dynamic — see liftAbove in utils.js).
+  const hookId = Hooks.on("renderDialog", (app) => {
+    if (app !== dlg) return;
+    Hooks.off("renderDialog", hookId);
+    const root = app.element?.[0] ?? app.element;
+    if (root) liftAbove(root, 10);
+  });
 }
 
 // ── Render ────────────────────────────────────────────────────────────────────
@@ -852,13 +903,15 @@ function _openConfig() {
   }).join("");
 
   // Position near the main panel
-  const panelRect = CO.panelEl?.getBoundingClientRect() ?? { left: 120, top: 80, width: 0 };
+  const panelRect = anchorRect(CO.panelEl, { left: 120, top: 80, width: 0 });
 
   const dialog = document.createElement("div");
   dialog.id = "cm-co-config-dialog";
   dialog.className = "cm-co-config-dialog";
   dialog.style.left = `${panelRect.left}px`;
   dialog.style.top  = `${panelRect.top + 44}px`;   // below the header
+  // Layer above whatever's currently on top (dynamic — see liftAbove in utils.js).
+  liftAbove(dialog, 10);
   dialog.innerHTML = `
     <div class="cm-co-config-header">
       <span><i class="fa-solid fa-gear" style="margin-right:6px;"></i>${game.i18n.localize("CM.CampaignOverview.ConfigTitle")}</span>
@@ -1021,13 +1074,15 @@ function _openJournalPicker(anchorEl, uuidInput, previewFn) {
   const existing = document.getElementById("cm-co-journal-picker");
   if (existing) { existing.remove(); return; }
 
-  const rect = anchorEl.getBoundingClientRect();
+  const rect = anchorRect(anchorEl);
 
   const picker = document.createElement("div");
   picker.id = "cm-co-journal-picker";
   picker.className = "cm-co-journal-picker";
   picker.style.left = `${rect.left}px`;
   picker.style.top  = `${rect.bottom + 4}px`;
+  // Layer above whatever's currently on top (dynamic — see liftAbove in utils.js).
+  liftAbove(picker, 10);
 
   const journals = [...game.journal.contents].sort((a, b) => a.name.localeCompare(b.name));
 

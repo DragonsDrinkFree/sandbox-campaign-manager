@@ -10,8 +10,9 @@ import {
   djTagBadge, attachTagAutocomplete,
 } from "./dj-link.js";
 import {
-  getActiveParty, getActivePartyId,
+  getActiveParty, getActivePartyId, formatWorldTime,
 } from "./party-manager.js";
+import { formatWorldClock } from "./calendar.js";
 import {
   getSessions, saveSessions, newSessionId, newNoteId,
   SESSION_STATUSES, formatSessionDelta, getSessionsForParty,
@@ -505,7 +506,8 @@ function _refreshSessionList(panel) {
     completed: "Completed",
   };
 
-  // Show last 10 sessions; always include the currently active one
+  // Show the 10 most recent sessions (getSessionsForParty is newest-first);
+  // always include the currently selected one even if it fell past the cap.
   const MAX_SHOWN = 10;
   let shown = sessions.slice(0, MAX_SHOWN);
   if (CO.activeSessionId && !shown.find(s => s.id === CO.activeSessionId)) {
@@ -1176,22 +1178,18 @@ const _getActiveSession = getActiveSession;
 
 // ── Formatting helpers ────────────────────────────────────────────────────────
 
-export function formatWorldTime(secs) {
-  if (secs == null) return "—";
-  const hpd = game.settings.get(MODULE_ID, "hoursPerDay") ?? 24;
-  const spd = hpd * 3600;
-  const s   = Math.floor(Math.abs(Number(secs)));
-  const min = Math.floor(s / 60) % 60;
-  const hr  = Math.floor(s / 3600) % hpd;
-  const day = Math.floor(s / spd) + 1;
-  return `Day ${day}, ${String(hr).padStart(2,"0")}:${String(min).padStart(2,"0")}`;
-}
+// formatWorldTime is the single calendar-aware implementation in
+// party-manager.js — imported above and re-exported here so co-location.js's
+// existing `import { formatWorldTime } from "./co-sessions.js"` keeps working.
+export { formatWorldTime };
 
 // Keep internal alias
 const _formatWorldTime = formatWorldTime;
 
 function _formatWorldTimeOnly(secs) {
   if (secs == null) return "";
+  const clock = formatWorldClock(secs);
+  if (clock != null) return clock;
   const hpd = game.settings.get(MODULE_ID, "hoursPerDay") ?? 24;
   const s   = Math.floor(Math.abs(Number(secs)));
   const min = Math.floor(s / 60) % 60;

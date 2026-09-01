@@ -3,7 +3,13 @@
    Data model, PIXI layers, paint engine, region border algorithm
    ============================================================ */
 
-export const MODULE_ID = "sandbox-campaign-manager";
+import { MODULE_ID } from "./const.js";
+import { toPanelSpace } from "./ui-scale.js";
+
+// Re-exported so existing `import { MODULE_ID } from "./map-manager.js"`
+// callers keep working; the constant itself now lives in const.js to keep
+// the leaf scale/theme utilities free of an import cycle.
+export { MODULE_ID };
 
 // ── Shared state ──────────────────────────────────────────────────────────────
 
@@ -346,9 +352,10 @@ function _drawFilledCell(gfx, i, j, color, shape, alpha = 0.4) {
 
 export function renderRegionOverlay(cellsOverride = null) {
   if (!canvas.scene || !MM.regionGfx || MM.regionGfx.destroyed) return;
-  const cells     = cellsOverride ?? getRegionCells();
-  const regions   = getRegions();
-  const fogFilter = _buildFogFilter(); // null for GM; function for players
+  const cells      = cellsOverride ?? getRegionCells();
+  const regions    = getRegions();
+  const fogFilter  = _buildFogFilter(); // null for GM; function for players
+  const lineWidth  = getMapConfig().regionLineWidth ?? REGION_LINE_WIDTH_DEFAULT;
   MM.regionGfx.clear();
 
   const byRegion = {};
@@ -392,7 +399,7 @@ export function renderRegionOverlay(cellsOverride = null) {
     for (const component of components) {
       const compSet = new Set(component);
       const edges   = _getBoundaryEdges(compSet, gridShape);
-      _drawInsetEdges(MM.regionGfx, edges, color);
+      _drawInsetEdges(MM.regionGfx, edges, color, lineWidth);
     }
   }
 }
@@ -428,11 +435,13 @@ function _getBoundaryEdges(compSet, shape) {
   return edges;
 }
 
-const REGION_LINE_WIDTH = 12;
+// Fallback only — the real value is per-scene, see mapConfig.regionLineWidth
+// (configured in the Map Config dialog's Basic tab) and renderRegionOverlay().
+const REGION_LINE_WIDTH_DEFAULT = 12;
 
-function _drawInsetEdges(gfx, edges, color) {
-  const inset = REGION_LINE_WIDTH / 2;
-  gfx.lineStyle(REGION_LINE_WIDTH, color, 0.9);
+function _drawInsetEdges(gfx, edges, color, lineWidth = REGION_LINE_WIDTH_DEFAULT) {
+  const inset = lineWidth / 2;
+  gfx.lineStyle(lineWidth, color, 0.9);
   for (const { v1, v2, inward } of edges) {
     gfx.moveTo(v1.x + inward.x * inset, v1.y + inward.y * inset);
     gfx.lineTo(v2.x + inward.x * inset, v2.y + inward.y * inset);
@@ -632,8 +641,10 @@ function _updateHoverTooltip(worldX, worldY, screenX, screenY) {
   if (terrain) html += `<div class="cm-tip-row"><span class="cm-tip-swatch" style="background:${terrain.color}"></span>${terrain.name}</div>`;
   if (region)  html += `<div class="cm-tip-row"><span class="cm-tip-swatch" style="background:${region.color}"></span>${region.name}</div>`;
   tip.innerHTML      = html;
-  tip.style.left     = `${screenX + 14}px`;
-  tip.style.top      = `${screenY + 14}px`;
+  // screenX/Y are viewport pixels; the tooltip carries `zoom`, so convert
+  // into its own space (see tools/ui-scale.js).
+  tip.style.left     = `${toPanelSpace(screenX + 14)}px`;
+  tip.style.top      = `${toPanelSpace(screenY + 14)}px`;
   tip.style.display  = "block";
 }
 

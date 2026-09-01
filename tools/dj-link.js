@@ -11,6 +11,7 @@
 
 import { MODULE_ID } from "./map-manager.js";
 import { escHtml } from "./utils.js";
+import { anchorRect } from "./ui-scale.js";
 
 const DJ_ID            = "dynamic-journal";
 const DJ_FLAG_REGISTRY = "tagRegistry";   // game.user flag: { path: { color } }
@@ -177,7 +178,7 @@ function _acRender(input) {
     return `<div class="cm-dj-tag-ac-opt${i === 0 ? " active" : ""}" data-ac-path="${p}" style="--dj-tag-color:${color}">${escHtml(tagPathToLabel(p))}</div>`;
   }).join("");
 
-  const r = input.getBoundingClientRect();
+  const r = anchorRect(input);
   dd.style.left    = `${r.left}px`;
   dd.style.top     = `${r.bottom + 2}px`;
   dd.style.minWidth = `${r.width}px`;

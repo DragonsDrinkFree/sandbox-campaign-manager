@@ -17,7 +17,7 @@ function _hexesBetween(x0, y0, x1, y1) {
   return result;
 }
 
-export function startTracker({ getTerrainAtPoint, getRegionAtPoint, getResolvedConfig, getMapConfig, getSceneSettings, getMovementRemaining }) {
+export function startTracker({ getTerrainAtPoint, getRegionAtPoint, getResolvedConfig, getMapConfig, getSceneSettings, getMovementRemaining, isOverlandTrackedMove }) {
   if (CM_TT.tracker) return;
   const pending = {};
 
@@ -43,6 +43,10 @@ export function startTracker({ getTerrainAtPoint, getRegionAtPoint, getResolvedC
     const mapCfg   = getMapConfig?.() ?? {};
     const ss       = getSceneSettings?.() ?? {};
     const mmEnabled = ss.enabled === true && ss.sceneType === "overland";
+
+    // The overland movement handler already sends its own merged card for
+    // GM-triggered tracked party moves — don't duplicate it here.
+    if (mmEnabled && isOverlandTrackedMove?.(data.actorId)) return;
 
     // MM-specific lookups — only when Map Manager is active on this scene
     let destTerrain = null, destRegion = null, resolved = null;

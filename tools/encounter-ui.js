@@ -5,7 +5,8 @@
    (exploration-manager.js) config dialogs.
    ============================================================ */
 
-import { escHtml, escAttr, showInfoPopup } from "./utils.js";
+import { escHtml, escAttr, showInfoPopup, liftAbove } from "./utils.js";
+import { anchorRect } from "./ui-scale.js";
 
 const _infoBadge = (id) =>
   `<button type="button" class="cm-info-badge" id="${id}" title="Help"><i class="fa-solid fa-circle-info"></i></button>`;
@@ -31,7 +32,7 @@ export function migrateEncounterEntry(enc) {
 
   // Translate legacy trigger/frequency to eventType
   const legacyTrigger = enc.frequency ?? enc.trigger ?? "daily";
-  const triggerMap = { enter: "entering", leave: "leaving", entering: "entering", leaving: "leaving", daily: "daily", turn: "turn" };
+  const triggerMap = { enter: "entering", leave: "leaving", entering: "entering", leaving: "leaving", daily: "daily", turn: "turn", manual: "manual" };
   const eventType = isSubtable ? "subtable" : (triggerMap[legacyTrigger] ?? "daily");
 
   return {
@@ -75,9 +76,10 @@ export function readEncounterRows(listEl) {
 
 // ── Event-type label helpers ──────────────────────────────────────────────────
 
-function _eventTypeLabel(eventType) {
+export function eventTypeLabel(eventType) {
   const L = game.i18n;
   switch (eventType) {
+    case "manual":   return L.localize("CM.Config.TriggerManual");
     case "daily":    return L.localize("CM.Config.TriggerDaily");
     case "entering": return L.localize("CM.Config.TriggerEnter");
     case "leaving":  return L.localize("CM.Config.TriggerLeave");
@@ -130,7 +132,7 @@ export function makeEncounterRow(enc, opts = {}) {
   if (isSubtable) {
     detail = `keyword: <em class="cm-enc-row-keyword">${escHtml(enc.keyword ?? "—")}</em>`;
   } else {
-    detail = _eventTypeLabel(eventType);
+    detail = eventTypeLabel(eventType);
     if (enc.die?.trim())       detail += ` · ${escHtml(enc.die)}`;
     if (enc.threshold?.trim()) detail += ` on ${escHtml(enc.threshold)}`;
     if (eventType === "turn" && (enc.frequency ?? 1) > 1) detail += ` (×${enc.frequency})`;
@@ -262,6 +264,7 @@ export function showAddEncounterDialog(opts = {}) {
       <div class="cm-add-enc-row">
         <label class="cm-add-enc-label">${game.i18n.localize("CM.Config.AddEncounterEventType")}</label>
         <select id="cm-add-enc-eventtype">
+          <option value="manual"   ${selIf(initEv)("manual")}  >${game.i18n.localize("CM.Config.TriggerManual")}</option>
           <option value="daily"    ${selIf(initEv)("daily")}   >${game.i18n.localize("CM.Config.TriggerDaily")}</option>
           ${perTurnOption}
           <option value="entering" ${selIf(initEv)("entering")}>${game.i18n.localize("CM.Config.TriggerEnter")}</option>
@@ -317,7 +320,6 @@ export function showAddEncounterDialog(opts = {}) {
   new Dialog({
     title: dialogTitle,
     content,
-    width: 400,
     buttons: {
       save: {
         icon:  '<i class="fa-solid fa-check"></i>',
@@ -376,10 +378,10 @@ export function showAddEncounterDialog(opts = {}) {
     default: "save",
     render: (html) => {
       const el            = html[0] ?? html;
-      // Lift above the parent Map Config / Zone / Location dialog (z-index 10200).
-      // Walk up to the outer Foundry app wrapper to set its inline z-index.
+      // Lift above the parent Map Config / Zone / Location dialog (dynamic —
+      // see liftAbove in utils.js). Walk up to the outer Foundry app wrapper.
       const appRoot = el.closest?.(".app");
-      if (appRoot) appRoot.style.zIndex = "10300";
+      if (appRoot) liftAbove(appRoot, 10);
       const tableTypeSel  = el.querySelector("#cm-add-enc-tabletype");
       const eventTypeSel  = el.querySelector("#cm-add-enc-eventtype");
       const singleSection = el.querySelector("#cm-add-enc-single-section");
@@ -513,6 +515,7 @@ export function showAddEncounterDialog(opts = {}) {
             </li>
             <li><strong>Event Type</strong> — Determines when an encounter check will be rolled.
               <ul>
+                <li><strong>Manual</strong> — Never fires on its own. The entry only appears in the <strong>Encounters</strong> tool on the scene controls, where the GM rolls it on demand. Encounter Die and Encounter On still apply when the check is rolled from there. Use for tables that belong to a place but only come up when you say so: rumours, searching a location, one-off situational tables.</li>
                 <li><strong>Daily</strong> — Every day at the "Daily Check Hour".</li>
                 <li><strong>Enter Hex</strong> — Whenever the party token enters a hex.</li>
                 <li><strong>Leave Hex</strong> — Whenever the party token leaves a hex.</li>
@@ -528,7 +531,7 @@ export function showAddEncounterDialog(opts = {}) {
           <p><em>Example:</em> Event Type Daily, Encounter Die 1d6, Encounter On 1,2, Daily Check Hour 6 — every morning when the world clock hits 06:00 a d6 is rolled; on a 1 or 2, the table / macro fires.</p>`);
       });
     },
-  }).render(true);
+  }, { classes: ["cm-config-dialog-app"], width: 400 }).render(true);
 }
 
 // ── Table / macro picker popup ────────────────────────────────────────────────
@@ -538,14 +541,14 @@ export function openEncounterTablePicker(anchorEl, onSelect) {
   const existing  = document.getElementById(PICKER_ID);
   if (existing) existing.remove();
 
-  const rect   = anchorEl.getBoundingClientRect();
+  const rect   = anchorRect(anchorEl);
   const picker = document.createElement("div");
   picker.id            = PICKER_ID;
   picker.className     = "cm-em-journal-picker";
   picker.style.left    = `${rect.left}px`;
   picker.style.top     = `${rect.bottom + 4}px`;
-  // Must sit above the Add Encounter dialog (lifted to 10300 above).
-  picker.style.zIndex  = "10400";
+  // Must sit above the Add Encounter dialog (dynamic — see liftAbove in utils.js).
+  liftAbove(picker, 10);
   picker.style.width   = "320px";
 
   const tables = [...(game.tables?.contents ?? [])].sort((a, b) => a.name.localeCompare(b.name));

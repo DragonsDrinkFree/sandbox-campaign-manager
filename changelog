@@ -1,9 +1,80 @@
-#v0.7.2
+# v0.9.4
+## Minor
+- Updated the way the session list is rendered so that older sessions drop off the list instead of newer ones.
+- Added a "manual" encounter mode, to be added to daily/enter/leave
+# v0.9.3
+## Minor
+- Fixed overland mount logic to be more flexible and work as logic would expect. Individual party members set to mounted will use that value as their overland movement, party token set to mounted will use the movement speed of the primary mount set for each character, falling back to their walking speed if no mount is attached to them.
+
+# v0.9.1 -> v0.9.2
+## minor
+- Fixed css issue where save/cancel buyttons on map config were off screen.
+- fixed founding error on new Hex movement chat card that was causing long decimal places to be shown.
+# v0.9.0
+## Major
+- Moved Party configuration into game settings.
+- Converted movement settings to be per-actor instead of specifically standard/mount. Allowing movement to be derived based on party design. Migration wizard will help migrate old data.
+- Added Setup Wizard for initial configuration process.
+- Added additional Informational tags to Party config for better transparency.
+- Migrated to new centralized "Sandbox" tab Scene config.
+- Added: Simple Calendar: Reborn support for time-keeping.
+## Minor
+- Changed movement preview labels
+- Added additional text to encounters tool to help guide users to usage.
+- Created Light Theme, and Adjusted Colors in both light and dark for readability.
+- UI Scaling system added into game settings, adjusts window/font/button sizes.
+- Fixed Exploration Manager paint tools to no longer drag a selection box.
+- z-index overhaul. No longer forcing windows into certain z-index levels, focus on click now works properly.
+- Fixed a bug that was draining exploration movement post-combat.
+- Added explaination to the encounters canvas tool for how encounter list is chosen
+- Added character dropdown/override for encounters canvas tool to better control encounter system.
+- Rebuild overland map chat card to better reflect information presentation
+
+# v0.8.2
+## Minor
+- Corrected issue that was preventing new Journals to be assigned to in MapConfig
+- Added Region Outline Width Modifier in map config
+- Expanded Input boxes for numerical inputs to support foundry's new input styles. (up down arrows)
+- Tweaked Movement limit displays to not display decimals (prevents movement displays such as 20.2348187193)
+- Fixed TrackerCount reference error.
+- Fixed Bug where non-GM users were able to open the campaign Manager.
+
+# v0.8.1
+## major
+
+## Minor
+- Fixed an error caused by some updates to DialogV2 that was preventing Party Resources to be defined.
+
+# v0.8.0
+## Major
+- Added list/deploy section for additional actors(intended for mounts/retainers) In Party Sheet
+- Added mount movement speed options.
+- Added toggle for "previously explored" movement speed.
+- Initial implementation of calendar integration. Currently supports foundry native time systems, may support other calendar API's as needed/explored in future. Change gives session/location notes actual timestamps rather then just "start of session day +x"
+
+### Time Integration Notes
+Our time integration maps directly to the official foundry time keeping system, which means any module that is following proper foundry guidelines(as of v13) Should be compatible. The following modules have been tested:
+- Mini calendar: Fully Compatible
+- Calendaria: Fully Compatible
+- Dolmenwood System Calendar: Pull Request for compatibility submitted for review
+- Season & Stars: Non Compatible
+- SimpleCalendar: Reborn: Non Compatible.
+- Simple Timekeeping: Unknown
+
+
+
+## Minor
+- Updated some dialogs to DialogV2
+- Moved the reset Campaign Overview Button to the Game Settings
+- Z-Index modifications for Campaign Overview Window to make it not forced at top level
+
+
+# v0.7.2
 
 ## Minor
 - Fixed a bug where the Campaign Overview window could accidently get stuck semi-off screen
 - Introduced un-keyed hotkey to reset Campaign Overview window position(in case previous fix isn't foolproof)
-- 
+- Performance Enhancements.
 
 # v0.7.0 -> v0.7.1
 
