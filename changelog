@@ -1,6 +1,7 @@
 # v0.10.0
 ## Minor
 - Fixed a bug with Per turn Encounter checks
+- Adjusted "Drag Token here" display for party management to make things a little more obvious.
 - Moving the party token on a tracked exploration scene now spends exploration movement for every party member, and is blocked once the slowest member runs out (the GM gets the usual Allow/Cancel override). The drag readout shows the party's remaining budget.
 - Party token merge now carries an active tracked light. When you merge and a member has a light tied to a tracker timer, that light moves onto the party token (if several members qualify, the GM is asked which one, or "None"). Unmerging restores every light to its original owner, and the timers keep counting the whole time.
 

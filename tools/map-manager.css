@@ -628,14 +628,6 @@
   justify-content: space-between;
 }
 
-.cm-pm-drop-hint {
-  font-size: 10px;
-  color: var(--cm-text-ghost);
-  font-style: italic;
-  text-transform: none;
-  letter-spacing: 0;
-}
-
 /* ── Selector row ── */
 .cm-pm-row {
   display: flex;
@@ -726,6 +718,20 @@
   border-radius: 5px;
   padding: 3px;
   transition: border-color 0.15s, background 0.15s;
+}
+/* Empty slot (members / party-token) — blue outline cue to drag an actor in.
+   The outline hugs the placeholder only, so it doesn't wrap the derived
+   resources panel that can sit below it in the party-token zone. The zone's
+   own border is hidden while empty; the drag-over rule below still wins. */
+.cm-pm-drop-zone:has(> .cm-pm-empty) {
+  border-color: transparent;
+  background: none;
+}
+.cm-pm-drop-zone > .cm-pm-empty {
+  border: 1px solid var(--cm-accent-blue);
+  border-radius: 5px;
+  background: var(--cm-tint-blue);
+  padding: 8px;
 }
 .cm-pm-drop-zone.cm-pm-drag-over {
   border-color: var(--cm-edge-555577);

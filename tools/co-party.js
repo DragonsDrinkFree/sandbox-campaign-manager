@@ -74,7 +74,6 @@ function _partyTabHTML() {
       <div class="cm-pm-section" id="cm-co-pm-members-section" style="display:none;">
         <div class="cm-pm-section-label">
           ${game.i18n.localize("CM.PartyManager.PartyMembers")}
-          <span class="cm-pm-drop-hint">${game.i18n.localize("CM.PartyManager.DropActorHint")}</span>
         </div>
         <div id="cm-co-pm-members" class="cm-pm-drop-zone">
           <div class="cm-pm-empty">${game.i18n.localize("CM.PartyManager.NoMembers")}</div>
@@ -85,7 +84,6 @@ function _partyTabHTML() {
       <div class="cm-pm-section" id="cm-co-pm-token-section" style="display:none;">
         <div class="cm-pm-section-label">
           ${game.i18n.localize("CM.PartyManager.PartyToken")}
-          <span class="cm-pm-drop-hint">${game.i18n.localize("CM.PartyManager.DropActorHint")}</span>
         </div>
         <div id="cm-co-pm-token-zone" class="cm-pm-drop-zone cm-pm-single-zone">
           <div class="cm-pm-empty">${game.i18n.localize("CM.PartyManager.NoPartyToken")}</div>
@@ -336,14 +334,9 @@ function _pmRenderToken() {
     if (computed != null) derived.push({ ...f, computed });
   }
 
-  if (!party?.partyTokenId && !derived.length) {
-    zone.innerHTML = `<div class="cm-pm-empty">${game.i18n.localize("CM.PartyManager.NoPartyToken")}</div>`;
-    return;
-  }
-
   let html = party?.partyTokenId
     ? _pmMemberRowHtml(party.partyTokenId, { trackedFields: [] }, "token", [], party.movementModes?.[party.partyTokenId] ?? "walking", null, null, party.exploredBonusActive ?? false)
-    : "";
+    : `<div class="cm-pm-empty">${game.i18n.localize("CM.PartyManager.NoPartyToken")}</div>`;
 
   if (derived.length) {
     const isTrackedExploration = getExplorationMovementType() === "tracked";
