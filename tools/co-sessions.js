@@ -17,6 +17,7 @@ import {
   getSessions, saveSessions, newSessionId, newNoteId,
   SESSION_STATUSES, formatSessionDelta, getSessionsForParty,
   getSessionById, completeSession, deleteSessionRecords,
+  patchArchivedSession,
 } from "./session-manager.js";
 
 // ── Sessions tab ──────────────────────────────────────────────────────────────
@@ -93,6 +94,9 @@ function _sessionsHTML() {
         <span id="cm-sess-completed-date" class="cm-sess-completed-date"></span>
         <button id="cm-sess-open-journal" class="cm-sess-icon-btn" title="Open in Journal" style="display:none;">
           <i class="fa-solid fa-book-open"></i> Open Journal
+        </button>
+        <button id="cm-sess-rename" class="cm-sess-icon-btn" title="${game.i18n.localize("CM.Sessions.RenameSession")}" style="display:none;">
+          <i class="fa-solid fa-pen"></i> ${game.i18n.localize("CM.Sessions.RenameButton")}
         </button>
       </div>
       <div class="cm-lv-journal-body" id="cm-sess-journal-body"></div>
@@ -188,6 +192,9 @@ function _bindSessionEvents(panel) {
     const doc = fromUuidSync(sess.journalPageUuid);
     if (doc) doc.sheet?.render(true);
   });
+
+  // Rename session (completed sessions)
+  panel.querySelector("#cm-sess-rename").addEventListener("click", () => _promptRenameSession(panel));
 
   // Note filter
   panel.querySelector("#cm-sess-note-filter").addEventListener("input", (e) => {
@@ -877,6 +884,58 @@ function _finishSession(panel) {
   });
 }
 
+function _promptRenameSession(panel) {
+  const sess = _getActiveSession();
+  if (!sess || sess.status !== "completed") return;
+
+  const done = new Promise((resolve) => {
+    new Dialog({
+      title: game.i18n.localize("CM.Sessions.RenameTitle"),
+      content: `<form style="padding:4px 0;">
+        <label style="display:block;margin-bottom:4px;font-size:12px;color:#ccc;">${game.i18n.localize("CM.Sessions.RenameLabel")}</label>
+        <input id="cm-sess-rename-val" type="text" style="width:100%;box-sizing:border-box;" value="${escAttr(sess.title)}" />
+      </form>`,
+      buttons: {
+        ok: {
+          icon: '<i class="fa-solid fa-pen"></i>',
+          label: game.i18n.localize("CM.Sessions.RenameButton"),
+          callback: (jqHtml) => resolve(jqHtml[0].querySelector("#cm-sess-rename-val")?.value.trim() ?? ""),
+        },
+        cancel: {
+          icon: '<i class="fa-solid fa-xmark"></i>',
+          label: game.i18n.localize("CM.Config.Cancel"),
+          callback: () => resolve(null),
+        },
+      },
+      default: "ok",
+    }, { classes: ["cm-config-dialog-app"], width: 360 }).render(true);
+  });
+
+  done.then(async (newTitle) => {
+    if (newTitle == null) return;                       // cancelled
+    const clean = newTitle || game.i18n.localize("CM.Sessions.DefaultTitle");
+    if (clean === sess.title) return;                   // no change
+
+    await patchArchivedSession(sess.id, { title: clean });
+
+    // Rename the linked journal page document, if any.
+    if (sess.journalPageUuid) {
+      const page = fromUuidSync(sess.journalPageUuid);
+      if (page) {
+        const pageName = sess.completedAt ? `${clean} (${sess.completedAt})` : clean;
+        try {
+          await page.update({ name: pageName });
+        } catch (err) {
+          console.error("SCM | Session journal page rename failed", err);
+          ui.notifications?.warn("Session renamed, but the journal page could not be updated.");
+        }
+      }
+    }
+
+    _refreshSessionList(panel);   // rebuilds dropdown + refreshes the detail pane
+  });
+}
+
 function _deleteSession(panel) {
   const sess = _getActiveSession();
   if (!sess) return;
@@ -1106,9 +1165,14 @@ function _formatRealDuration(startMs, endMs) {
 }
 
 async function _renderCompletedSession(panel, sess) {
-  const dateEl   = panel.querySelector("#cm-sess-completed-date");
-  const openBtn  = panel.querySelector("#cm-sess-open-journal");
-  const bodyEl   = panel.querySelector("#cm-sess-journal-body");
+  const dateEl    = panel.querySelector("#cm-sess-completed-date");
+  const openBtn   = panel.querySelector("#cm-sess-open-journal");
+  const renameBtn = panel.querySelector("#cm-sess-rename");
+  const bodyEl    = panel.querySelector("#cm-sess-journal-body");
+
+  // Rename is available for any completed session (renames the record even when
+  // no journal page is linked).
+  if (renameBtn) renameBtn.style.display = "";
 
   // Show date and duration in the bar
   if (dateEl) {

@@ -390,7 +390,11 @@
       "NotePlaceholder": "Write your session note here\u2026",
       "EditNote": "Edit note",
       "DeleteNote": "Delete note",
-      "DeltaTitle": "Time elapsed since session start"
+      "DeltaTitle": "Time elapsed since session start",
+      "RenameSession": "Rename Session",
+      "RenameTitle": "Rename Session",
+      "RenameLabel": "Session Title",
+      "RenameButton": "Rename"
     },
     "Onboarding": {
       "Title":                    "Welcome to the Sandbox Campaign Manager",

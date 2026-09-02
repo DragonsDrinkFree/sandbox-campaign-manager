@@ -91,6 +91,15 @@ export async function reopenSession(id, status = "active", patch = {}) {
   await saveArchivedSessions(archive);
 }
 
+/** Patch fields on a completed (archived) session record in place. */
+export async function patchArchivedSession(id, patch = {}) {
+  const archive = { ...getArchivedSessions() };
+  const cur = archive[id];
+  if (!cur) return;
+  archive[id] = { ...cur, ...patch };
+  await saveArchivedSessions(archive);
+}
+
 export function newSessionId() { return foundry.utils.randomID(8); }
 export function newNoteId()    { return foundry.utils.randomID(8); }
 
