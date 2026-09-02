@@ -104,14 +104,52 @@ function _lightAnimations() {
   }));
 }
 
-/** Apply a LightSpec to a TokenDocument. */
+/** Fallback coloration-technique list (indices match Foundry's core set) used
+ *  only if the shader class can't be reached. */
+const _COLORATION_FALLBACK = [
+  "Legacy", "Adaptive Luminance", "Adaptive Luminance (Sharpened)", "Distortion",
+  "Chroma", "Sunburst", "Light Dome", "Emanation", "Hexagonal Dome",
+  "Radial Rainbow", "Fairy Light", "Iridescent Field", "Radial Wave",
+  "Fog of War", "Bewitching Wave",
+].map((label, value) => ({ value, label }));
+
+/** Coloration-technique options for the light dialog, sourced from Foundry's
+ *  AdaptiveLightingShader when available, so labels/order track the core UI. */
+function _colorationTechniques() {
+  const cls = foundry.canvas?.rendering?.shaders?.AdaptiveLightingShader
+           ?? globalThis.AdaptiveLightingShader;
+  const map = cls?.SHADER_TECHNIQUES;
+  if (!map) return _COLORATION_FALLBACK;
+  const out = Object.values(map).map(t => ({
+    value: Number(t.id ?? t.value),
+    label: t.label ? game.i18n.localize(t.label) : String(t.id ?? t.value),
+  })).filter(t => Number.isFinite(t.value));
+  return out.length ? out : _COLORATION_FALLBACK;
+}
+
+/** Apply a LightSpec to a TokenDocument. Absent keys fall back to Foundry's own
+ *  LightData defaults, so partial / legacy specs stay well-formed. */
 async function _applyLight(tokenDoc, spec) {
   await tokenDoc.update({ light: {
-    bright:    Number(spec.bright) || 0,
-    dim:       Number(spec.dim)    || 0,
-    angle:     Number(spec.angle)  || 360,
-    color:     spec.color || null,
-    animation: { type: spec.animation || null },
+    bright:      Number(spec.bright) || 0,
+    dim:         Number(spec.dim)    || 0,
+    angle:       Number(spec.angle)  || 360,
+    color:       spec.color || null,
+    alpha:       Number(spec.alpha ?? 0.5),
+    priority:    Math.round(Number(spec.priority) || 0),
+    negative:    !!spec.negative,
+    coloration:  Number(spec.coloration ?? 1),
+    luminosity:  Number(spec.luminosity  ?? 0.5),
+    attenuation: Number(spec.attenuation ?? 0.5),
+    saturation:  Number(spec.saturation  ?? 0),
+    contrast:    Number(spec.contrast    ?? 0),
+    shadows:     Number(spec.shadows     ?? 0),
+    animation: {
+      type:      spec.animation || null,
+      speed:     Math.round(Number(spec.animSpeed     ?? 5)),
+      intensity: Math.round(Number(spec.animIntensity ?? 5)),
+      reverse:   !!spec.animReverse,
+    },
   } });
 }
 
@@ -335,11 +373,23 @@ export async function createTimer({ name, duration, type = "basic", light, token
         paused:   false,
         type:     "light",
         light: {
-          bright:    Number(light?.bright) || 0,
-          dim:       Number(light?.dim)    || 0,
-          angle:     Number(light?.angle)  || 360,
-          color:     light?.color || "#ffffff",
-          animation: light?.animation || "",
+          bright:      Number(light?.bright) || 0,
+          dim:         Number(light?.dim)    || 0,
+          angle:       Number(light?.angle)  || 360,
+          color:       light?.color || "#ffffff",
+          animation:   light?.animation || "",
+          alpha:       Number(light?.alpha ?? 0.5),
+          priority:    Math.round(Number(light?.priority) || 0),
+          negative:    !!light?.negative,
+          coloration:  Number(light?.coloration ?? 1),
+          luminosity:  Number(light?.luminosity  ?? 0.5),
+          attenuation: Number(light?.attenuation ?? 0.5),
+          saturation:  Number(light?.saturation  ?? 0),
+          contrast:    Number(light?.contrast    ?? 0),
+          shadows:     Number(light?.shadows     ?? 0),
+          animSpeed:     Math.round(Number(light?.animSpeed     ?? 5)),
+          animIntensity: Math.round(Number(light?.animIntensity ?? 5)),
+          animReverse:   !!light?.animReverse,
           tokenId:   td.id,
           sceneId:   td.parent.id,
           prevLight: prev,
@@ -607,11 +657,15 @@ export function renderTimersPane(rootEl) {
  */
 function _openTimerDialog({ mode = "createTimer", preset = null } = {}) {
   const isEdit = mode === "editPreset";
-  const init = preset ?? {
-    name: "", duration: 6, type: "basic",
-    light: { bright: 10, dim: 30, angle: 360, animation: "", color: "#ffaa44" },
+  const LIGHT_DEFAULTS = {
+    bright: 10, dim: 30, angle: 360, animation: "", color: "#ffaa44",
+    alpha: 0.5, priority: 0, negative: false,
+    coloration: 1, luminosity: 0.5, attenuation: 0.5,
+    saturation: 0, contrast: 0, shadows: 0,
+    animSpeed: 5, animIntensity: 5, animReverse: false,
   };
-  const initLight = init.light ?? { bright: 10, dim: 30, angle: 360, animation: "", color: "#ffaa44" };
+  const init = preset ?? { name: "", duration: 6, type: "basic", light: { ...LIGHT_DEFAULTS } };
+  const initLight = { ...LIGHT_DEFAULTS, ...(init.light ?? {}) };
 
   const nameLabel = game.i18n.localize("CM.CampaignOverview.TimerName");
   const durLabel  = game.i18n.localize("CM.CampaignOverview.TimerDuration");
@@ -625,6 +679,23 @@ function _openTimerDialog({ mode = "createTimer", preset = null } = {}) {
     .sort((a, b) => a.label.localeCompare(b.label))
     .map(a => `<option value="${escAttr(a.id)}" ${a.id === initLight.animation ? "selected" : ""}>${escHtml(a.label)}</option>`)
     .join("");
+
+  const initColoration = Number(initLight.coloration ?? 1);
+  const colorationOptions = _colorationTechniques()
+    .map(c => `<option value="${c.value}" ${c.value === initColoration ? "selected" : ""}>${escHtml(c.label)}</option>`)
+    .join("");
+
+  // range row: <label> + slider + live numeric readout. `field` is both the
+  // initLight key and the element id suffix (id = "cm-tm-dlg-<field>").
+  const rangeRow = (field, labelKey, min, max, step) => {
+    const v = Number(initLight[field] ?? min);
+    return `
+        <div class="cm-tm-dlg-row">
+          <label>${escHtml(game.i18n.localize("CM.CampaignOverview." + labelKey))}</label>
+          <input type="range" id="cm-tm-dlg-${field}" min="${min}" max="${max}" step="${step}" value="${v}">
+          <span class="cm-tm-dlg-val">${v}</span>
+        </div>`;
+  };
 
   const lightShown = init.type === "light";
 
@@ -663,15 +734,51 @@ function _openTimerDialog({ mode = "createTimer", preset = null } = {}) {
           <input type="number" id="cm-tm-dlg-angle" min="1" max="360" value="${Number(initLight.angle) || 360}">
         </div>
         <div class="cm-tm-dlg-row">
-          <label>${escHtml(game.i18n.localize("CM.CampaignOverview.LightAnimation"))}</label>
-          <select id="cm-tm-dlg-anim">
-            <option value="" ${!initLight.animation ? "selected" : ""}>${escHtml(noneLabel)}</option>
-            ${animOptions}
-          </select>
-        </div>
-        <div class="cm-tm-dlg-row">
           <label>${escHtml(game.i18n.localize("CM.CampaignOverview.LightColor"))}</label>
           <input type="color" id="cm-tm-dlg-color" value="${escAttr(initLight.color || "#ffaa44")}">
+        </div>
+        ${rangeRow("alpha", "LightColorIntensity", 0, 1, 0.05)}
+        <div class="cm-tm-dlg-row">
+          <label>${escHtml(game.i18n.localize("CM.CampaignOverview.LightPriority"))}</label>
+          <input type="number" id="cm-tm-dlg-priority" min="0" step="1" value="${Math.round(Number(initLight.priority) || 0)}">
+        </div>
+        <div class="cm-tm-dlg-row">
+          <label>${escHtml(game.i18n.localize("CM.CampaignOverview.LightDarknessSource"))}</label>
+          <input type="checkbox" id="cm-tm-dlg-negative" ${initLight.negative ? "checked" : ""}>
+        </div>
+        <div class="cm-tm-dlg-adv-header" data-target="cm-tm-dlg-anim-adv">
+          <i class="fa-solid fa-chevron-right"></i>
+          <span>${escHtml(game.i18n.localize("CM.CampaignOverview.LightAnimation"))}</span>
+        </div>
+        <div class="cm-tm-dlg-anim-adv" id="cm-tm-dlg-anim-adv" style="display:none">
+          <div class="cm-tm-dlg-row">
+            <label>${escHtml(game.i18n.localize("CM.CampaignOverview.LightAnimationType"))}</label>
+            <select id="cm-tm-dlg-anim">
+              <option value="" ${!initLight.animation ? "selected" : ""}>${escHtml(noneLabel)}</option>
+              ${animOptions}
+            </select>
+          </div>
+          ${rangeRow("animSpeed", "LightAnimationSpeed", 0, 10, 1)}
+          ${rangeRow("animIntensity", "LightAnimationIntensity", 0, 10, 1)}
+          <div class="cm-tm-dlg-row">
+            <label>${escHtml(game.i18n.localize("CM.CampaignOverview.LightAnimationReverse"))}</label>
+            <input type="checkbox" id="cm-tm-dlg-animReverse" ${initLight.animReverse ? "checked" : ""}>
+          </div>
+        </div>
+        <div class="cm-tm-dlg-adv-header" data-target="cm-tm-dlg-adv">
+          <i class="fa-solid fa-chevron-right"></i>
+          <span>${escHtml(game.i18n.localize("CM.CampaignOverview.LightAdvanced"))}</span>
+        </div>
+        <div class="cm-tm-dlg-adv" id="cm-tm-dlg-adv" style="display:none">
+          <div class="cm-tm-dlg-row">
+            <label>${escHtml(game.i18n.localize("CM.CampaignOverview.LightColoration"))}</label>
+            <select id="cm-tm-dlg-coloration">${colorationOptions}</select>
+          </div>
+          ${rangeRow("luminosity", "LightLuminosity", -1, 1, 0.05)}
+          ${rangeRow("attenuation", "LightAttenuation", 0, 1, 0.05)}
+          ${rangeRow("saturation", "LightSaturation", -1, 1, 0.05)}
+          ${rangeRow("contrast", "LightContrast", -1, 1, 0.05)}
+          ${rangeRow("shadows", "LightShadows", 0, 1, 0.05)}
         </div>
       </div>
 
@@ -698,12 +805,28 @@ function _openTimerDialog({ mode = "createTimer", preset = null } = {}) {
           const type     = el.querySelector("#cm-tm-dlg-type")?.value ?? "basic";
           const name     = el.querySelector("#cm-tm-dlg-name")?.value ?? "";
           const duration = parseInt(el.querySelector("#cm-tm-dlg-duration")?.value) || 1;
+          const num = (sel, dflt) => {
+            const v = parseFloat(el.querySelector(sel)?.value);
+            return Number.isFinite(v) ? v : dflt;
+          };
           const light = (type === "light") ? {
             bright:    parseInt(el.querySelector("#cm-tm-dlg-bright")?.value) || 0,
             dim:       parseInt(el.querySelector("#cm-tm-dlg-dim")?.value)    || 0,
             angle:     parseInt(el.querySelector("#cm-tm-dlg-angle")?.value)  || 360,
             animation: el.querySelector("#cm-tm-dlg-anim")?.value ?? "",
             color:     el.querySelector("#cm-tm-dlg-color")?.value ?? "#ffaa44",
+            alpha:       num("#cm-tm-dlg-alpha", 0.5),
+            priority:    Math.round(num("#cm-tm-dlg-priority", 0)),
+            negative:    !!el.querySelector("#cm-tm-dlg-negative")?.checked,
+            coloration:  Math.round(num("#cm-tm-dlg-coloration", 1)),
+            luminosity:  num("#cm-tm-dlg-luminosity",  0.5),
+            attenuation: num("#cm-tm-dlg-attenuation", 0.5),
+            saturation:  num("#cm-tm-dlg-saturation",  0),
+            contrast:    num("#cm-tm-dlg-contrast",    0),
+            shadows:     num("#cm-tm-dlg-shadows",     0),
+            animSpeed:     Math.round(num("#cm-tm-dlg-animSpeed",     5)),
+            animIntensity: Math.round(num("#cm-tm-dlg-animIntensity", 5)),
+            animReverse:   !!el.querySelector("#cm-tm-dlg-animReverse")?.checked,
           } : undefined;
 
           if (isEdit) {
@@ -732,12 +855,35 @@ function _openTimerDialog({ mode = "createTimer", preset = null } = {}) {
       const el      = html[0] ?? html;
       const typeSel = el.querySelector("#cm-tm-dlg-type");
       const lightEl = el.querySelector(".cm-tm-dlg-light");
+      // Foundry Dialog locks its height to the initial content; re-fit after any
+      // show/hide so freshly-revealed fields aren't clipped at the bottom.
+      const refit = () => dlg.setPosition({ height: "auto" });
+
       typeSel?.addEventListener("change", () => {
         lightEl.style.display = typeSel.value === "light" ? "" : "none";
-        // Foundry Dialog locks its height to the initial content; re-fit so
-        // the freshly-revealed Light fields aren't clipped at the bottom.
-        dlg.setPosition({ height: "auto" });
+        refit();
       });
+
+      // Collapsible sub-sections: the animation-detail chevron and the
+      // "Advanced" header each toggle the block named by their data-target.
+      for (const toggle of el.querySelectorAll("[data-target]")) {
+        toggle.addEventListener("click", () => {
+          const block = el.querySelector("#" + toggle.dataset.target);
+          if (!block) return;
+          const open = block.style.display === "none";
+          block.style.display = open ? "" : "none";
+          toggle.classList.toggle("is-open", open);
+          refit();
+        });
+      }
+
+      // Live numeric readout beside each slider.
+      for (const slider of el.querySelectorAll('.cm-tm-dlg-row input[type="range"]')) {
+        slider.addEventListener("input", () => {
+          const out = slider.parentElement.querySelector(".cm-tm-dlg-val");
+          if (out) out.textContent = slider.value;
+        });
+      }
     },
   }, { classes: ["cm-config-dialog-app"], width: 360 });
   dlg.render(true);

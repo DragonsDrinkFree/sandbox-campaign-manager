@@ -486,6 +486,39 @@
 .cm-tm-dlg-preset label { width: auto; }
 .cm-tm-dlg-preset input { flex: 0 0 auto; }
 
+/* Expanded light options: sliders + collapsible sub-sections */
+.cm-tm-dlg-row input[type="range"] { flex: 1; }
+.cm-tm-dlg-row input[type="checkbox"] { flex: 0 0 auto; margin-right: auto; }
+.cm-tm-dlg-val {
+  flex: 0 0 34px;
+  text-align: right;
+  font-size: 11px;
+  color: var(--cm-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.cm-tm-dlg-adv-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--cm-border-faint);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--cm-text-dim);
+  cursor: pointer;
+}
+.cm-tm-dlg-adv-header:hover      { color: var(--cm-text-muted); }
+.cm-tm-dlg-adv-header i          { transition: transform 0.15s ease; }
+.cm-tm-dlg-adv-header.is-open i  { transform: rotate(90deg); }
+.cm-tm-dlg-anim-adv,
+.cm-tm-dlg-adv {
+  padding-left: 10px;
+  margin: 4px 0;
+  border-left: 1px solid var(--cm-border-faint);
+}
+
 /* Header buttons (Presets + New Timer) */
 .cm-tm-header-btns { display: flex; gap: 6px; }
 .cm-tm-presets {

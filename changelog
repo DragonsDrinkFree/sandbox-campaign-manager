@@ -1,5 +1,6 @@
 # v0.10.0
 ## Minor
+- Expanded Light Timer options to include more foundry options as part of the setup.
 - Added rename button for completed sessions.
 - Fixed a bug with Per turn Encounter checks
 - Adjusted "Drag Token here" display for party management to make things a little more obvious.
