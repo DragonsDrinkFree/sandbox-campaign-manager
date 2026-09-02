@@ -23,6 +23,7 @@ import {
   getResolvedExplorationConfig, getZones, getRooms,
   getExplorationMovementType,
   getPartyExplorationStats,
+  getPartyTokenExplBudget,
   clearExplorationMovementCache,
   resolveExplMax,
   setExplMovementEntry,
@@ -517,7 +518,8 @@ Hooks.on("refreshToken", (token) => {
   const actor = original.document?.actor;
   if (!actor) return;
 
-  if (!_resolveTrackedParty(actor)) return;
+  const party = _resolveTrackedParty(actor);
+  if (!party) return;
 
   const gs   = canvas.grid.size;
   const w    = token.document.width  * gs;
@@ -552,6 +554,12 @@ Hooks.on("refreshToken", (token) => {
     budgetMax       = rawMax > 0 ? rawMax : null;
     budgetRemaining = budgetMax;   // no "used" tracking in combat mode
     wouldExceed     = false;
+  } else if (party.partyTokenId === actor.id) {
+    // Party token: HUD reflects the whole-party budget (slowest member's remaining).
+    const b = getPartyTokenExplBudget(party);
+    budgetMax       = b.max > 0 ? b.max : null;
+    budgetRemaining = budgetMax !== null ? (b.remaining - dist) : null;
+    wouldExceed     = budgetMax !== null && dist > b.remaining;
   } else {
     const entry   = resolveExplMax(actor.id);
     budgetMax       = entry.max > 0 ? entry.max : null;
@@ -1039,18 +1047,32 @@ Hooks.on("preUpdateToken", (tokenDoc, changes) => {
         const entry   = resolveExplMax(actor.id);
         const newUsed = entry.used + dist;
 
-        // Individual cap (hard block): always cancel; only GM sees the Allow/Cancel prompt.
+        // The party token is gated on the whole party: it can only travel as far
+        // as its most-constrained member (smallest remaining). Everyone else is
+        // gated on their own budget.
+        const isPartyToken = party.partyTokenId === actor.id;
+        const budget       = isPartyToken ? getPartyTokenExplBudget(party) : null;
+        const overBudget   = isPartyToken
+          ? (budget.max > 0 && dist > budget.remaining)
+          : (entry.max  > 0 && newUsed > entry.max);
+
+        // Hard block: always cancel; only GM sees the Allow/Cancel prompt.
         // Players are silently blocked — they never get the override option.
-        if (entry.max > 0 && newUsed > entry.max) {
+        if (overBudget) {
           if (game.user.isGM) {
             const label     = game.i18n.localize("CM.ExplorationMovement.WarningTitle");
-            const remaining = fmtExplDist(Math.max(0, entry.max - entry.used));
+            const remaining = fmtExplDist(isPartyToken
+              ? budget.remaining
+              : Math.max(0, entry.max - entry.used));
+            const tokLabel  = isPartyToken
+              ? game.i18n.format("CM.ExplorationMovement.PartyTokenLimitedBy", { name: budget.limiting })
+              : tokenDoc.name;
             const key       = foundry.utils.randomID(8);
             _explPendingMoves.set(key, { tokenId: tokenDoc.id, changes: { x: changes.x, y: changes.y } });
             ChatMessage.create({
               content: `<div style="border:1px solid #a06020;border-radius:6px;padding:6px 10px;background:#1a1000;font-size:12px;line-height:1.8;color:#aaa;">
                 <b style="color:#e8a040;">${label}</b>
-                <div><span style="color:#666;">${game.i18n.localize("CM.Movement.Token")}</span> ${tokenDoc.name}
+                <div><span style="color:#666;">${game.i18n.localize("CM.Movement.Token")}</span> ${tokLabel}
                   &nbsp;·&nbsp; <span style="color:#666;">${game.i18n.localize("CM.Movement.Cost")}</span> <b style="color:#ccc;">${fmtExplDist(dist)}</b>
                   &nbsp;·&nbsp; <span style="color:#666;">${game.i18n.localize("CM.Movement.Remaining")}</span> <b style="color:#ccc;">${remaining}</b>
                 </div>
@@ -1199,10 +1221,12 @@ Hooks.on("updateToken", async (tokenDoc, changes) => {
     const party = _resolveTrackedParty(actor);
     if (party) {
       if (dist > 0) {
-        deductExplMovement(actor.id, dist);
-        // If party token moved, deduct from all members too
         if (party.partyTokenId === actor.id) {
+          // Party-token move charges every member; the party-token actor itself
+          // has no real budget (clamp is skipped there) so don't accumulate on it.
           for (const memberId of party.members ?? []) deductExplMovement(memberId, dist);
+        } else {
+          deductExplMovement(actor.id, dist);
         }
         Hooks.callAll("cm:explorationMovementChanged");
         _hideMvHud();

@@ -346,6 +346,21 @@ export function getPartyExplorationStats(party) {
   return { max: partyMax, used: partyUsed, remaining, mode, members };
 }
 
+/**
+ * Party-token exploration budget: the party moves only as far as its most
+ * constrained member. Smallest per-member remaining across members that have a
+ * configured exploration speed, plus that member's max and name.
+ * { remaining: Infinity, max: 0, limiting: null } when no member has a speed
+ * configured (→ no gate, same as an unconfigured individual token).
+ */
+export function getPartyTokenExplBudget(party) {
+  const capped = getPartyExplorationStats(party).members.filter(m => m.max > 0);
+  if (!capped.length) return { remaining: Infinity, max: 0, limiting: null };
+  let lim = capped[0];
+  for (const m of capped) if ((m.max - m.used) < (lim.max - lim.used)) lim = m;
+  return { remaining: Math.max(0, lim.max - lim.used), max: lim.max, limiting: lim.name };
+}
+
 export async function syncExplorationTurnStart() {
   if (!game.user.isGM) return;
   if (!game.ready) return;   // world-level settings writes are not allowed before ready

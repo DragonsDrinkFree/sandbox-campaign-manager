@@ -366,7 +366,8 @@
     "ExplorationMovement": {
       "PartyWarning": "Your speed exceeds the party's. If you continue you will leave them behind.",
       "ResetLabel": "Exploration turn reset — movement refreshed.",
-      "WarningTitle": "⚠️ Movement Exceeds Exploration Budget"
+      "WarningTitle": "⚠️ Movement Exceeds Exploration Budget",
+      "PartyTokenLimitedBy": "Party token (limited by {name})"
     },
     "Sessions": {
       "AddSession": "Add Session",
