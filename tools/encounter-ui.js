@@ -47,8 +47,20 @@ export function migrateEncounterEntry(enc) {
     keyword:   enc.keyword   ?? "",
     ...(enc.override      !== undefined ? { override:      enc.override }      : {}),
     ...(enc.inheritedFrom !== undefined ? { inheritedFrom: enc.inheritedFrom } : {}),
-    ...(enc.frequency     !== undefined ? { frequency:     enc.frequency }     : {}),
+    // `frequency` is the numeric "every N turns" multiplier. In legacy blobs the
+    // same key held the string trigger ("daily"/"turn"/…), which is what
+    // eventType is derived from above — so only carry it forward when it is a
+    // usable number, otherwise the roller's `currentTurn % freq` goes NaN.
+    ...(_numericFrequency(enc.frequency) !== null
+          ? { frequency: _numericFrequency(enc.frequency) } : {}),
   };
+}
+
+/** Returns enc.frequency as a positive number, or null if it isn't one. */
+function _numericFrequency(value) {
+  if (value === undefined || value === null || value === "") return null;
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? n : null;
 }
 
 export function migrateEncounterArray(arr) {

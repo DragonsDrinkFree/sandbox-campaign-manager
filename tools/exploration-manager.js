@@ -140,7 +140,10 @@ async function _saveExplConfig(cfg) { return _setFlag("explorationConfig", cfg);
 /** Migrate + tag every entry with the level it came from. */
 function _encsFrom(cfg, level) {
   const arr = migrateEncounterArray(cfg?.encounters ?? []);
-  return arr.map(e => ({ ...e, inheritedFrom: e.inheritedFrom ?? level, frequency: e.eventType }));
+  // Do NOT alias `frequency` to eventType here — `frequency` is the numeric
+  // "every N turns" multiplier the per-turn roller reads. Overwriting it with
+  // the string made `currentTurn % freq` NaN, so per-turn never fired.
+  return arr.map(e => ({ ...e, inheritedFrom: e.inheritedFrom ?? level }));
 }
 
 function _findPrimary(encounters = []) {

@@ -19,6 +19,7 @@ import {
   getPartyExplorationStats, getExplorationMovementType, isInCombatMode, invalidateExplMax,
   getExplMovementEntry, setExplMovementEntry, fmtExplDist,
 } from "./exploration-manager.js";
+import { transferLightTimersOnMerge, restoreLightTimersOnUnmerge } from "./co-timers.js";
 
 // ── Party tab ─────────────────────────────────────────────────────────────────
 
@@ -727,6 +728,10 @@ async function _pmUnmerge() {
   if (tokenDatas.length) {
     await canvas.scene.createEmbeddedDocuments("Token", tokenDatas);
   }
+
+  // Re-bind any light timers that were carried on the party token / parked
+  // during the merge, and re-light their owners' fresh tokens.
+  await restoreLightTimersOnUnmerge(canvas.scene.id);
 }
 
 // ── Merge (individual member tokens → party token) ───────────────────────────
@@ -811,6 +816,9 @@ async function _pmMerge() {
     .filter(Boolean);
   if (!memberTokenDocs.length) return;
 
+  // Snapshot token→actor before deletion so light timers can be re-bound on unmerge.
+  const memberInfos = memberTokenDocs.map(t => ({ tokenId: t.id, actorId: t.actorId }));
+
   // Determine where to place the party token
   const placeOffset = _computeMergePlacement(party, memberTokenDocs);
 
@@ -828,7 +836,11 @@ async function _pmMerge() {
   const center = canvas.grid.getCenterPoint(placeOffset);
   td.x = center.x - (td.width  * gs / 2);
   td.y = center.y - (td.height * gs / 2);
-  await canvas.scene.createEmbeddedDocuments("Token", [td]);
+  const [partyTokenDoc] = await canvas.scene.createEmbeddedDocuments("Token", [td]);
+
+  // Carry an active timer-tracked light from a member onto the party token
+  // (GM chooses which when several qualify); the rest are parked until unmerge.
+  await transferLightTimersOnMerge(memberInfos, partyTokenDoc);
 }
 
 // ── Party CRUD ────────────────────────────────────────────────────────────────

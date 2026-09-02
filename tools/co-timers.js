@@ -127,6 +127,171 @@ async function _restoreLight(timer) {
   }
 }
 
+// ── Party-token merge: carry timer-tracked light across merge / unmerge ───────
+// The party-token feature (co-party.js) deletes member tokens on merge and
+// rebuilds them from prototype on unmerge, so a light timer bound to a member
+// token would be orphaned. These helpers move an active light onto the party
+// token for the duration of the merge and re-bind everything on unmerge. Timers
+// keep counting throughout (the endsAt model needs no token).
+
+/**
+ * Active ("light", running, not yet cleaned up, not expired) timers currently
+ * bound to any of the given token ids on the given scene. Pure query.
+ */
+export function getActiveLightTimersForTokens(tokenIds, sceneId) {
+  const ids = new Set(tokenIds);
+  return getTimers().filter(t =>
+    t.type === "light" && !t.paused && !t.cleanedUp &&
+    t.light?.sceneId === sceneId &&
+    ids.has(t.light?.tokenId) &&
+    !isExpired(t));
+}
+
+/**
+ * GM prompt: which candidate light should the party token show while merged?
+ * Modeled on encounter-manager.js `_showTableChoiceDialog`. Resolves to the
+ * chosen timer id, or null for "None" / Cancel / close.
+ */
+function _promptMergeLightChoice(timers) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const _resolve = (val) => { if (!settled) { settled = true; resolve(val); } };
+
+    const rows = timers.map((t, i) => {
+      const turns = game.i18n.format("CM.CampaignOverview.MergeLightTurns", { n: remainingTurns(t) });
+      return `<button class="cm-tcd-pick" data-idx="${i}" type="button">
+        <i class="fa-solid fa-lightbulb"></i>
+        <span class="cm-tcd-pick-label">${escHtml(t.name)} (${escHtml(turns)})</span>
+      </button>`;
+    }).join("");
+
+    const noneRow = `<button class="cm-tcd-pick" data-choice="none" type="button">
+      <i class="fa-solid fa-ban"></i>
+      <span class="cm-tcd-pick-label">${escHtml(game.i18n.localize("CM.CampaignOverview.MergeLightNone"))}</span>
+    </button>`;
+
+    const DialogV2 = foundry.applications.api.DialogV2;
+    const dlg = new DialogV2({
+      window: { title: game.i18n.localize("CM.CampaignOverview.MergeLightChoiceTitle") },
+      content: `
+        <div class="cm-table-choice-dialog">
+          <p class="cm-tcd-context">${escHtml(game.i18n.localize("CM.CampaignOverview.MergeLightChoiceHint"))}</p>
+          <div class="cm-tcd-list">${rows}${noneRow}</div>
+        </div>`,
+      buttons: [{
+        action: "cancel",
+        icon: "fa-solid fa-times",
+        label: game.i18n.localize("CM.CampaignOverview.MergeLightCancel"),
+        default: true,
+        callback: () => null,
+      }],
+      submit: () => _resolve(null),
+      close:  () => _resolve(null),
+    });
+
+    const hookId = Hooks.on("renderDialogV2", (app, html) => {
+      if (app !== dlg) return;
+      Hooks.off("renderDialogV2", hookId);
+      const el = html instanceof HTMLElement ? html : html[0];
+      el?.querySelectorAll(".cm-tcd-pick").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          if (btn.dataset.choice === "none") _resolve(null);
+          else _resolve(timers[parseInt(btn.dataset.idx)]?.id ?? null);
+          dlg.close();
+        });
+      });
+    });
+
+    dlg.render({ force: true });
+  });
+}
+
+/**
+ * Called from party-token merge, after the party token has been created and the
+ * member tokens deleted. Moves one member's tracked light onto the party token
+ * (the GM picks when several qualify) and tags every candidate timer with a
+ * `light.mergedFrom` marker so unmerge can re-bind it to the member's fresh token.
+ *
+ * @param {{tokenId:string, actorId:string}[]} memberTokenInfos  members that were merged
+ * @param {TokenDocument} partyTokenDoc                           the freshly-created party token
+ */
+export async function transferLightTimersOnMerge(memberTokenInfos, partyTokenDoc) {
+  if (!_isActiveGM() || !partyTokenDoc) return;
+  const sceneId      = partyTokenDoc.parent.id;
+  const actorByToken = new Map((memberTokenInfos ?? []).map(m => [m.tokenId, m.actorId]));
+  const cands        = getActiveLightTimersForTokens([...actorByToken.keys()], sceneId);
+  if (!cands.length) return;
+
+  let chosenId;
+  if (cands.length === 1) {
+    chosenId = cands[0].id;
+    ui.notifications.info(game.i18n.format("CM.CampaignOverview.MergeLightMoved", { name: cands[0].name }));
+  } else {
+    chosenId = await _promptMergeLightChoice(cands);
+  }
+
+  // The party token's own light is the restore target for whichever timer we
+  // move onto it (so an expiry-while-merged puts the party token back to normal).
+  const partyPrev = foundry.utils.deepClone(partyTokenDoc.light?.toObject?.() ?? partyTokenDoc.light ?? {});
+  const candIds   = new Set(cands.map(c => c.id));
+
+  const arr = getTimers().map((t) => {
+    if (!candIds.has(t.id)) return t;
+    const mergedFrom = {
+      actorId:     actorByToken.get(t.light.tokenId) ?? null,
+      fromTokenId: t.light.tokenId,
+      fromSceneId: t.light.sceneId,
+    };
+    if (t.id === chosenId) {
+      return { ...t, light: { ...t.light, mergedFrom, prevLight: partyPrev,
+        tokenId: partyTokenDoc.id, sceneId } };
+    }
+    // Not shown on the party token — park it (null token) until unmerge.
+    return { ...t, light: { ...t.light, mergedFrom, detached: true, tokenId: null } };
+  });
+  await _save(arr);
+
+  if (chosenId) {
+    const chosen = arr.find(t => t.id === chosenId);
+    if (chosen) await _applyLight(partyTokenDoc, chosen.light);
+  }
+}
+
+/**
+ * Called from party-token unmerge, after the member tokens have been recreated.
+ * Re-binds every `mergedFrom`-tagged light timer to its owner's fresh token and
+ * re-applies the light — unless the timer expired while merged, in which case it
+ * just clears the marker (the torch already burned out).
+ */
+export async function restoreLightTimersOnUnmerge(sceneId) {
+  if (!_isActiveGM()) return;
+  const scene = game.scenes.get(sceneId);
+  if (!scene) return;
+
+  let changed = false;
+  const arr   = [];
+  for (const t of getTimers()) {
+    const mf = t.light?.mergedFrom;
+    if (!mf) { arr.push(t); continue; }
+    changed = true;
+
+    const light = { ...t.light };
+    delete light.mergedFrom;
+    delete light.detached;
+
+    const newTd = mf.actorId ? scene.tokens.find(td => td.actorId === mf.actorId) : null;
+    light.sceneId = sceneId;
+    light.tokenId = newTd?.id ?? null;
+
+    if (newTd && !t.cleanedUp) {
+      light.prevLight = foundry.utils.deepClone(newTd.light?.toObject?.() ?? newTd.light ?? {});
+      await _applyLight(newTd, light);
+    }
+    arr.push({ ...t, light });
+  }
+  if (changed) await _save(arr);
+}
+
 // ── CRUD (GM-gated) ───────────────────────────────────────────────────────────
 
 /**

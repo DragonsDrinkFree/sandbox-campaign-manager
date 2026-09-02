@@ -172,14 +172,20 @@ Returns the fully resolved encounter and tag configuration for hex `(i, j)`, mer
 **EncounterEntry shape:**
 ```js
 {
-  uuid:          string,         // RollTable or Macro UUID
+  uuid:          string,         // RollTable or Macro UUID (tableType "single")
+  uuids:         string[],       // RollTable/Macro UUIDs (tableType "list")
   tableType:     "single" | "list",
-  eventType:     "daily" | "entering" | "leaving",
+  eventType:     "manual" | "daily" | "turn" | "entering" | "leaving" | "subtable",
+                                 // "manual" fires only from the Encounters canvas
+                                 // tool; "turn" is exploration scenes only
   primary:       boolean,
   die:           string,         // e.g. "1d20", empty = auto-trigger
   threshold:     string,         // e.g. "18-20", "20", empty = any
   checkHour:     number,         // hour-of-day for daily checks
-  frequency:     string,         // alias for eventType (for compatibility)
+  frequency:     number,         // eventType "turn": roll every Nth turn (default 1).
+                                 // Legacy blobs held the string trigger here;
+                                 // migrateEncounterEntry discards non-numeric values.
+  color:         string,         // eventType "turn": turn-tracker highlight color
   inheritedFrom: string,         // source level name for display
 }
 ```

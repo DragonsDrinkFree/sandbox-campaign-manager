@@ -414,7 +414,17 @@ export function startEncounterWatcher(deps) {
     const prevTime       = worldTime - delta;
 
     const turnCrossed  = _crossedTurnTime(prevTime, worldTime, secsPerTurn);
-    const currentTurn  = Math.floor(worldTime / secsPerTurn);
+    // Turn-of-day (1-based), matching _trackerState in campaign-overview.js so
+    // the cells the tracker highlights are exactly the turns that roll. An
+    // "every N turns" encounter hits turns N, 2N, 3N… of the day. At an exact
+    // day rollover the raw value is 0, but that instant is the *last* turn of
+    // the outgoing day — so it counts as turnsPerDay, not 0. Otherwise every
+    // frequency would fire at midnight (0 % N === 0) even when N doesn't
+    // divide the day, which the tracker never highlights.
+    const turnsPerDay  = Math.max(1, Math.floor(secsPerDay / secsPerTurn));
+    const rawTurnOfDay = Math.floor(
+      (((worldTime % secsPerDay) + secsPerDay) % secsPerDay) / secsPerTurn);
+    const turnOfDay    = rawTurnOfDay === 0 ? turnsPerDay : rawTurnOfDay;
     const isExploration = deps.getSceneSettings?.()?.sceneType === "exploration";
 
     // Tracker is now world-time-derived; we just notify listeners on each turn
@@ -449,8 +459,10 @@ export function startEncounterWatcher(deps) {
         }
       } else if (ev === "turn") {
         if (turnCrossed) {
-          const freq = enc.frequency ?? 1;
-          if (currentTurn % freq === 0) {
+          // `||` not `??` — legacy blobs and the duplicate migrator in
+          // map-manager.js can still hand us a string or 0 here.
+          const freq = Number(enc.frequency) || 1;
+          if (turnOfDay % freq === 0) {
             await rollEncounterCheck(enc, ctx, resolved.subtables ?? []);
           }
         }

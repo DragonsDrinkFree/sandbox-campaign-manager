@@ -210,7 +210,7 @@ function _buildRawContext() {
   const primariesAndSecondaries = (cfg, level) =>
     migrateEncounterArray(cfg?.encounters ?? [])
       .filter(e => e.eventType !== "subtable")
-      .map(e => ({ ...e, inheritedFrom: e.inheritedFrom ?? level, frequency: e.eventType }))
+      .map(e => ({ ...e, inheritedFrom: e.inheritedFrom ?? level }))
       // Sorted per group, not on allEntries — the flat array below is built from
       // these same arrays, so the data-entry indices stay aligned with the render.
       .sort(_manualFirst);

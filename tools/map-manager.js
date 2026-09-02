@@ -523,12 +523,12 @@ export function getResolvedConfig(i, j) {
         const active = isMap
           ? !!(enc.uuid || enc.die)
           : enc.override === true && !!(enc.uuid || enc.die);
-        if (active) primary = { ...enc, inheritedFrom: from, frequency: enc.eventType };
+        if (active) primary = { ...enc, inheritedFrom: from };
       } else if (isSubtable) {
         if (enc.uuid && enc.keyword) subtables.push({ ...enc, inheritedFrom: from });
       } else {
         // secondary (non-primary, non-subtable)
-        if (enc.uuid || enc.die) secondaries.push({ ...enc, inheritedFrom: from, frequency: enc.eventType });
+        if (enc.uuid || enc.die) secondaries.push({ ...enc, inheritedFrom: from });
       }
     }
   }

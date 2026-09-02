@@ -355,7 +355,13 @@
       "DeletePreset": "Delete preset",
       "UpdatePreset": "Update Preset",
       "NoPresets": "No presets yet. Tick \"Save as preset\" when creating a timer to add one.",
-      "NoTokenSelected": "Select one or more tokens on the canvas to apply this light timer."
+      "NoTokenSelected": "Select one or more tokens on the canvas to apply this light timer.",
+      "MergeLightChoiceTitle": "Party Token Light",
+      "MergeLightChoiceHint": "Several members carry a tracked light. Choose which one the party token should show while merged. The rest keep running and are restored when you unmerge.",
+      "MergeLightNone": "None — party token stays dark",
+      "MergeLightCancel": "Cancel",
+      "MergeLightTurns": "{n}t left",
+      "MergeLightMoved": "{name} — light moved to the party token."
     },
     "ExplorationMovement": {
       "PartyWarning": "Your speed exceeds the party's. If you continue you will leave them behind.",
