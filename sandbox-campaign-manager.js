@@ -625,6 +625,12 @@ Hooks.on("canvasReady", async () => {
   initMapGfx();
   initExplorationPainter();
   restoreGmVisibility();
+  // Fog must be redrawn immediately after initMapGfx() creates a fresh, empty
+  // fog container — anything async (e.g. the migrateIfNeeded() await below)
+  // between "blank container attached" and "fog drawn" is a window where the
+  // map briefly renders fully revealed. Keep this pair synchronous and adjacent.
+  MM.fogVisible = game.settings.get(MODULE_ID, "fogVisible");
+  renderFogOverlay();
   renderExplorationPaint();
   clearExplorationMovementCache();
   _hideMvHud();
@@ -647,7 +653,6 @@ Hooks.on("canvasReady", async () => {
 
   MM.terrainVisible = game.settings.get(MODULE_ID, "terrainVisible");
   MM.regionVisible  = game.settings.get(MODULE_ID, "regionVisible");
-  MM.fogVisible     = game.settings.get(MODULE_ID, "fogVisible");
   const mmEnabled = _isOverlandScene();
   if (MM.terrainGfx)   MM.terrainGfx.visible   = mmEnabled && _effectiveVisible(MM.terrainVisible, "terrainVisiblePlayers");
   if (MM.regionGfx)    MM.regionGfx.visible     = mmEnabled && _effectiveVisible(MM.regionVisible, "regionVisiblePlayers");
@@ -666,7 +671,6 @@ Hooks.on("canvasReady", async () => {
   renderTerrainOverlay();
   renderRegionOverlay();
   renderHexConfigOverlay();
-  renderFogOverlay();
   refreshPanelLists();
   ui.controls.render({ reset: true }); // rebuild controls so map-manager visibility reflects this scene
 });

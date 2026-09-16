@@ -139,3 +139,12 @@ export function clampPanelsIntoView() {
     if (nextT !== top)  el.style.top  = `${nextT}px`;
   }
 }
+
+// Re-clamp on a real browser/window resize, not just a UI-Scale setting
+// change — shrinking the browser window otherwise leaves these panels at
+// their stale pre-resize position with no trigger to fix it.
+let _resizeDebounce = null;
+window.addEventListener("resize", () => {
+  clearTimeout(_resizeDebounce);
+  _resizeDebounce = setTimeout(clampPanelsIntoView, 200);
+});

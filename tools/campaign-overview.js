@@ -1142,6 +1142,46 @@ function _savePos(panel) {
 }
 
 /**
+ * Re-fit the panel into the current viewport after a browser resize or a
+ * UI-Scale change — unlike _ensurePanel()'s one-time restore clamp, this
+ * also shrinks a saved width/height that no longer fits (the piece nothing
+ * else does), then persists the result so it doesn't spring back oversized
+ * on next reload.
+ */
+function clampCampaignOverviewSize() {
+  const el = CO.panelEl;
+  if (!el || !document.body.contains(el) || el.style.display === "none") return;
+
+  const vp = panelViewport();
+  const minW = 420, minH = 300; // matches makeResizable()'s defaults for this panel
+
+  const width  = Math.max(minW, Math.min(parseFloat(el.style.width)  || CO_DEFAULT_POS.width,  vp.width  - CO_HEADER_MARGIN));
+  const height = Math.max(minH, Math.min(parseFloat(el.style.height) || CO_DEFAULT_POS.height, vp.height - CO_HEADER_MARGIN));
+
+  const left = Math.min(
+    Math.max(parseFloat(el.style.left) || CO_DEFAULT_POS.left, -(width - CO_HEADER_MARGIN)),
+    Math.max(CO_HEADER_MARGIN, vp.width - width)
+  );
+  const top = Math.min(
+    Math.max(parseFloat(el.style.top) || CO_DEFAULT_POS.top, 0),
+    Math.max(0, vp.height - height)
+  );
+
+  el.style.left   = `${left}px`;
+  el.style.top    = `${top}px`;
+  el.style.width  = `${width}px`;
+  el.style.height = `${height}px`;
+  _savePos(el);
+}
+
+let _coResizeDebounce = null;
+window.addEventListener("resize", () => {
+  clearTimeout(_coResizeDebounce);
+  _coResizeDebounce = setTimeout(clampCampaignOverviewSize, 200);
+});
+Hooks.on("cm:uiScaleChanged", clampCampaignOverviewSize);
+
+/**
  * Escape hatch for a panel dragged out of reach: clears the saved position
  * (so the next open falls back to CO_DEFAULT_POS) and, if the panel is
  * currently mounted, snaps it back immediately. Exposed via a keybinding so

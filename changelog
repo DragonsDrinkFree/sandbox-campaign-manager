@@ -1,6 +1,8 @@
 # v0.11.0
 ## Minor
 - added checkbox for forcing encounter rolls to be GM private
+- Fixed fog of war not rendering before scene updates which would expose the full map under certain circumstances.
+- Fixed bug that would cause screen resolution changes to lock the campaign overview out of bounds.
 # v0.10.0
 ## Minor
 - Expanded Light-Timer options to include more foundry options as part of the setup.
