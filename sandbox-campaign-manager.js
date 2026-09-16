@@ -618,6 +618,49 @@ document.addEventListener("pointerdown", (e) => {
   if (appRoot) bringToFront(appRoot, PANEL_SELECTORS);
 });
 
+// Hides the raw game canvas the instant a new Overland scene begins loading
+// — before Foundry has even started drawing its own background texture —
+// and only reveals it again once our fog overlay is confirmed drawn on top,
+// in the canvasReady handler below. Closes the residual "brief flash of the
+// raw map" gap that reordering canvasReady alone couldn't fix, since that
+// gap lives in Foundry's own canvasInit → canvasReady pipeline, which runs
+// before our code does.
+let _fogCurtainActive   = false;
+let _fogCurtainFallback = null;
+
+Hooks.on("canvasInit", () => {
+  clearTimeout(_fogCurtainFallback);
+  _fogCurtainActive = _isOverlandScene() && !!getMapConfig()?.fogEnabled;
+  if (!_fogCurtainActive) return;
+
+  const view = canvas.app?.view;
+  if (!view) { _fogCurtainActive = false; return; }
+  view.style.transition    = "none";   // hide must be instant, not faded
+  view.style.opacity       = "0";
+  view.style.pointerEvents = "none";
+
+  // Safety net: never leave the canvas stuck hidden if canvasReady never
+  // fires, or throws before reaching the reveal below.
+  _fogCurtainFallback = setTimeout(_revealFogCurtain, 5000);
+});
+
+function _revealFogCurtain() {
+  if (!_fogCurtainActive) return;
+  _fogCurtainActive = false;
+  clearTimeout(_fogCurtainFallback);
+  // Double rAF: the first lets the browser process the fog draw that
+  // renderFogOverlay() just scheduled; by the second, PIXI's ticker has
+  // actually painted a frame that includes it, so fading back in is safe.
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    const view = canvas.app?.view;
+    if (!view) return;
+    view.style.transition    = "opacity 180ms ease";
+    view.style.opacity       = "";
+    view.style.pointerEvents = "";
+    setTimeout(() => { view.style.transition = ""; }, 200); // don't leave a permanent transition on Foundry's canvas
+  }));
+}
+
 Hooks.on("canvasReady", async () => {
   destroyMapGfx();           // null zombie refs first (try-catch safe)
   destroyExplorationPainter();
@@ -630,7 +673,11 @@ Hooks.on("canvasReady", async () => {
   // between "blank container attached" and "fog drawn" is a window where the
   // map briefly renders fully revealed. Keep this pair synchronous and adjacent.
   MM.fogVisible = game.settings.get(MODULE_ID, "fogVisible");
-  renderFogOverlay();
+  try {
+    renderFogOverlay();
+  } finally {
+    _revealFogCurtain();
+  }
   renderExplorationPaint();
   clearExplorationMovementCache();
   _hideMvHud();
