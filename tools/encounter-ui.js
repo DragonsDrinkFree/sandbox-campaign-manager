@@ -231,6 +231,12 @@ export function showAddEncounterDialog(opts = {}) {
         </label>
         ${_infoBadge("cm-add-enc-info-btn")}
       </div>
+      <div class="cm-add-enc-row" style="display:flex;align-items:center;gap:6px">
+        <label>
+          <input type="checkbox" id="cm-add-enc-private" ${initEnc.privateResults !== false ? "checked" : ""}>
+          ${game.i18n.localize("CM.Config.AddEncounterPrivate")}
+        </label>
+      </div>
       <div class="cm-add-enc-sep"></div>
       <div class="cm-add-enc-row">
         <label class="cm-add-enc-label">Name</label>
@@ -349,8 +355,10 @@ export function showAddEncounterDialog(opts = {}) {
 
           const colorVal = el.querySelector("#cm-add-enc-color")?.value;
           const nameVal  = el.querySelector("#cm-add-enc-name")?.value.trim() ?? "";
+          const wantPrivate = el.querySelector("#cm-add-enc-private")?.checked ?? true;
           const base = {
             primary:   wantPrimary,
+            privateResults: wantPrivate,
             tableType,
             eventType,
             die:       el.querySelector("#cm-add-enc-die")?.value.trim()          ?? "1d6",
@@ -516,6 +524,7 @@ export function showAddEncounterDialog(opts = {}) {
           <ul>
             <li><strong>Primary Table</strong> — Marks whether this table acts as a primary table. Only one primary table will be rolled, but it can be overridden at each sub-level. Use a primary table as your main encounter table that may get changed at a more specific point (Map → Terrain → Region → Hex). If a primary is defined at each level, only the most specific one will trigger.</li>
             <li><strong>Secondary Tables</strong> — All tables not marked Primary are considered secondary. <strong>ALL</strong> secondary tables will trigger when their events happen. Use secondary tables when you need multiple different events to happen: getting lost, special encounters, food spoiling.</li>
+            <li><strong>Encounter Results always private</strong> — Checked by default: this entry's table/macro roll always posts as a GM-only whisper. Uncheck to have that roll instead follow whatever chat roll mode you currently have selected (Public Roll, Private GM Roll, Blind GM Roll, Self Roll), read fresh each time it fires. This only affects the actual table/macro result — the "rolled / triggered" bookkeeping messages always stay GM-only.</li>
           </ul>
           <div class="cm-info-sep"></div>
           <ul>

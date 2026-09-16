@@ -20,6 +20,30 @@ const _MODULE_ID = "sandbox-campaign-manager";
 // "1,2"       → [1, 2]
 // "1-3"       → [1, 2, 3]
 
+// ── Roll-mode-aware chat privacy ─────────────────────────────────────────────
+// Manual (V14-safe) equivalent of ChatMessage.applyRollMode for the four core
+// modes — see the note in _drawAndPostTable for why we don't call that or
+// draw({rollMode}) directly.
+
+function _messageDataForRollMode(rollMode) {
+  switch (rollMode) {
+    case "blindroll": return { whisper: ChatMessage.getWhisperRecipients("GM"), blind: true };
+    case "selfroll":  return { whisper: [game.user.id] };
+    case "gmroll":    return { whisper: ChatMessage.getWhisperRecipients("GM") };
+    case "roll":
+    default:          return {};   // public
+  }
+}
+
+/** messageData for an entry's table/macro draw: GM-only when privateResults
+ *  is true, otherwise the GM's current core roll-mode setting, read fresh at
+ *  roll time so it reflects whatever's selected in the chat log right now. */
+function _resultMessageData(privateResults) {
+  return privateResults
+    ? { whisper: ChatMessage.getWhisperRecipients("GM") }
+    : _messageDataForRollMode(game.settings.get("core", "rollMode"));
+}
+
 function _parseThreshold(str) {
   if (!str?.trim()) return [];
   const s = str.trim();
@@ -213,7 +237,7 @@ export async function rollEncounterCheck(enc, { tokenName, locationLabel }, subt
     doc = await fromUuid(enc.uuid).catch(() => null);
   }
 
-  await _drawAndPostTable(doc, subtables);
+  await _drawAndPostTable(doc, subtables, { privateResults: enc.privateResults !== false });
 }
 
 /**
@@ -222,16 +246,16 @@ export async function rollEncounterCheck(enc, { tokenName, locationLabel }, subt
  * via doc.draw() / subDoc.draw(); the subtable keyword-match also posts an
  * announcement card before the subtable draws.
  */
-async function _drawAndPostTable(doc, subtables = []) {
+async function _drawAndPostTable(doc, subtables = [], { privateResults = true } = {}) {
   // V14 restructured CONFIG.ChatMessage.modes — string mode keys like "gmroll"
-  // crash inside applyMode. Pass whisper recipients via messageData instead so
-  // we get a GM-only roll without going through the modes registry at all.
-  const gmWhisper = { whisper: ChatMessage.getWhisperRecipients("GM") };
+  // crash inside applyMode/draw({rollMode}). _resultMessageData sidesteps the
+  // modes registry entirely by building {whisper, blind} by hand.
+  const messageData = _resultMessageData(privateResults);
 
   let resultText = "";
   if (doc?.documentName === "RollTable") {
     // draw() is the canonical V13 method: posts to chat and returns rolled results.
-    const drawn  = await doc.draw({ messageData: gmWhisper });
+    const drawn  = await doc.draw({ messageData });
     const results = drawn?.results ?? [];
 
     const textParts = [];
@@ -275,7 +299,10 @@ async function _drawAndPostTable(doc, subtables = []) {
       console.warn(`Campaign Master | Sub-table UUID not found: "${sub.uuid}"`);
       continue;
     }
-    if (subDoc.documentName === "RollTable") await subDoc.draw({ messageData: gmWhisper });
+    // Each sub-table entry carries its own "always private" checkbox,
+    // independent of the parent entry that triggered it.
+    const subMessageData = _resultMessageData(sub.privateResults !== false);
+    if (subDoc.documentName === "RollTable") await subDoc.draw({ messageData: subMessageData });
     else if (subDoc.documentName === "Macro") await subDoc.execute();
   }
 }
@@ -311,7 +338,7 @@ export async function rollEncounterTable(enc, { tokenName, locationLabel }, subt
     whisper: ChatMessage.getWhisperRecipients("GM"),
   });
 
-  await _drawAndPostTable(doc, subtables);
+  await _drawAndPostTable(doc, subtables, { privateResults: enc?.privateResults !== false });
 }
 
 // ── Token center helper ───────────────────────────────────────────────────────

@@ -120,6 +120,7 @@
       "AddEncounterEntry": "Add Encounter Entry",
       "EditEncounterEntry": "Edit Encounter Entry",
       "AddEncounterPrimary": "Primary table",
+      "AddEncounterPrivate": "Encounter Results always private",
       "AddEncounterTable": "Table / Macro",
       "AddEncounterTableType": "Table Type",
       "AddEncounterEventType": "Event Type",
