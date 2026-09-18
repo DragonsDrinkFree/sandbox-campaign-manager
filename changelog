@@ -1,9 +1,10 @@
-# v0.11.0
+# v0.10.1
 ## Minor
 - added checkbox for forcing encounter rolls to be GM private
 - Added Blackout curtain delay to scene load on overland scenes until fog of war is confirmed loaded.
 - fixed a bug that would sometimes cause fog of war to de-render on token move.
 - Fixed bug that would cause screen resolution changes to lock the campaign overview out of bounds.
+
 # v0.10.0
 ## Minor
 - Expanded Light-Timer options to include more foundry options as part of the setup.
