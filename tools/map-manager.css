@@ -2596,7 +2596,7 @@
 /* ── Status options (Map Config dialog) ── */
 .cm-status-header {
   display: grid;
-  grid-template-columns: 16px 14px 1fr 30px 22px;
+  grid-template-columns: 16px 14px 1fr 88px 22px;
   gap: 5px;
   padding: 0 0 3px;
   font-size: 10px;
@@ -2615,7 +2615,7 @@
 
 .cm-status-row {
   display: grid;
-  grid-template-columns: 16px 14px 1fr 30px 22px;
+  grid-template-columns: 16px 14px 1fr 88px 22px;
   align-items: center;
   gap: 5px;
   padding: 1px 0;
@@ -2659,14 +2659,76 @@
 }
 .cm-status-row .cm-status-label:focus { outline: none; border-color: var(--cm-edge-4a7c4e); }
 
-.cm-status-fog {
-  accent-color: var(--cm-control-accent);
+.cm-status-fogstate {
+  background: var(--cm-bg-sunken);
+  border: 1px solid var(--cm-border-strong);
+  border-radius: 4px;
+  color: var(--cm-text);
+  padding: 2px 4px;
+  font-size: 11px;
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
   cursor: pointer;
-  justify-self: center;
-  margin: 0;
-  width: 14px;
-  height: 14px;
 }
+.cm-status-fogstate:focus { outline: none; border-color: var(--cm-edge-4a7c4e); }
+
+/* ── Fog States list (Map Config dialog) ── */
+.cm-fogstate-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 4px 0 2px;
+}
+
+.cm-fogstate-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  background: var(--cm-bg-well);
+  border: 1px solid var(--cm-border-faint);
+  border-radius: 4px;
+  padding: 4px 6px;
+  overflow: hidden;
+}
+/* Drag-and-drop visual feedback — box-shadow so the accent line doesn't
+   shift layout the way changing border width would. */
+.cm-fogstate-row.cm-status-dragging   { opacity: 0.4; }
+.cm-fogstate-row.cm-status-drag-above { box-shadow: inset 0 2px 0 var(--cm-edge-4a7c4e); }
+.cm-fogstate-row.cm-status-drag-below { box-shadow: inset 0 -2px 0 var(--cm-edge-4a7c4e); }
+.cm-fogstate-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--cm-text-soft);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cm-fogstate-detail {
+  font-size: 10px;
+  color: var(--cm-text-fainter);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.cm-fogstate-edit,
+.cm-fogstate-delete {
+  background: none;
+  border: none;
+  color: var(--cm-ink-555544);
+  cursor: pointer;
+  width: 20px;
+  height: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  padding: 0;
+  flex-shrink: 0;
+  border-radius: 3px;
+}
+.cm-fogstate-edit:hover   { color: var(--cm-text-strong); background: var(--cm-bg-active); }
+.cm-fogstate-delete:hover { color: var(--cm-accent-red); background: rgba(224,112,112,0.1); }
 
 .cm-status-delete {
   background: none;

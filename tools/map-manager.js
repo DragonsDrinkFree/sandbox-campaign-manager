@@ -295,8 +295,10 @@ function _buildFogFilter() {
   const partyId        = _activePartyId();
   const statusOptions  = getMapStatusOptions();
   const defaultStatus  = statusOptions.find(s => s.default) ?? statusOptions[0];
-  const defaultHasFog  = defaultStatus?.fog ?? false;
-  const fogByStatus    = Object.fromEntries(statusOptions.map(s => [s.id, !!s.fog]));
+  const defaultHasFog  = resolveFogState(defaultStatus?.fogStateId).opacity > 0;
+  const fogByStatus    = Object.fromEntries(
+    statusOptions.map(s => [s.id, resolveFogState(s.fogStateId).opacity > 0])
+  );
   const hexConfigs     = getHexConfigs();
 
   return (key) => {
@@ -907,6 +909,44 @@ export function getFogGmOpacity() {
   return Math.max(0, Math.min(100, cfg.fogGmOpacity ?? 50)) / 100;
 }
 
+/** Small, cached diagonal-stripe texture used by Fog States with
+ *  `striped: true`. Generated once and reused/tinted per group — never
+ *  rebuilt per render. Degrades to null (caller skips striping) if texture
+ *  generation ever throws, so a PIXI-version mismatch can't take down the
+ *  rest of the fog render. */
+let _stripeTexture       = null;
+let _stripeTextureFailed = false;
+
+function _getStripeTexture() {
+  if (_stripeTexture && !_stripeTexture.destroyed) return _stripeTexture;
+  if (_stripeTextureFailed) return null;
+  try {
+    const size    = 24;
+    const period  = size / 2;                  // x−y period; `size` must be a whole multiple of it
+    const strokeW = period / (2 * Math.SQRT2);  // equal-width opaque/gap diagonal bands
+    const g = new PIXI.Graphics();
+    g.lineStyle(strokeW, 0xffffff, 1);
+    // Diagonal (top-left → bottom-right) stripes along the line x−y = c. A
+    // 45° line is a level set of (x−y), so this pattern is periodic in
+    // (x−y) with period `period`; since `size` is a whole multiple of that
+    // period, a size×size tile repeats seamlessly in both x and y with no
+    // visible seam when a TilingSprite wraps it.
+    for (let c = -size; c <= size; c += period) {
+      g.moveTo(c - size * 2, -size * 2);
+      g.lineTo(c + size * 2,  size * 2);
+    }
+    _stripeTexture = canvas.app.renderer.generateTexture(g, {
+      region: new PIXI.Rectangle(0, 0, size, size),
+    });
+    g.destroy();
+    return _stripeTexture;
+  } catch (e) {
+    console.warn("SCM | Fog striping texture generation failed; rendering solid fog instead.", e);
+    _stripeTextureFailed = true;
+    return null;
+  }
+}
+
 export function renderFogOverlay(hexConfigsOverride = null) {
   if (!canvas.scene || !MM.fogGfx || MM.fogGfx.destroyed) return;
   MM.fogGfx.removeChildren();
@@ -915,119 +955,132 @@ export function renderFogOverlay(hexConfigsOverride = null) {
   const cfg = getMapConfig();
   if (!cfg.fogEnabled) return;
 
-  const isGM   = game.user?.isGM ?? false;
+  const isGM = game.user?.isGM ?? false;
   if (isGM && !MM.fogVisible) return;
-  const opacity = isGM ? getFogGmOpacity() : 1.0;
-  if (opacity <= 0) return;
+  // GM Opacity only ever dims the GM's own view; each Fog State's own
+  // opacity (below) still determines the relative difference between hexes
+  // for both the GM and players.
+  const gmMultiplier = isGM ? getFogGmOpacity() : 1;
+  if (gmMultiplier <= 0) return;
+  MM.fogGfx.alpha = gmMultiplier;
 
   const partyId       = _activePartyId();
   const statusOptions = getMapStatusOptions();
   const defaultStatus = statusOptions.find(s => s.default) ?? statusOptions[0];
-  const defaultHasFog = defaultStatus?.fog ?? false;
+  const defaultState  = resolveFogState(defaultStatus?.fogStateId);
+  // If the default status's state is a total no-op (no fog, no color), only
+  // painted hexes can possibly need anything — avoids full-scene enumeration
+  // on large maps, same optimization the old boolean model relied on.
+  const defaultIsNoop = defaultState.opacity <= 0 && !defaultState.color?.enabled;
 
-  const fogByStatus = {};
-  for (const s of statusOptions) fogByStatus[s.id] = !!s.fog;
+  const stateByStatus = {};
+  for (const s of statusOptions) stateByStatus[s.id] = resolveFogState(s.fogStateId);
 
-  const { x, y, width, height } = canvas.dimensions.sceneRect;
   const hexConfigs = hexConfigsOverride ?? getHexConfigs();
   const shape      = canvas.grid.getShape();
+  const { x, y, width, height } = canvas.dimensions.sceneRect;
 
-  const container = new PIXI.Container();
-  MM.fogGfx.addChild(container);
-  MM.fogGfx.alpha = opacity;
+  // ── Group every relevant hex key by its resolved Fog State ────────────────
+  // (not a fogged/unfogged split — a state with opacity 0 but color.enabled
+  // still needs its color layer drawn, so "relevant" means "does anything".)
+  const groups = new Map(); // fogStateId -> { state, keys: [] }
+  const addKey = (key, state) => {
+    if (!state || (state.opacity <= 0 && !state.color?.enabled)) return;
+    let g = groups.get(state.id);
+    if (!g) { g = { state, keys: [] }; groups.set(state.id, g); }
+    g.keys.push(key);
+  };
+
+  if (!defaultIsNoop) {
+    // Avoids BLEND_MODES.ERASE which leaves partial-transparency artefacts in PIXI v8.
+    const tl  = canvas.grid.getOffset({ x, y });
+    const br  = canvas.grid.getOffset({ x: x + width, y: y + height });
+    const pad = 2;
+    for (let i = tl.i - pad; i <= br.i + pad; i++) {
+      for (let j = tl.j - pad; j <= br.j + pad; j++) {
+        const center = canvas.grid.getCenterPoint({ i, j });
+        if (center.x < x || center.x > x + width || center.y < y || center.y > y + height) continue;
+        const key      = cellKey(i, j);
+        const data     = hexConfigs[key];
+        const statusId = data !== undefined ? getHexStatusForParty(data, partyId) : undefined;
+        addKey(key, statusId !== undefined ? (stateByStatus[statusId] ?? defaultState) : defaultState);
+      }
+    }
+  } else {
+    for (const [key, data] of Object.entries(hexConfigs)) {
+      const statusId = getHexStatusForParty(data, partyId);
+      addKey(key, statusId !== undefined ? (stateByStatus[statusId] ?? defaultState) : defaultState);
+    }
+  }
+
+  if (groups.size === 0) return;
 
   const overlayType  = cfg.fogOverlayType ?? "color";
   const overlayColor = parseInt((cfg.fogOverlayColor ?? "#000000").replace("#", ""), 16);
   const overlayImage = cfg.fogOverlayImage ?? "";
 
-  if (defaultHasFog) {
-    // ── Enumerate all scene hexes; draw fog only on fogged ones ──────────────
-    // Avoids BLEND_MODES.ERASE which leaves partial-transparency artefacts in PIXI v8.
-    const tl  = canvas.grid.getOffset({ x, y });
-    const br  = canvas.grid.getOffset({ x: x + width, y: y + height });
-    const pad = 2;
+  const buildMask = (keys) => {
+    const maskGfx = new PIXI.Graphics();
+    maskGfx.lineStyle(0);
+    maskGfx.beginFill(0xffffff, 1);
+    for (const key of keys) _fogHexPath(maskGfx, ...key.split(",").map(Number), shape);
+    maskGfx.endFill();
+    return maskGfx;
+  };
 
-    const foggedKeys = [];
-    for (let i = tl.i - pad; i <= br.i + pad; i++) {
-      for (let j = tl.j - pad; j <= br.j + pad; j++) {
-        const center = canvas.grid.getCenterPoint({ i, j });
-        if (center.x < x || center.x > x + width || center.y < y || center.y > y + height) continue;
-        const key  = cellKey(i, j);
-        const data = hexConfigs[key];
-        let hasFog;
-        if (data !== undefined) {
-          const statusId = getHexStatusForParty(data, partyId);
-          hasFog = statusId !== undefined ? (fogByStatus[statusId] ?? true) : true;
-        } else {
-          hasFog = true; // unpainted hex — default fogged
+  // ── Pass 1: Fog Overlay, then Striping — per group, at the group's own opacity ──
+  for (const { state, keys } of groups.values()) {
+    if (state.opacity > 0) {
+      const alpha = state.opacity / 100;
+      if (overlayType === "image" && overlayImage) {
+        const maskGfx = buildMask(keys);
+        const tex     = PIXI.Texture.from(overlayImage);
+        const sprite  = new PIXI.Sprite(tex);
+        sprite.x = x; sprite.y = y;
+        sprite.width  = width;
+        sprite.height = height;
+        sprite.mask   = maskGfx;
+        sprite.alpha  = alpha;
+        MM.fogGfx.addChild(maskGfx, sprite);
+      } else {
+        const gfx = new PIXI.Graphics();
+        gfx.lineStyle(0);
+        gfx.beginFill(overlayColor, 1);
+        for (const key of keys) _fogHexPath(gfx, ...key.split(",").map(Number), shape);
+        gfx.endFill();
+        gfx.alpha = alpha;
+        MM.fogGfx.addChild(gfx);
+      }
+
+      if (state.striped) {
+        try {
+          const tex = _getStripeTexture();
+          if (tex) {
+            const maskGfx = buildMask(keys);
+            const stripe  = new PIXI.TilingSprite(tex, width, height);
+            stripe.x     = x; stripe.y = y;
+            stripe.tint  = overlayColor;
+            stripe.mask  = maskGfx;
+            stripe.alpha = alpha;
+            MM.fogGfx.addChild(maskGfx, stripe);
+          }
+        } catch (e) {
+          console.warn("SCM | Fog striping render failed; showing solid fog for this state.", e);
         }
-        if (hasFog) foggedKeys.push(key);
       }
     }
+  }
 
-    if (foggedKeys.length === 0) return;
-
-    if (overlayType === "image" && overlayImage) {
-      const maskGfx = new PIXI.Graphics();
-      maskGfx.lineStyle(0);
-      maskGfx.beginFill(0xffffff, 1);
-      for (const key of foggedKeys) _fogHexPath(maskGfx, ...key.split(",").map(Number), shape);
-      maskGfx.endFill();
-
-      const tex    = PIXI.Texture.from(overlayImage);
-      const sprite = new PIXI.Sprite(tex);
-      sprite.x = x; sprite.y = y;
-      sprite.width = width; sprite.height = height;
-      sprite.mask = maskGfx;
-
-      container.addChild(maskGfx);
-      container.addChild(sprite);
-    } else {
-      const gfx = new PIXI.Graphics();
-      gfx.lineStyle(0);
-      gfx.beginFill(overlayColor, 1);
-      for (const key of foggedKeys) _fogHexPath(gfx, ...key.split(",").map(Number), shape);
-      gfx.endFill();
-      container.addChild(gfx);
-    }
-
-  } else {
-    // ── Draw overlay only on hexes whose status has fog: true ────────────────
-    // Collect fogged hex keys
-    const foggedKeys = [];
-    for (const [key, data] of Object.entries(hexConfigs)) {
-      const statusId = getHexStatusForParty(data, partyId);
-      const hasFog   = statusId !== undefined ? (fogByStatus[statusId] ?? false) : false;
-      if (hasFog) foggedKeys.push(key);
-    }
-
-    if (foggedKeys.length === 0) return;
-
-    if (overlayType === "image" && overlayImage) {
-      // Full-scene image, masked to only the fogged hexes
-      const maskGfx = new PIXI.Graphics();
-      maskGfx.lineStyle(0);
-      maskGfx.beginFill(0xffffff, 1);
-      for (const key of foggedKeys) _fogHexPath(maskGfx, ...key.split(",").map(Number), shape);
-      maskGfx.endFill();
-
-      const tex    = PIXI.Texture.from(overlayImage);
-      const sprite = new PIXI.Sprite(tex);
-      sprite.x = x; sprite.y = y;
-      sprite.width = width; sprite.height = height;
-      sprite.mask = maskGfx;
-
-      container.addChild(maskGfx);
-      container.addChild(sprite);
-    } else {
-      // Color fill on individual fogged hexes
-      const gfx = new PIXI.Graphics();
-      gfx.lineStyle(0);
-      gfx.beginFill(overlayColor, 1);
-      for (const key of foggedKeys) _fogHexPath(gfx, ...key.split(",").map(Number), shape);
-      gfx.endFill();
-      container.addChild(gfx);
-    }
+  // ── Pass 2: Color overlay — independent of fog opacity above ──────────────
+  for (const { state, keys } of groups.values()) {
+    if (!state.color?.enabled) continue;
+    const gfx = new PIXI.Graphics();
+    gfx.lineStyle(0);
+    gfx.beginFill(parseInt((state.color.hex ?? "#000000").replace("#", ""), 16), 1);
+    for (const key of keys) _fogHexPath(gfx, ...key.split(",").map(Number), shape);
+    gfx.endFill();
+    gfx.alpha = (state.color.opacity ?? 0) / 100;
+    MM.fogGfx.addChild(gfx);
   }
 }
 
@@ -1195,16 +1248,46 @@ export function getHexStatusForParty(hexData, partyId) {
 }
 
 export const DEFAULT_STATUS_OPTIONS = [
-  { id: "hidden",     label: "Hidden",     default: true,  fog: true  },
-  { id: "discovered", label: "Discovered"                              },
-  { id: "visited",    label: "Visited"                                 },
-  { id: "explored",   label: "Explored"                                },
+  { id: "hidden",     label: "Hidden",     default: true, fogStateId: "hidden"   },
+  { id: "discovered", label: "Discovered",                fogStateId: "revealed" },
+  { id: "visited",    label: "Visited",                   fogStateId: "revealed" },
+  { id: "explored",   label: "Explored",                  fogStateId: "revealed" },
 ];
 
 /** Returns the configured status options for this map, falling back to defaults. */
 export function getMapStatusOptions() {
   const cfg = getSceneFlag("mapConfig", {}) ?? {};
   return cfg.statusOptions ?? DEFAULT_STATUS_OPTIONS;
+}
+
+// ── Fog States ────────────────────────────────────────────────────────────────
+// Reusable fog-appearance presets a Location Status can pick via its "Fog"
+// dropdown. Replaces the old per-status boolean fog checkbox: opacity is
+// graduated (0-100%), and a secondary color overlay can apply independently
+// of fog opacity (e.g. a fully-revealed hex can still carry a color tint).
+
+export const DEFAULT_FOG_STATES = [
+  { id: "hidden",   label: "Hidden",   opacity: 100, striped: false,
+    color: { enabled: false, hex: "#000000", opacity: 50 } },
+  { id: "fifty",    label: "50%",      opacity: 50,  striped: false,
+    color: { enabled: false, hex: "#000000", opacity: 50 } },
+  { id: "revealed", label: "Revealed", opacity: 0,   striped: false,
+    color: { enabled: false, hex: "#000000", opacity: 50 } },
+];
+
+/** Returns the configured fog states for this map, falling back to defaults. */
+export function getFogStates() {
+  const cfg = getSceneFlag("mapConfig", {}) ?? {};
+  return cfg.fogStates ?? DEFAULT_FOG_STATES;
+}
+
+/** Resolves a fogStateId to its fog-state object, falling back to the first
+ *  configured state (or a fully-revealed no-op) if the id is missing/stale. */
+export function resolveFogState(fogStateId) {
+  const states = getFogStates();
+  return states.find(s => s.id === fogStateId)
+      ?? states[0]
+      ?? { id: "revealed", label: "Revealed", opacity: 0, striped: false, color: { enabled: false, hex: "#000000", opacity: 50 } };
 }
 
 /** Returns the id of the default status, or the first option's id if none is marked. */

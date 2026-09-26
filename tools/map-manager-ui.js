@@ -17,6 +17,8 @@ import {
   destroyHoverTooltip,
   DEFAULT_STATUS_OPTIONS,
   getMapStatusOptions,
+  DEFAULT_FOG_STATES,
+  getFogStates,
 } from "./map-manager.js";
 import { escHtml, makeDraggable, safeFromUuid, showInfoPopup, closeInfoPopup, bringToFront, liftAbove, PANEL_SELECTORS } from "./utils.js";
 import { anchorRect } from "./ui-scale.js";
@@ -914,6 +916,20 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
         title="Added to logical page numbers to get the PDF page. E.g. if PDF page 5 = book page 1, set offset to 4.">
     </div>` : "";
 
+  // Fog States: reusable opacity/color/striping presets a Location Status
+  // picks via its "Fog" dropdown. Kept as a live, mutable array for the
+  // lifetime of this dialog — the edit/add/delete controls (bound in
+  // render() below) mutate it directly and re-render the list + every
+  // Location Status <select>'s options from it; only committed to the scene
+  // flag when the outer Save button fires (result.data.fogStates below).
+  let fogStatesData = foundry.utils.deepClone(data.fogStates ?? DEFAULT_FOG_STATES);
+
+  function _fogStateOptionsHtml(selectedId) {
+    return fogStatesData.map(fs =>
+      `<option value="${escHtml(fs.id)}" ${fs.id === selectedId ? "selected" : ""}>${escHtml(fs.label)}</option>`
+    ).join("");
+  }
+
   const fogSection = isMapLevel ? `
     <div class="cm-config-section-title">Fog of War ${_infoBadge("dlg-fog-info-btn")}</div>
     <div class="cm-config-row">
@@ -949,6 +965,27 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
     </div>
   ` : "";
 
+  const _fogStateRowHtml = (fs) => `
+    <div class="cm-fogstate-row" data-id="${escHtml(fs.id)}">
+      <span class="cm-status-drag-handle" title="Drag to reorder">⠿</span>
+      <span class="cm-fogstate-name">${escHtml(fs.label)}</span>
+      <span class="cm-fogstate-detail">${fs.opacity}%${fs.striped ? " · striped" : ""}${fs.color?.enabled ? " · color" : ""}</span>
+      <button class="cm-fogstate-edit" type="button" title="${game.i18n.localize("CM.Config.Edit")}"><i class="fa-solid fa-pen"></i></button>
+      <button class="cm-fogstate-delete" type="button" title="${game.i18n.localize("CM.Config.Delete")}"><i class="fa-solid fa-trash"></i></button>
+    </div>`;
+
+  const fogStatesSection = isMapLevel ? `
+    <div class="cm-config-section-title">${game.i18n.localize("CM.Config.FogStates")} ${_infoBadge("dlg-fogstates-info-btn")}</div>
+    <div id="dlg-fogstate-list" class="cm-fogstate-list">${fogStatesData.map(_fogStateRowHtml).join("")}</div>
+    <div class="cm-status-add-row">
+      <div class="cm-status-add-top">
+        <input id="dlg-fogstate-new" type="text"
+          placeholder="${game.i18n.localize("CM.Config.FogStateNewPlaceholder")}" maxlength="32">
+        <button id="dlg-fogstate-add" type="button" class="cm-status-add-btn">+</button>
+      </div>
+    </div>
+  ` : "";
+
   const statusOptionsSection = isMapLevel ? (() => {
     const opts = data.statusOptions ?? DEFAULT_STATUS_OPTIONS;
     const rows = opts.map((s, i) =>
@@ -956,7 +993,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
         <span class="cm-status-drag-handle" title="Drag to reorder">⠿</span>
         <span class="cm-status-tier-indicator">${i === opts.length - 1 ? "↓" : "│"}</span>
         <input class="cm-status-label" type="text" value="${escHtml(s.label)}" maxlength="32">
-        <input class="cm-status-fog" type="checkbox" ${s.fog ? "checked" : ""} title="Fog of War">
+        <select class="cm-status-fogstate" title="Fog">${_fogStateOptionsHtml(s.fogStateId)}</select>
         <button class="cm-status-delete" type="button" title="Remove">×</button>
       </div>`
     ).join("");
@@ -1076,6 +1113,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
     </div>
     <div class="cm-config-tab-panel" data-panel="fog" style="display:none">
       ${fogSection}
+      ${fogStatesSection}
       ${statusOptionsSection}
       ${overlandVisionSection}
     </div>
@@ -1136,14 +1174,15 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
               const statusRows = [...el.querySelectorAll("#dlg-status-list .cm-status-row")];
               const statusOpts = statusRows.map((r, idx) => {
                 const opt = {
-                  id:    r.dataset.id,
-                  label: r.querySelector(".cm-status-label")?.value.trim() || "Status",
-                  fog:   r.querySelector(".cm-status-fog")?.checked ?? false,
+                  id:         r.dataset.id,
+                  label:      r.querySelector(".cm-status-label")?.value.trim() || "Status",
+                  fogStateId: r.querySelector(".cm-status-fogstate")?.value || fogStatesData[0]?.id,
                 };
                 if (idx === 0) opt.default = true; // first in list is always the default
                 return opt;
               }).filter(s => s.id && s.label);
               result.data.statusOptions   = statusOpts.length ? statusOpts : DEFAULT_STATUS_OPTIONS;
+              result.data.fogStates       = fogStatesData;
               result.data.fogEnabled      = el.querySelector("#dlg-fog-enabled")?.checked ?? false;
               result.data.fogGmOpacity    = Math.max(0, Math.min(100, parseInt(el.querySelector("#dlg-fog-gm-opacity-input")?.value) || 0));
               result.data.fogOverlayType  = el.querySelector("#dlg-fog-overlay-type")?.value ?? "color";
@@ -1464,7 +1503,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
             <span class="cm-status-drag-handle" title="Drag to reorder">⠿</span>
             <span class="cm-status-tier-indicator">↓</span>
             <input class="cm-status-label" type="text" value="${escHtml(label)}" maxlength="32">
-            <input class="cm-status-fog" type="checkbox" title="Fog of War">
+            <select class="cm-status-fogstate" title="Fog">${_fogStateOptionsHtml(fogStatesData[0]?.id)}</select>
             <button class="cm-status-delete" type="button" title="Remove">×</button>`;
           _bindStatusRow(row);
           statusList.appendChild(row);
@@ -1474,17 +1513,232 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
 
         el.querySelector("#dlg-status-restore")?.addEventListener("click", () => {
           if (!statusList) return;
+          // Restoring built-in default statuses only makes sense if the fog
+          // states they reference ("hidden"/"revealed") also exist, so reset
+          // Fog States back to defaults at the same time.
+          fogStatesData = foundry.utils.deepClone(DEFAULT_FOG_STATES);
+          _renderFogStateList();
           statusList.innerHTML = DEFAULT_STATUS_OPTIONS.map((s, i) =>
             `<div class="cm-status-row" data-id="${escHtml(s.id)}">
               <span class="cm-status-drag-handle" title="Drag to reorder">⠿</span>
               <span class="cm-status-tier-indicator">${i === DEFAULT_STATUS_OPTIONS.length - 1 ? "↓" : "│"}</span>
               <input class="cm-status-label" type="text" value="${escHtml(s.label)}" maxlength="32">
-              <input class="cm-status-fog" type="checkbox" ${s.fog ? "checked" : ""} title="Fog of War">
+              <select class="cm-status-fogstate" title="Fog">${_fogStateOptionsHtml(s.fogStateId)}</select>
               <button class="cm-status-delete" type="button" title="Remove">×</button>
             </div>`
           ).join("");
           statusList.querySelectorAll(".cm-status-row").forEach(_bindStatusRow);
         });
+
+        // ── Fog States CRUD ───────────────────────────────────────────────────
+        const fogStateList = el.querySelector("#dlg-fogstate-list");
+
+        function _refreshStatusFogSelects() {
+          statusList?.querySelectorAll(".cm-status-fogstate").forEach(sel => {
+            const prev = sel.value;
+            const keep = fogStatesData.some(fs => fs.id === prev) ? prev : fogStatesData[0]?.id;
+            sel.innerHTML = _fogStateOptionsHtml(keep);
+          });
+        }
+
+        function _renderFogStateList() {
+          if (!fogStateList) return;
+          fogStateList.innerHTML = fogStatesData.map(_fogStateRowHtml).join("");
+          fogStateList.querySelectorAll(".cm-fogstate-row").forEach(_bindFogStateRow);
+        }
+
+        // Fog States have no functional ordering (they're referenced by id,
+        // not position) — this is purely so the GM can arrange the list/
+        // dropdown order to their preference, same drag mechanics as the
+        // Location Status list above.
+        let _draggedFogStateRow = null;
+
+        function _reorderFogStatesFromDom() {
+          if (!fogStateList) return;
+          const order = [...fogStateList.querySelectorAll(".cm-fogstate-row")].map(r => r.dataset.id);
+          fogStatesData.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+        }
+
+        function _bindFogStateRow(row) {
+          const id = row.dataset.id;
+
+          row.querySelector(".cm-status-drag-handle")?.addEventListener("mousedown", () => {
+            row.draggable = true;
+          });
+
+          row.addEventListener("dragstart", (e) => {
+            _draggedFogStateRow = row;
+            e.dataTransfer.effectAllowed = "move";
+            setTimeout(() => row.classList.add("cm-status-dragging"), 0);
+          });
+
+          row.addEventListener("dragend", () => {
+            row.draggable = false;
+            row.classList.remove("cm-status-dragging");
+            fogStateList?.querySelectorAll(".cm-fogstate-row").forEach(r =>
+              r.classList.remove("cm-status-drag-above", "cm-status-drag-below")
+            );
+            _draggedFogStateRow = null;
+          });
+
+          row.addEventListener("dragover", (e) => {
+            e.preventDefault();
+            fogStateList?.querySelectorAll(".cm-fogstate-row").forEach(r =>
+              r.classList.remove("cm-status-drag-above", "cm-status-drag-below")
+            );
+            const rect = row.getBoundingClientRect();
+            row.classList.add(e.clientY < rect.top + rect.height / 2
+              ? "cm-status-drag-above" : "cm-status-drag-below");
+          });
+
+          row.addEventListener("dragleave", () => {
+            row.classList.remove("cm-status-drag-above", "cm-status-drag-below");
+          });
+
+          row.addEventListener("drop", (e) => {
+            e.preventDefault();
+            if (!_draggedFogStateRow || _draggedFogStateRow === row) return;
+            const rect = row.getBoundingClientRect();
+            if (e.clientY < rect.top + rect.height / 2) {
+              fogStateList.insertBefore(_draggedFogStateRow, row);
+            } else {
+              row.after(_draggedFogStateRow);
+            }
+            _reorderFogStatesFromDom();
+          });
+
+          row.querySelector(".cm-fogstate-edit")?.addEventListener("click", () => {
+            const fs = fogStatesData.find(f => f.id === id);
+            if (fs) _openFogStateEditDialog(fs);
+          });
+          row.querySelector(".cm-fogstate-delete")?.addEventListener("click", () => {
+            if (fogStatesData.length <= 1) {
+              ui.notifications.warn(game.i18n.localize("CM.Config.FogStateDeleteLast"));
+              return;
+            }
+            let reassigned = 0;
+            statusList?.querySelectorAll(".cm-status-fogstate").forEach(sel => {
+              if (sel.value === id) reassigned++;
+            });
+            fogStatesData = fogStatesData.filter(f => f.id !== id);
+            _renderFogStateList();
+            // Rebuilds every Location Status select's options; any row that
+            // was pointing at the just-deleted state falls back to the new
+            // first remaining Fog State (see _refreshStatusFogSelects above).
+            _refreshStatusFogSelects();
+            if (reassigned) {
+              ui.notifications.warn(game.i18n.format("CM.Config.FogStateReassigned", { n: reassigned }));
+            }
+          });
+        }
+
+        _renderFogStateList();
+
+        el.querySelector("#dlg-fogstate-add")?.addEventListener("click", () => {
+          const inp   = el.querySelector("#dlg-fogstate-new");
+          const label = inp?.value.trim();
+          if (!label) return;
+          const slug = label.toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, "");
+          const id   = (slug && !fogStatesData.some(f => f.id === slug)) ? slug : foundry.utils.randomID(6);
+          fogStatesData.push({
+            id, label, opacity: 100, striped: false,
+            color: { enabled: false, hex: "#000000", opacity: 50 },
+          });
+          _renderFogStateList();
+          _refreshStatusFogSelects();
+          if (inp) inp.value = "";
+        });
+
+        function _openFogStateEditDialog(fogState) {
+          const colorShown = fogState.color?.enabled ? "" : ' style="display:none"';
+          const fsContent = `
+            <div class="cm-config-row">
+              <label>${game.i18n.localize("CM.Config.Name")}</label>
+              <input id="dlg-fs-name" type="text" value="${escHtml(fogState.label)}" maxlength="32">
+            </div>
+            <div class="cm-config-row cm-fog-opacity-row">
+              <label>${game.i18n.localize("CM.Config.FogStateOpacity")}</label>
+              <div class="cm-fog-opacity-group">
+                <input type="range"  id="dlg-fs-opacity-slider" min="0" max="100" value="${fogState.opacity}">
+                <input type="number" id="dlg-fs-opacity-input"  min="0" max="100" value="${fogState.opacity}" class="cm-fog-opacity-input">
+                <span>%</span>
+              </div>
+            </div>
+            <div class="cm-config-row">
+              <label>${game.i18n.localize("CM.Config.FogStateStriped")}</label>
+              <input id="dlg-fs-striped" type="checkbox" ${fogState.striped ? "checked" : ""}>
+            </div>
+            <div class="cm-config-row">
+              <label>${game.i18n.localize("CM.Config.FogStateColorEnable")}</label>
+              <input id="dlg-fs-color-enabled" type="checkbox" ${fogState.color?.enabled ? "checked" : ""}>
+            </div>
+            <div id="dlg-fs-color-row" class="cm-config-row"${colorShown}>
+              <label>${game.i18n.localize("CM.Config.Color")}</label>
+              <input type="color" id="dlg-fs-color" value="${fogState.color?.hex ?? "#000000"}">
+            </div>
+            <div id="dlg-fs-color-opacity-row" class="cm-config-row cm-fog-opacity-row"${colorShown}>
+              <label>${game.i18n.localize("CM.Config.FogStateColorOpacity")}</label>
+              <div class="cm-fog-opacity-group">
+                <input type="range"  id="dlg-fs-color-opacity-slider" min="0" max="100" value="${fogState.color?.opacity ?? 50}">
+                <input type="number" id="dlg-fs-color-opacity-input"  min="0" max="100" value="${fogState.color?.opacity ?? 50}" class="cm-fog-opacity-input">
+                <span>%</span>
+              </div>
+            </div>`;
+
+          foundry.applications.api.DialogV2.wait({
+            classes: ["cm-config-dialog-app"],
+            window:   { title: fogState.label },
+            position: { width: 360 },
+            content:  fsContent,
+            buttons: [
+              {
+                action: "save",
+                icon:   '<i class="fa-solid fa-check"></i>',
+                label:  game.i18n.localize("CM.Config.Save"),
+                default: true,
+                callback: (event, button, dialog) => {
+                  const dEl = dialog.element;
+                  fogState.label   = dEl.querySelector("#dlg-fs-name")?.value.trim() || fogState.label;
+                  fogState.opacity = Math.max(0, Math.min(100, parseInt(dEl.querySelector("#dlg-fs-opacity-input")?.value) || 0));
+                  fogState.striped = dEl.querySelector("#dlg-fs-striped")?.checked ?? false;
+                  fogState.color = {
+                    enabled: dEl.querySelector("#dlg-fs-color-enabled")?.checked ?? false,
+                    hex:     dEl.querySelector("#dlg-fs-color")?.value ?? "#000000",
+                    opacity: Math.max(0, Math.min(100, parseInt(dEl.querySelector("#dlg-fs-color-opacity-input")?.value) || 0)),
+                  };
+                  _renderFogStateList();
+                  _refreshStatusFogSelects();
+                },
+              },
+              {
+                action: "cancel",
+                icon:   '<i class="fa-solid fa-times"></i>',
+                label:  game.i18n.localize("CM.Config.Cancel"),
+                callback: () => null,
+              },
+            ],
+            rejectClose: false,
+            render: (ev, dialog) => {
+              const dEl = dialog.element;
+              const sync = (sliderSel, inputSel) => {
+                const s = dEl.querySelector(sliderSel), i = dEl.querySelector(inputSel);
+                s?.addEventListener("input", () => { if (i) i.value = s.value; });
+                i?.addEventListener("input", () => {
+                  const clamped = Math.max(0, Math.min(100, parseInt(i.value) || 0));
+                  i.value = clamped;
+                  if (s) s.value = clamped;
+                });
+              };
+              sync("#dlg-fs-opacity-slider", "#dlg-fs-opacity-input");
+              sync("#dlg-fs-color-opacity-slider", "#dlg-fs-color-opacity-input");
+              const colorEnabledCb = dEl.querySelector("#dlg-fs-color-enabled");
+              colorEnabledCb?.addEventListener("change", () => {
+                dEl.querySelector("#dlg-fs-color-row").style.display         = colorEnabledCb.checked ? "" : "none";
+                dEl.querySelector("#dlg-fs-color-opacity-row").style.display = colorEnabledCb.checked ? "" : "none";
+              });
+            },
+          });
+        }
 
         // ── Fog of War controls ──────────────────────────────────────────────
         const fogTypeEl = el.querySelector("#dlg-fog-overlay-type");
@@ -1585,7 +1839,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
               <li><strong>Location Status</strong> — A list of statuses individual hexes might have, and their order of priority.
                 <ul>
                   <li><em>Note:</em> the order of the status types is important. Automatic state changes will not override a status that is further down the list. So Hidden → Discovered → Visited → Explored (or a custom variation) is important in determining how statuses are applied from the vision mode.</li>
-                  <li><strong>Fog Checkbox</strong> — Whether hexes with this status have the fog overlay.</li>
+                  <li><strong>Fog</strong> — Which Fog State (see below) hexes with this status use.</li>
                 </ul>
               </li>
               <li><strong>Vision Mode</strong> — Manual / Auto: Basic / Auto: Terrain.
@@ -1601,6 +1855,15 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
                   <li><strong>Auto: Terrain</strong> — A more advanced vision mode. Vision and restrictions are set by the specific terrain the token enters.</li>
                 </ul>
               </li>
+            </ul>`,
+          "dlg-fogstates-info-btn": `
+            <p><strong>Fog States</strong></p>
+            <ul>
+              <li>Reusable fog presets that Location Statuses pick via their "Fog" dropdown.</li>
+              <li><strong>Fog Opacity</strong> — How opaque the fog overlay is for players on hexes using this state. 100% fully hides the map; 0% is fully revealed. The GM's own "GM Opacity" slider above further dims the GM's view on top of this, so relative differences between states stay visible to the GM.</li>
+              <li><strong>Striped</strong> — Renders the fog as an alternating pattern instead of a solid fill.</li>
+              <li><strong>Color Overlay</strong> — An optional secondary tint with its own independent opacity, applied even on a state with 0% Fog Opacity (e.g. a fully-revealed hex can still carry a color tint).</li>
+              <li>Render order for every hex is fixed: Fog Overlay → Striping → Color.</li>
             </ul>`,
           "dlg-cfg-info-btn": currentLabel === "Terrain" ? `
             <p><strong>Configure Terrain Information</strong></p>
@@ -1968,6 +2231,7 @@ function _ieBuildExportData(sourceMapConfig, sourceTerrainTypes, sourceRegions, 
     mcOut.fogOverlayType  = mc.fogOverlayType ?? "color";
     mcOut.fogOverlayColor = mc.fogOverlayColor ?? "#000000";
     mcOut.fogOverlayImage = mc.fogOverlayImage ?? "";
+    mcOut.fogStates       = mc.fogStates ?? DEFAULT_FOG_STATES;
   }
   if (sel.mapConfig.vision) {
     mcOut.visionMode            = mc.visionMode ?? "manual";
@@ -2050,6 +2314,7 @@ async function _ieApplyImport(data, panel) {
       if (data.mapConfig.fogOverlayType !== undefined) merged.fogOverlayType = data.mapConfig.fogOverlayType;
       if (data.mapConfig.fogOverlayColor !== undefined) merged.fogOverlayColor = data.mapConfig.fogOverlayColor;
       if (data.mapConfig.fogOverlayImage !== undefined) merged.fogOverlayImage = data.mapConfig.fogOverlayImage;
+      if (data.mapConfig.fogStates      !== undefined) merged.fogStates      = data.mapConfig.fogStates;
     }
     if (sel.mapConfig.vision) {
       if (data.mapConfig.visionMode            !== undefined) merged.visionMode            = data.mapConfig.visionMode;

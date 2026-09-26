@@ -4,10 +4,10 @@
    numbered functions and bump CURRENT_SCHEMA_VERSION.
    ============================================================ */
 
-import { MODULE_ID } from "./map-manager.js";
+import { MODULE_ID, DEFAULT_FOG_STATES } from "./map-manager.js";
 import { migrateEncounterArray } from "./encounter-ui.js";
 
-export const CURRENT_SCHEMA_VERSION = 5;
+export const CURRENT_SCHEMA_VERSION = 6;
 
 // ── Migration functions ───────────────────────────────────────────────────────
 // Each function migrates from the previous version to the named version.
@@ -234,6 +234,35 @@ async function _migrate_v5() {
   }
 }
 
+// v5 → v6: Location Status's boolean "fog" checkbox is replaced by a
+// reusable "Fog State" (opacity/color/striping) referenced via fogStateId.
+// Seed the default Hidden/50%/Revealed states on every scene that has
+// statusOptions configured, and convert each status's old boolean into the
+// matching seeded state id (fog:true → "hidden", fog:false/unset → "revealed").
+// Scenes with no mapConfig.statusOptions yet need no migration — the updated
+// DEFAULT_STATUS_OPTIONS fallback already uses the new shape.
+async function _migrate_v6() {
+  for (const scene of game.scenes) {
+    const mapConfig = scene.getFlag(MODULE_ID, "mapConfig");
+    if (!Array.isArray(mapConfig?.statusOptions)) continue;
+    if (mapConfig.fogStates) continue; // already migrated
+
+    const statusOptions = mapConfig.statusOptions.map(s => {
+      const { fog, ...rest } = s;
+      return { ...rest, fogStateId: fog ? "hidden" : "revealed" };
+    });
+
+    await scene.update({
+      [`flags.${MODULE_ID}.mapConfig`]: {
+        ...mapConfig,
+        fogStates: DEFAULT_FOG_STATES,
+        statusOptions,
+      },
+    });
+    console.log(`SCM | v6 migration: fog states introduced on scene "${scene.name}"`);
+  }
+}
+
 // ── Runner ────────────────────────────────────────────────────────────────────
 
 export async function runMigrationsIfNeeded() {
@@ -248,6 +277,7 @@ export async function runMigrationsIfNeeded() {
   if (stored < 3) await _migrate_v3();
   if (stored < 4) await _migrate_v4();
   if (stored < 5) await _migrate_v5();
+  if (stored < 6) await _migrate_v6();
 
   await game.settings.set(MODULE_ID, "schemaVersion", CURRENT_SCHEMA_VERSION);
   console.log(`SCM | Migration complete. Schema version: ${CURRENT_SCHEMA_VERSION}`);
