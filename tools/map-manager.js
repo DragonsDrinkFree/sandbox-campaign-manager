@@ -58,6 +58,9 @@ export function getSceneFlag(key, fallback = null) {
   return canvas.scene?.getFlag(MODULE_ID, key) ?? fallback;
 }
 
+// V14 renamed objectsEqual → equals (the old name logs a deprecation warning); V13 only has objectsEqual.
+const _deepEquals = (a, b) => (foundry.utils.equals ?? foundry.utils.objectsEqual)(a, b);
+
 export async function setSceneFlag(key, value, prevValue = undefined) {
   if (!canvas.scene) return;
   // For plain objects Foundry's mergeObject (used by scene.update) recurses,
@@ -83,7 +86,7 @@ export async function setSceneFlag(key, value, prevValue = undefined) {
         // Reference check is the fast path (callers keep unchanged keys
         // reference-stable); the deep compare is a safety net so a caller that
         // clones equal values doesn't blow the diff up to the whole map.
-        if (existing[k] !== v && !foundry.utils.objectsEqual(existing[k], v)) {
+        if (existing[k] !== v && !_deepEquals(existing[k], v)) {
           update[`flags.${MODULE_ID}.${key}.${k}`] = v;
         }
       }

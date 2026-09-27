@@ -29,7 +29,7 @@ import { renderCombatTab, setupCombatHooks, teardownCombatHooks } from "./co-com
 import {
   renderTimersPane, timersByTurnOfDay, isExpired as _timerExpired,
   purgeExpiredFromPreviousDays, processPendingExpirations, processTimerExpirations,
-  getTimers, remainingTurns,
+  getTimers, remainingUnits,
 } from "./co-timers.js";
 import { getCurrentLevelCells } from "./exploration-painter.js";
 import { migrateEncounterEntry } from "./encounter-ui.js";
@@ -657,7 +657,7 @@ function _renderTrackerTab(panel) {
   // Tab signature adds the displayed clock and the timers pane content
   // (remaining-turn counts change independently of the day-grid cells).
   const paneSig = getTimers()
-    .map(t => `${t.id}:${t.paused ? "p" : ""}${remainingTurns(t)}`)
+    .map(t => `${t.id}:${t.paused ? "p" : ""}${remainingUnits(t)}${t.unit ?? ""}`)
     .join("|");
   const tabSig = `${_trackerSharedSig(st, tmap)}§${hr}:${min}§${paneSig}`;
   if (tabSig === CO.tracker._lastTabSig && panel.childElementCount) return;
@@ -886,6 +886,7 @@ function _openConfig() {
   const tabCfg         = _getTabConfig();
   const hoursPerDay    = game.settings.get(MODULE_ID, "hoursPerDay")    ?? 24;
   const minutesPerTurn = game.settings.get(MODULE_ID, "minutesPerTurn") ?? 10;
+  const daysPerMonth   = game.settings.get(MODULE_ID, "daysPerMonth")   ?? 30;
 
   const tabRowsHTML = tabCfg.order.map(tabId => {
     const noteKey  = _TAB_NOTES[tabId];
@@ -954,6 +955,11 @@ function _openConfig() {
           <input id="cm-co-cfg-minutes-per-turn" class="cm-co-cfg-number" type="number" min="1" max="60" step="1" value="${minutesPerTurn}">
         </div>
         <div class="cm-co-cfg-hint-row">${game.i18n.localize("CM.Settings.MinutesPerTurnHint")}</div>
+        <div class="cm-co-cfg-field-row" style="margin-top:6px;">
+          <span class="cm-co-cfg-field-label">${game.i18n.localize("CM.Settings.DaysPerMonth")}</span>
+          <input id="cm-co-cfg-days-per-month" class="cm-co-cfg-number" type="number" min="1" max="100" step="1" value="${daysPerMonth}">
+        </div>
+        <div class="cm-co-cfg-hint-row">${game.i18n.localize("CM.Settings.DaysPerMonthHint")}</div>
       </div>
 
       <div class="cm-co-cfg-group">
@@ -1045,6 +1051,8 @@ function _openConfig() {
     const mpt = Math.max(1, Math.min(60, parseInt(dialog.querySelector("#cm-co-cfg-minutes-per-turn").value) || 10));
     await game.settings.set(MODULE_ID, "hoursPerDay",    hpd);
     await game.settings.set(MODULE_ID, "minutesPerTurn", mpt);
+    const dpm = Math.max(1, Math.min(100, parseInt(dialog.querySelector("#cm-co-cfg-days-per-month").value) || 30));
+    await game.settings.set(MODULE_ID, "daysPerMonth",   dpm);
 
     // Save tab order + visibility
     const tabOrder  = [...tabList.querySelectorAll("li[data-tab]")].map(li => li.dataset.tab);

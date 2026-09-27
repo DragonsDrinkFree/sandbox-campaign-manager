@@ -1,7 +1,8 @@
 /* ============================================================
    Campaign Overview — Timers
-   Named countdown timers (in turns) shown in the Tracker tab's
-   right pane. State is derived from world time on every render
+   Named countdown timers (in turns, minutes, hours, days or
+   months) shown in the Tracker tab's right pane; days+ timers
+   render in a separate "Long Term" section. State is derived from world time on every render
    (endsAt model), so there's no tick loop and no drift.
 
    Two types are supported:
@@ -49,14 +50,51 @@ function _secsPerTurn() {
 function _secsPerDay() {
   return (game.settings.get(MODULE_ID, "hoursPerDay") ?? 24) * 3600;
 }
+function _secsPerMonth() {
+  return (game.settings.get(MODULE_ID, "daysPerMonth") ?? 30) * _secsPerDay();
+}
+
+// ── Units ─────────────────────────────────────────────────────────────────────
+// Timers count down in one of these units. Days+ are "long term" and render in
+// their own section of the timers pane. Timers saved before units existed have
+// no `unit` and are treated as turns.
+
+export const TIMER_UNITS = {
+  turns:   { secs: _secsPerTurn,  suffix: "t",  labelKey: "TimerUnitTurns",   longTerm: false },
+  minutes: { secs: () => 60,      suffix: "m",  labelKey: "TimerUnitMinutes", longTerm: false },
+  hours:   { secs: () => 3600,    suffix: "h",  labelKey: "TimerUnitHours",   longTerm: false },
+  days:    { secs: _secsPerDay,   suffix: "d",  labelKey: "TimerUnitDays",    longTerm: true  },
+  months:  { secs: _secsPerMonth, suffix: "mo", labelKey: "TimerUnitMonths",  longTerm: true  },
+};
+
+function _unitOf(t) {
+  return TIMER_UNITS[t?.unit] ? t.unit : "turns";
+}
+function _secsPerUnit(unit) {
+  return (TIMER_UNITS[unit] ?? TIMER_UNITS.turns).secs();
+}
+function _unitSuffix(t) {
+  return TIMER_UNITS[_unitOf(t)].suffix;
+}
+export function isLongTerm(t) {
+  return TIMER_UNITS[_unitOf(t)].longTerm;
+}
 
 // ── Derive ────────────────────────────────────────────────────────────────────
 
-/** Whole turns left until expiry. Clamped at 0. */
-export function remainingTurns(timer) {
-  if (timer.paused) return Math.max(0, Math.floor(timer.remainingAtPause ?? 0));
-  const left = (timer.endsAt - game.time.worldTime) / _secsPerTurn();
-  return Math.max(0, Math.ceil(left));
+/** World seconds left until expiry. Clamped at 0. Paused timers store the exact
+ *  remainder; legacy paused timers stored a whole-turn count instead. */
+export function remainingSecs(timer) {
+  if (timer.paused) {
+    const s = timer.remainingSecsAtPause ?? (timer.remainingAtPause ?? 0) * _secsPerTurn();
+    return Math.max(0, s);
+  }
+  return Math.max(0, timer.endsAt - game.time.worldTime);
+}
+
+/** Whole units (in the timer's own unit) left until expiry. Clamped at 0. */
+export function remainingUnits(timer) {
+  return Math.ceil(remainingSecs(timer) / _secsPerUnit(_unitOf(timer)));
 }
 
 /** True if the timer has already fired (and isn't paused). */
@@ -196,7 +234,7 @@ function _promptMergeLightChoice(timers) {
     const _resolve = (val) => { if (!settled) { settled = true; resolve(val); } };
 
     const rows = timers.map((t, i) => {
-      const turns = game.i18n.format("CM.CampaignOverview.MergeLightTurns", { n: remainingTurns(t) });
+      const turns = game.i18n.format("CM.CampaignOverview.MergeLightLeft", { n: remainingUnits(t), u: _unitSuffix(t) });
       return `<button class="cm-tcd-pick" data-idx="${i}" type="button">
         <i class="fa-solid fa-lightbulb"></i>
         <span class="cm-tcd-pick-label">${escHtml(t.name)} (${escHtml(turns)})</span>
@@ -339,11 +377,12 @@ export async function restoreLightTimersOnUnmerge(sceneId) {
  * each token. For type === "basic", a single tokenless timer is created.
  * Returns the array of created timer entries.
  */
-export async function createTimer({ name, duration, type = "basic", light, tokenIds } = {}) {
+export async function createTimer({ name, duration, unit = "turns", type = "basic", light, tokenIds } = {}) {
   if (!_isActiveGM()) return [];
   const dur = Math.max(1, Math.floor(Number(duration) || 1));
   const wt  = game.time.worldTime;
-  const spt = _secsPerTurn();
+  unit = TIMER_UNITS[unit] ? unit : "turns";
+  const spt = _secsPerUnit(unit);
   const baseName = String(name ?? "").trim() || "Timer";
 
   if (type === "light") {
@@ -369,6 +408,7 @@ export async function createTimer({ name, duration, type = "basic", light, token
         id:       uid(),
         name:     `${td.name}: ${baseName}`,
         duration: dur,
+        unit,
         endsAt:   wt + dur * spt,
         paused:   false,
         type:     "light",
@@ -405,6 +445,7 @@ export async function createTimer({ name, duration, type = "basic", light, token
     id:       uid(),
     name:     baseName,
     duration: dur,
+    unit,
     endsAt:   wt + dur * spt,
     paused:   false,
     type:     "basic",
@@ -427,8 +468,9 @@ export async function refreshTimer(id) {
     ...t,
     paused: false,
     remainingAtPause: undefined,
+    remainingSecsAtPause: undefined,
     cleanedUp: false,                  // re-activated; allow cleanup on next expiry
-    endsAt: game.time.worldTime + t.duration * _secsPerTurn(),
+    endsAt: game.time.worldTime + t.duration * _secsPerUnit(_unitOf(t)),
   })));
 }
 
@@ -444,12 +486,12 @@ export async function togglePause(id) {
     // Resume — re-apply the light (it was turned off on pause). Snapshot the
     // token's CURRENT light first so any manual tweaks the GM made during the
     // pause are preserved as the new restore target.
-    const r = Math.max(0, t.remainingAtPause ?? 0);
     updated = {
       ...t,
       paused: false,
       remainingAtPause: undefined,
-      endsAt: game.time.worldTime + r * _secsPerTurn(),
+      remainingSecsAtPause: undefined,
+      endsAt: game.time.worldTime + remainingSecs(t),
     };
     if (t.type === "light") {
       try {
@@ -467,7 +509,7 @@ export async function togglePause(id) {
     }
   } else {
     // Pause — flip off the light (restore the snapshotted previous light).
-    updated = { ...t, paused: true, remainingAtPause: remainingTurns(t) };
+    updated = { ...t, paused: true, remainingAtPause: undefined, remainingSecsAtPause: remainingSecs(t) };
     if (t.type === "light") await _restoreLight(t);
   }
   timers[idx] = updated;
@@ -554,23 +596,24 @@ export async function deletePreset(id) {
 export async function applyPreset(id) {
   const p = getPresets().find(x => x.id === id);
   if (!p) return [];
-  return createTimer({ name: p.name, duration: p.duration, type: p.type, light: p.light });
+  return createTimer({ name: p.name, duration: p.duration, unit: p.unit, type: p.type, light: p.light });
 }
 
 // ── Sort ──────────────────────────────────────────────────────────────────────
 
-/** Active first (asc by remaining), then paused at the bottom (asc by remaining). */
+/** Active first (asc by remaining time), then paused at the bottom (asc by
+ *  remaining time). Compares seconds since a list can mix units. */
 export function sortTimers(arr) {
   return [...arr].sort((a, b) => {
     if (a.paused !== b.paused) return a.paused ? 1 : -1;
-    return remainingTurns(a) - remainingTurns(b);
+    return remainingSecs(a) - remainingSecs(b);
   });
 }
 
 // ── UI: timer row ────────────────────────────────────────────────────────────
 
 function _timerRowHtml(t) {
-  const rem      = remainingTurns(t);
+  const rem      = remainingUnits(t);
   const expired  = !t.paused && rem === 0;
   const cls = [
     "cm-tm-row",
@@ -579,7 +622,7 @@ function _timerRowHtml(t) {
   ].filter(Boolean).join(" ");
   const remText = expired
     ? game.i18n.localize("CM.CampaignOverview.TimerExpired")
-    : `${rem}t`;
+    : `${rem}${_unitSuffix(t)}`;
   const isGM = game.user.isGM;
   const disabled = isGM ? "" : "disabled";
   const typeIcon = t.type === "light"
@@ -605,9 +648,11 @@ function _timerRowHtml(t) {
 
 export function renderTimersPane(rootEl) {
   if (!rootEl) return;
-  const timers = sortTimers(getTimers());
-  const isGM   = game.user.isGM;
-  const empty  = game.i18n.localize("CM.CampaignOverview.TimerEmpty");
+  const sorted   = sortTimers(getTimers());
+  const timers   = sorted.filter(t => !isLongTerm(t));
+  const longTerm = sorted.filter(isLongTerm);
+  const isGM     = game.user.isGM;
+  const empty    = game.i18n.localize("CM.CampaignOverview.TimerEmpty");
   rootEl.innerHTML = `
     <div class="cm-tm-header">
       <span class="cm-tm-title">${game.i18n.localize("CM.CampaignOverview.Timers")}</span>
@@ -620,7 +665,7 @@ export function renderTimersPane(rootEl) {
         </button>
       </div>
     </div>
-    ${timers.length ? `
+    ${timers.length || longTerm.length ? `
     <div class="cm-tm-col-headers">
       <span class="cm-tm-col-name">${escHtml(game.i18n.localize("CM.CampaignOverview.TimerName"))}</span>
       <span class="cm-tm-col-dur" title="${escAttr(game.i18n.localize("CM.CampaignOverview.TimerDuration"))}">
@@ -628,22 +673,26 @@ export function renderTimersPane(rootEl) {
       </span>
       <span></span>
     </div>` : ""}
+    ${timers.length || !longTerm.length ? `
     <ul class="cm-tm-list">
       ${timers.length
         ? timers.map(_timerRowHtml).join("")
         : `<li class="cm-tm-empty">${escHtml(empty)}</li>`}
-    </ul>`;
+    </ul>` : ""}
+    ${longTerm.length ? `
+    <div class="cm-tm-section-title">${escHtml(game.i18n.localize("CM.CampaignOverview.TimersLongTerm"))}</div>
+    <ul class="cm-tm-list">${longTerm.map(_timerRowHtml).join("")}</ul>` : ""}`;
 
   rootEl.querySelector(".cm-tm-new")?.addEventListener("click", () => _openTimerDialog());
   rootEl.querySelector(".cm-tm-presets")?.addEventListener("click", () => _openPresetsDialog());
-  rootEl.querySelector(".cm-tm-list")?.addEventListener("click", async (e) => {
+  rootEl.querySelectorAll(".cm-tm-list").forEach(list => list.addEventListener("click", async (e) => {
     const row = e.target.closest("[data-timer-id]");
     if (!row) return;
     const id = row.dataset.timerId;
     if      (e.target.closest(".cm-tm-pause"))   await togglePause(id);
     else if (e.target.closest(".cm-tm-refresh")) await refreshTimer(id);
     else if (e.target.closest(".cm-tm-delete"))  await deleteTimer(id);
-  });
+  }));
 }
 
 // ── UI: New / Edit dialog ────────────────────────────────────────────────────
@@ -664,8 +713,12 @@ function _openTimerDialog({ mode = "createTimer", preset = null } = {}) {
     saturation: 0, contrast: 0, shadows: 0,
     animSpeed: 5, animIntensity: 5, animReverse: false,
   };
-  const init = preset ?? { name: "", duration: 6, type: "basic", light: { ...LIGHT_DEFAULTS } };
+  const init = preset ?? { name: "", duration: 6, unit: "turns", type: "basic", light: { ...LIGHT_DEFAULTS } };
   const initLight = { ...LIGHT_DEFAULTS, ...(init.light ?? {}) };
+  const initUnit  = _unitOf(init);
+  const unitOptions = Object.entries(TIMER_UNITS)
+    .map(([id, u]) => `<option value="${id}" ${id === initUnit ? "selected" : ""}>${escHtml(game.i18n.localize("CM.CampaignOverview." + u.labelKey))}</option>`)
+    .join("");
 
   const nameLabel = game.i18n.localize("CM.CampaignOverview.TimerName");
   const durLabel  = game.i18n.localize("CM.CampaignOverview.TimerDuration");
@@ -714,7 +767,10 @@ function _openTimerDialog({ mode = "createTimer", preset = null } = {}) {
       </div>
       <div class="cm-tm-dlg-row">
         <label>${escHtml(durLabel)}</label>
-        <input type="number" id="cm-tm-dlg-duration" min="1" value="${Number(init.duration) || 6}">
+        <div class="cm-tm-dlg-dur">
+          <input type="number" id="cm-tm-dlg-duration" min="1" value="${Number(init.duration) || 6}">
+          <select id="cm-tm-dlg-unit" title="${escAttr(game.i18n.localize("CM.CampaignOverview.TimerUnit"))}">${unitOptions}</select>
+        </div>
       </div>
 
       <div class="cm-tm-dlg-light" style="${lightShown ? "" : "display:none"}">
@@ -805,6 +861,7 @@ function _openTimerDialog({ mode = "createTimer", preset = null } = {}) {
           const type     = el.querySelector("#cm-tm-dlg-type")?.value ?? "basic";
           const name     = el.querySelector("#cm-tm-dlg-name")?.value ?? "";
           const duration = parseInt(el.querySelector("#cm-tm-dlg-duration")?.value) || 1;
+          const unit     = el.querySelector("#cm-tm-dlg-unit")?.value ?? "turns";
           const num = (sel, dflt) => {
             const v = parseFloat(el.querySelector(sel)?.value);
             return Number.isFinite(v) ? v : dflt;
@@ -830,7 +887,7 @@ function _openTimerDialog({ mode = "createTimer", preset = null } = {}) {
           } : undefined;
 
           if (isEdit) {
-            const patch = { name: String(name).trim() || "Timer", duration, type };
+            const patch = { name: String(name).trim() || "Timer", duration, unit, type };
             if (type === "light") patch.light = light; else delete patch.light;
             await updatePreset(preset.id, patch);
             return;
@@ -840,12 +897,12 @@ function _openTimerDialog({ mode = "createTimer", preset = null } = {}) {
           // preset captures the pre-prefix bare name).
           const savePreset = el.querySelector("#cm-tm-dlg-save-preset")?.checked;
           if (savePreset && String(name).trim()) {
-            const p = { name: String(name).trim(), duration, type };
+            const p = { name: String(name).trim(), duration, unit, type };
             if (type === "light") p.light = light;
             await createPreset(p);
           }
 
-          await createTimer({ name, duration, type, light });
+          await createTimer({ name, duration, unit, type, light });
         },
       },
       cancel: { icon: '<i class="fa-solid fa-times"></i>', label: "Cancel" },
@@ -900,7 +957,7 @@ function _presetRowHtml(p) {
     <li class="cm-tm-presets-row" data-preset-id="${p.id}">
       <i class="fa-solid ${icon} cm-tm-presets-icon"></i>
       <span class="cm-tm-presets-name" title="${escAttr(p.name)}">${escHtml(p.name)}</span>
-      <span class="cm-tm-presets-dur">${Number(p.duration) || 0}t</span>
+      <span class="cm-tm-presets-dur">${Number(p.duration) || 0}${_unitSuffix(p)}</span>
       <button class="cm-tm-presets-edit" title="${escAttr(game.i18n.localize("CM.CampaignOverview.EditPreset"))}" ${dis}>
         <i class="fa-solid fa-pen"></i>
       </button>

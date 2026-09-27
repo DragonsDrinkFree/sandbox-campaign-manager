@@ -1310,18 +1310,21 @@ function _locShowSourcePdfPagesPopup(src, entities) {
         value="${escHtml(ent.sources?.[src.id]?.pdfPages ?? "")}" placeholder="e.g. 41-43, 56">
     </div>`).join("");
 
-  const dlg = new Dialog({
-    title: `Set ${src.label} Pages`,
+  const DialogV2 = foundry.applications.api.DialogV2;
+  const dlg = new DialogV2({
+    window:   { title: `Set ${src.label} Pages` },
+    position: { width: 380 },
+    classes:  ["cm-dark-dialog"],
     content: `
       <div class="cm-pdf-explo-dialog">
         <p class="cm-pdf-explo-hint">Page ranges, e.g. <code>55</code> or <code>100-101, 103</code></p>
         ${rows}
       </div>`,
-    buttons: {
-      save: {
-        icon: '<i class="fa-solid fa-floppy-disk"></i>', label: "Save",
-        callback: async (jqHtml) => {
-          const el = jqHtml[0] ?? jqHtml;
+    buttons: [
+      {
+        action: "save", icon: "fa-solid fa-floppy-disk", label: "Save", default: true,
+        callback: async (_event, _button, dialog) => {
+          const el = dialog.element;
           CO.loc.srcState[src.id] = { pageIdx: 0 };
           for (const ent of entities) {
             const inp = el.querySelector(`.cm-pdf-explo-input[data-scope="${ent.scope}"]`);
@@ -1332,14 +1335,16 @@ function _locShowSourcePdfPagesPopup(src, entities) {
           }
         },
       },
-      cancel: { icon: '<i class="fa-solid fa-xmark"></i>', label: "Cancel" },
-    },
-    default: "save",
-  }, { width: 380, classes: ["dialog", "cm-dark-dialog"] });
-  dlg.render(true);
-  Hooks.once("renderDialog", (app) => {
-    if (app === dlg) app.element?.find(".cm-pdf-explo-input")?.[0]?.select();
+      { action: "cancel", icon: "fa-solid fa-xmark", label: "Cancel" },
+    ],
   });
+  const hookId = Hooks.on("renderDialogV2", (app, html) => {
+    if (app !== dlg) return;
+    Hooks.off("renderDialogV2", hookId);
+    const el = html instanceof HTMLElement ? html : html[0];
+    el?.querySelector(".cm-pdf-explo-input")?.select();
+  });
+  dlg.render({ force: true });
 }
 
 function _locShowSourcePagePicker(src, ent, anchorEl) {

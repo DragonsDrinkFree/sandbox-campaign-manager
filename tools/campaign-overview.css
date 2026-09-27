@@ -453,6 +453,16 @@
   cursor: help;
 }
 .cm-tm-row--expired .cm-tm-remain { color: var(--cm-ink-ff8080); }
+/* "Long Term" (days+) section heading below the main timer list */
+.cm-tm-section-title {
+  margin: 12px 0 4px;
+  padding: 0 6px 4px;
+  font-size: 10px;
+  color: var(--cm-text-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  border-bottom: 1px solid var(--cm-border-faint);
+}
 .cm-tm-controls { display: flex; gap: 2px; }
 .cm-tm-btn {
   background: none;
@@ -472,6 +482,9 @@
 .cm-tm-dlg-row input,
 .cm-tm-dlg-row select { flex: 1; }
 .cm-tm-dlg-pair  { display: flex; gap: 8px; flex: 1; }
+.cm-tm-dlg-dur   { display: flex; gap: 6px; flex: 1; min-width: 0; }
+.cm-tm-dlg-dur input  { flex: 0 0 70px; min-width: 0; }
+.cm-tm-dlg-dur select { flex: 1; min-width: 0; }
 .cm-tm-dlg-pair label {
   display: flex; align-items: center; gap: 4px;
   width: auto; font-size: 11px; color: var(--cm-text-muted); flex: 1;

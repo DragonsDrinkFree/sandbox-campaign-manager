@@ -72,6 +72,10 @@ Hooks.once("init", () => {
   game.settings.register(MODULE_ID, "minutesPerTurn", {
     scope: "world", config: false, type: Number, default: 10,
   });
+  // Length of a "month" for tracker timers (co-timers.js), in days.
+  game.settings.register(MODULE_ID, "daysPerMonth", {
+    scope: "world", config: false, type: Number, default: 30,
+  });
 
   // DEPRECATED: the turn tracker is now derived from game.time.worldTime in
   // tools/campaign-overview.js. Registration kept so existing world saves don't
@@ -80,12 +84,13 @@ Hooks.once("init", () => {
     scope: "world", config: false, type: Number, default: 0,
   });
   // List of named countdown timers shown in the Tracker tab's right pane.
-  // Shape: [{ id, name, duration, endsAt, paused, remainingAtPause?, type?, light?, cleanedUp? }, …]
+  // Shape: [{ id, name, duration, unit?, endsAt, paused, remainingSecsAtPause?, type?, light?, cleanedUp? }, …]
+  // (legacy entries may carry remainingAtPause in turns instead of remainingSecsAtPause)
   game.settings.register(MODULE_ID, "trackerTimers", {
     scope: "world", config: false, type: Object, default: [],
   });
   // Saved timer presets (basic or light). Re-applied to any selected token(s).
-  // Shape: [{ id, name, duration, type, light? }, …]
+  // Shape: [{ id, name, duration, unit?, type, light? }, …]
   game.settings.register(MODULE_ID, "trackerTimerPresets", {
     scope: "world", config: false, type: Object, default: [],
   });

@@ -431,13 +431,15 @@
   color: var(--cm-text);
   padding: 12px 14px 8px;
 }
-.cm-dark-dialog .dialog-buttons {
+.cm-dark-dialog .dialog-buttons,
+.cm-dark-dialog .form-footer {
   background: var(--cm-bg-well);
   border-top: 1px solid var(--cm-border);
   padding: 8px 10px;
   gap: 6px;
 }
-.cm-dark-dialog .dialog-button {
+.cm-dark-dialog .dialog-button,
+.cm-dark-dialog .form-footer button {
   background: var(--cm-bg-active);
   border: 1px solid var(--cm-border-strong);
   color: var(--cm-text);
@@ -447,7 +449,8 @@
   cursor: pointer;
   transition: background 0.12s, color 0.12s, border-color 0.12s;
 }
-.cm-dark-dialog .dialog-button:hover {
+.cm-dark-dialog .dialog-button:hover,
+.cm-dark-dialog .form-footer button:hover {
   background: var(--cm-bg-control);
   color: var(--cm-text-bright);
   border-color: var(--cm-border-stronger);
