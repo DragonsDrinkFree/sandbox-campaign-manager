@@ -86,7 +86,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 20px;
+  font-size: 18px;
   font-weight: bold;
   color: var(--cm-text-bright);
   line-height: 1.2;
@@ -301,21 +301,21 @@
 .cm-lv-add-tag-btn:hover { color: var(--cm-accent-green); background: rgba(74,124,78,0.15); }
 
 /* ── Overland hex header grid ──
-   Row 1: title | status.  Row 2: title | terrain + region.
+   Row 1: title (full width).  Row 2: status (left) | terrain + region (right).
    Row 3: tag badges spanning the full width, right-aligned. */
 .cm-lv-hex-header--grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr);
   grid-template-areas:
-    "title  status"
-    "title  meta"
+    "title  title"
+    "status meta"
     "tags   tags";
   column-gap: 10px;
   row-gap: 4px;
   align-items: center;
 }
 .cm-lv-grid-title  { grid-area: title; min-width: 0; }
-.cm-lv-hex-header--grid .cm-lv-grid-status { grid-area: status; width: 155px; justify-self: end; }
+.cm-lv-hex-header--grid .cm-lv-grid-status { grid-area: status; width: 155px; justify-self: start; }
 .cm-lv-hex-header--grid .cm-lv-grid-meta   { grid-area: meta; width: auto; justify-self: end; }
 .cm-lv-grid-meta .cm-lv-meta-name { max-width: 110px; }
 .cm-lv-meta-gap    { margin-left: 8px; }

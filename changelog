@@ -4,8 +4,11 @@
 - Additional tabs can now be added to the campaign overview by adding additional "sources" into the map config. These can be additional journals Sources, or PDF's as desired.
 - Changed PDF Renderer to be more light weight. Should increase load of PDF pages. WIll also only render pages that are selected for a particular location.
 - Timers now have a unit dropdown for Turns, Minutes, hours, days, Months.
-- Timers using day+ Units get loged under "long Term" Timers
+- Timers using day+ Units get loged under "long Term" Timers.
+- Tags have become paintable. 
 ## Minor
+- UI Updates to handle new tag system.
+![alt text](image.png)
 
 # v0.10.1
 ## Minor

@@ -58,7 +58,7 @@ function _locationTabHTML() {
       </div>
 
       <!-- Hex header -->
-      <!-- Grid: title | status  /  title | terrain + region  /  tags (full width, right-aligned) -->
+      <!-- Grid: title (full width)  /  status | terrain + region  /  tags (full width, right-aligned) -->
       <div class="cm-lv-hex-header cm-lv-hex-header--grid">
         <div class="cm-lv-hex-title cm-lv-grid-title">
           <button class="cm-lv-hexlink-btn" id="cm-co-lv-hexlink" title="Link hex journal page">
