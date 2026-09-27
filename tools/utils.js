@@ -275,16 +275,21 @@ export function closeInfoPopup() {
   _infoPopAnchor = null;
 }
 
+/** Absolute URL of a PDF file path (as stored in config). */
+export function pdfFileUrl(pdfSrc) {
+  return pdfSrc.startsWith("http") ? pdfSrc : `${location.origin}/${pdfSrc.replace(/^\//, "")}`;
+}
+
 /**
- * Build the URL for displaying a PDF at a given page.
- * Uses the PDF file directly (browser native viewer) rather than the PDF.js
- * viewer, because Foundry V14 forces viewer.html to Content-Type: text/plain
- * which prevents script execution and shows raw HTML source in the iframe.
+ * Build the URL for displaying a PDF at a given page in the browser's native viewer.
+ * Only used for the "open full PDF" pop-out and as the fallback when pdf.js can't be
+ * loaded (in-panel pages are drawn by pdf-render.js). The PDF.js viewer.html is not
+ * used because Foundry V14 serves it as Content-Type: text/plain.
  * pdfOffset: added to the logical page number to get the physical PDF page.
  */
 export function pdfViewerUrl(pdfSrc, logicalPage, pdfOffset = 0) {
   const physPage = Math.max(1, logicalPage + pdfOffset);
-  const absFile = pdfSrc.startsWith("http") ? pdfSrc : `${location.origin}/${pdfSrc.replace(/^\//, "")}`;
+  const absFile = pdfFileUrl(pdfSrc);
   // ?page=N makes each page URL unique so the browser does a full iframe reload
   // (hash-only changes are treated as same-document navigation and ignored by
   // the native PDF viewer). #page=N tells the PDF viewer which page to open.

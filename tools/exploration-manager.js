@@ -9,6 +9,10 @@
 import { MODULE_ID, getSceneSettings } from "./map-manager.js";
 import { escHtml, makeDraggable, safeFromUuid, uid, showInfoPopup, bringToFront, liftAbove, PANEL_SELECTORS } from "./utils.js";
 import { anchorRect } from "./ui-scale.js";
+import {
+  getAdditionalSources, sourcesSectionHtml, bindSourcesSection, readSources,
+  entitySourcesHtml, readEntitySources,
+} from "./additional-sources.js";
 import { getActiveParty, getPartyConfig, aggregationDerivation, resolveMemberMovementValue } from "./party-manager.js";
 import {
   EP,
@@ -34,7 +38,7 @@ const _INFO_PANEL = {
     <p><strong>Exploration Manager</strong></p>
     <ul>
       <li><strong>Toggles (top icons)</strong> — Toggle GM visibility of zone and location painting, and whether those paints are visible to players.</li>
-      <li><strong>Map Config</strong> — Opens the configuration dialog for this Adventure Map (journal source, PDF, encounter tables).</li>
+      <li><strong>Map Config</strong> — Opens the configuration dialog for this Adventure Map (journal, additional sources, encounter tables).</li>
       <li><strong>Zones and Locations</strong> — Created from the journal selected in Map Config. The manager will automatically import any journal pages with a category of <em>Zones</em> or <em>Locations</em>.
         <ul><li><em>Recommended:</em> set up your journal first and use it to import your zones and locations.</li></ul>
       </li>
@@ -66,7 +70,7 @@ const _INFO_DIALOG = {
       <li><strong>Journal UUID</strong> — Select the journal to be used for details about this map.
         <ul><li><em>Note:</em> this module organizes information using Journal <em>Categories</em>. The categories used are <strong>Zones</strong> and <strong>Locations</strong>. These are not created automatically — they must be configured from the Foundry journal first.</li></ul>
       </li>
-      <li><strong>PDF Source</strong> — Select a PDF to use as an information source for this map. Each Zone or Location can have pages configured in its own configuration, or from the Campaign Overview's Location tab as players explore.</li>
+      <li><strong>Additional Sources</strong> — Extra Journal or PDF sources for this map. Each one adds its own tab to the Campaign Overview's Location tab. Each Zone or Location can link a page (Journal) or set page ranges (PDF) in its own configuration, or from that tab as players explore.</li>
       <li><strong>Encounter Tables</strong> — Link encounter Rollable Tables and set encounter roll rules at the map level.</li>
     </ul>`,
 };
@@ -1293,30 +1297,8 @@ function _openMapConfig(panel) {
           </div>
         </div>
 
-        <!-- ── PDF Source ── -->
-        <div class="cm-config-section-title">PDF Source</div>
-        <div class="cm-config-row">
-          <label>PDF File</label>
-          <div class="cm-pdf-src-group">
-            <input id="em-cfg-pdf-src" type="text" placeholder="path/to/sourcebook.pdf"
-              value="${escHtml(cfg.pdfSrc ?? "")}">
-            <button id="em-cfg-pdf-browse" class="cm-journal-pick-btn" type="button" title="Browse files">
-              <i class="fa-solid fa-folder-open"></i>
-            </button>
-            <button id="em-cfg-pdf-preview" class="cm-journal-pick-btn" type="button" title="Preview page 1">
-              <i class="fa-solid fa-eye"></i>
-            </button>
-          </div>
-        </div>
-        <div class="cm-config-row">
-          <label>
-            <input type="checkbox" id="em-cfg-pdf-offset-enabled" ${cfg.pdfOffsetEnabled ? "checked" : ""}>
-            Page Offset
-          </label>
-          <input id="em-cfg-pdf-offset" type="number" value="${cfg.pdfOffset ?? 0}"
-            class="cm-pdf-offset-input" ${cfg.pdfOffsetEnabled ? "" : "disabled"}
-            title="Added to logical page numbers to get the PDF page.">
-        </div>
+        <!-- ── Additional Sources ── -->
+        ${sourcesSectionHtml(getAdditionalSources(cfg))}
 
         <!-- ── Encounter Tables ── -->
         <div class="cm-config-section-title">${game.i18n.localize("CM.Config.EncounterTables")}</div>
@@ -1335,10 +1317,7 @@ function _openMapConfig(panel) {
           const uuid = el.querySelector("#em-cfg-journal-uuid")?.value.trim();
           const updated = foundry.utils.deepClone(cfg);
           if (uuid) updated.journalId = uuid; else delete updated.journalId;
-          const pdfSrc = el.querySelector("#em-cfg-pdf-src")?.value.trim() ?? "";
-          if (pdfSrc) updated.pdfSrc = pdfSrc; else delete updated.pdfSrc;
-          updated.pdfOffsetEnabled = el.querySelector("#em-cfg-pdf-offset-enabled")?.checked ?? false;
-          updated.pdfOffset = parseInt(el.querySelector("#em-cfg-pdf-offset")?.value) || 0;
+          updated.additionalSources = readSources(el);
           updated.encounters = readEncounterRows(el.querySelector("#em-cfg-enc-list"));
           await _saveExplConfig(updated);
           // Re-sync now that journal may have changed
@@ -1389,26 +1368,7 @@ function _openMapConfig(panel) {
         _promptCreateJournal((journal) => { jUuid.value = journal.uuid; _resolveJ(); });
       });
 
-      // ── PDF source controls ─────────────────────────────────────────────
-      const pdfSrcInput    = el.querySelector("#em-cfg-pdf-src");
-      const pdfOffsetCb    = el.querySelector("#em-cfg-pdf-offset-enabled");
-      const pdfOffsetInput = el.querySelector("#em-cfg-pdf-offset");
-
-      el.querySelector("#em-cfg-pdf-browse")?.addEventListener("click", () => {
-        new FilePicker({ type: "any", callback: (path) => { if (pdfSrcInput) pdfSrcInput.value = path; } }).render(true);
-      });
-
-      el.querySelector("#em-cfg-pdf-preview")?.addEventListener("click", () => {
-        const src = pdfSrcInput?.value.trim();
-        if (!src) { ui.notifications.warn("No PDF file set."); return; }
-        const offset = (pdfOffsetCb?.checked ? parseInt(pdfOffsetInput?.value) || 0 : 0);
-        const absFile = src.startsWith("http") ? src : `${location.origin}/${src.replace(/^\//, "")}`;
-        window.open(`/scripts/pdfjs/web/viewer.html?file=${encodeURIComponent(absFile)}#page=${Math.max(1, 1 + offset)}`, "_blank");
-      });
-
-      pdfOffsetCb?.addEventListener("change", () => {
-        if (pdfOffsetInput) pdfOffsetInput.disabled = !pdfOffsetCb.checked;
-      });
+      bindSourcesSection(el);
 
       _wireEncounterSection(el, "#em-cfg-enc-list", "#em-cfg-enc-add", cfg.encounters ?? []);
 
@@ -1478,11 +1438,7 @@ function _editZone(panel, id) {
           <input id="em-zone-color" type="color" value="${z.color ?? "#6688aa"}">
         </div>
         ${journalLinkHtml}
-        <div class="cm-config-row">
-          <label>PDF Pages</label>
-          <input id="em-zone-pdf-pages" type="text" placeholder="e.g. 41-43, 56"
-            value="${escHtml(z.pdfPages ?? "")}" style="flex:1">
-        </div>
+        ${entitySourcesHtml(getAdditionalSources(getExplorationConfig()), z.sources)}
 
         <div class="cm-config-section-title">${game.i18n.localize("CM.Config.EncounterTables")}</div>
         <div class="cm-encounter-section">
@@ -1501,7 +1457,7 @@ function _editZone(panel, id) {
           const newName = el.querySelector("#em-zone-name")?.value.trim() || z.name;
           zones[id].name       = newName;
           zones[id].color      = el.querySelector("#em-zone-color")?.value;
-          zones[id].pdfPages   = el.querySelector("#em-zone-pdf-pages")?.value.trim() || "";
+          zones[id].sources    = readEntitySources(el, z.sources);
           zones[id].encounters = readEncounterRows(el.querySelector("#em-zone-enc-list"));
           await _saveZones(zones);
 
@@ -1611,11 +1567,7 @@ function _editRoom(panel, id) {
           <input id="em-room-color" type="color" value="${r.color ?? "#aa8866"}">
         </div>
         ${journalLinkHtml}
-        <div class="cm-config-row">
-          <label>PDF Pages</label>
-          <input id="em-room-pdf-pages" type="text" placeholder="e.g. 100-101"
-            value="${escHtml(r.pdfPages ?? "")}" style="flex:1">
-        </div>
+        ${entitySourcesHtml(getAdditionalSources(getExplorationConfig()), r.sources)}
 
         <div class="cm-config-section-title">${game.i18n.localize("CM.Config.EncounterTables")}</div>
         <div class="cm-encounter-section">
@@ -1634,7 +1586,7 @@ function _editRoom(panel, id) {
           const newName = el.querySelector("#em-room-name")?.value.trim() || r.name;
           rooms[id].name       = newName;
           rooms[id].color      = el.querySelector("#em-room-color")?.value;
-          rooms[id].pdfPages   = el.querySelector("#em-room-pdf-pages")?.value.trim() || "";
+          rooms[id].sources    = readEntitySources(el, r.sources);
           rooms[id].encounters = readEncounterRows(el.querySelector("#em-room-enc-list"));
           await _saveRooms(rooms);
 

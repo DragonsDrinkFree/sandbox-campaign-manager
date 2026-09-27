@@ -8,8 +8,10 @@ import {
   getHexData, setHexData, addHexNote, getMapStatusOptions, getDefaultStatusId, getHexStatusForParty,
 } from "./map-manager.js";
 import { getCurrentLevelCells } from "./exploration-painter.js";
-import { escHtml, escAttr, safeFromUuid, enterToSave, parsePdfPages, pdfViewerUrl } from "./utils.js";
+import { escHtml, escAttr, safeFromUuid, enterToSave, parsePdfPages, pdfViewerUrl, pdfFileUrl } from "./utils.js";
+import { renderPdfPage } from "./pdf-render.js";
 import { anchorRect } from "./ui-scale.js";
+import { getAdditionalSources, sourcesSignature } from "./additional-sources.js";
 import { djTagBadge, attachTagAutocomplete } from "./dj-link.js";
 import { getActiveParty, getActivePartyId } from "./party-manager.js";
 import { getSessions, saveSessions, newNoteId } from "./session-manager.js";
@@ -31,14 +33,16 @@ export function renderLocationTab(panel) {
 
 function _locationTabHTML() {
   if (_isExplorScene()) return _locationTabHTMLExploration();
-  // Fall back to "journal" if a stale activeSubTab (e.g. "zone" from exploration) would leave all panels hidden here.
-  if (!["journal", "notes", "pdf"].includes(CO.loc.activeSubTab)) CO.loc.activeSubTab = "journal";
+  const sources = _locSources();
+  CO.loc._srcSig = sourcesSignature(sources);
+  // Fall back to "journal" if a stale activeSubTab (e.g. "zone" from exploration, or a
+  // since-deleted source) would leave all panels hidden here.
+  if (!_locValidSubTabs(sources, false).includes(CO.loc.activeSubTab)) CO.loc.activeSubTab = "journal";
   const modeCls = CO.loc.mode;
   const modeIcon = { party: "fa-users", hover: "fa-eye", locked: "fa-lock" }[modeCls] ?? "fa-users";
   const modeTitle = { party: "Tracking party token", hover: "Ctrl held — hovering", locked: "Locked to hex" }[modeCls] ?? "";
   const jActive = CO.loc.activeSubTab === "journal";
   const nActive = CO.loc.activeSubTab === "notes";
-  const pActive = CO.loc.activeSubTab === "pdf";
   return `
     <div class="cm-co-lv-wrap">
       <!-- Mode bar -->
@@ -86,9 +90,9 @@ function _locationTabHTML() {
       <!-- Sub-tab bar -->
       <div class="cm-lv-tabbar">
         <button class="cm-lv-tab ${jActive ? "active" : ""}" data-co-lv-tab="journal">Journal</button>
-        <button class="cm-lv-tab ${nActive ? "active" : ""}" data-co-lv-tab="notes">Notes</button>
-        <button class="cm-lv-tab ${pActive ? "active" : ""}" data-co-lv-tab="pdf">PDF</button>
+        ${_srcTabsHtml(sources)}
         <div class="cm-lv-tabbar-spacer"></div>
+        <button class="cm-lv-tab cm-lv-tab-notes ${nActive ? "active" : ""}" data-co-lv-tab="notes">Notes</button>
         <button class="cm-lv-add-note-btn" id="cm-co-lv-add-note-btn">
           <i class="fa-solid fa-plus"></i> Add Note
         </button>
@@ -127,23 +131,7 @@ function _locationTabHTML() {
           </div>
         </div>
 
-        <div class="cm-lv-panel ${pActive ? "" : "cm-lv-hidden"}" data-co-lv-panel="pdf" id="cm-co-lv-pdf-panel">
-          <div class="cm-lv-pdf-bar">
-            <button class="cm-lv-pdf-link-btn" id="cm-co-lv-pdf-link" title="Set PDF pages for this hex">
-              <i class="fa-solid fa-file-pdf"></i> Pages
-            </button>
-            <span class="cm-lv-pdf-page-info" id="cm-co-lv-pdf-page-info"></span>
-            <div class="cm-lv-pdf-nav-group">
-              <button class="cm-lv-pdf-nav" id="cm-co-lv-pdf-prev" title="Previous page">
-                <i class="fa-solid fa-chevron-left"></i>
-              </button>
-              <button class="cm-lv-pdf-nav" id="cm-co-lv-pdf-next" title="Next page">
-                <i class="fa-solid fa-chevron-right"></i>
-              </button>
-            </div>
-          </div>
-          <iframe class="cm-lv-pdf-frame" id="cm-co-lv-pdf-frame" src="about:blank"></iframe>
-        </div>
+        ${_srcPanelsHtml(sources)}
       </div>
     </div>`;
 }
@@ -300,28 +288,7 @@ function _bindLocEvents(panel) {
     _locRefreshDisplay();
   });
 
-  // PDF link button — set page range for this hex
-  panel.querySelector("#cm-co-lv-pdf-link")?.addEventListener("click", () => {
-    if (!CO.loc.currentHex) return;
-    _locShowPdfPagesPopup(CO.loc.currentHex.i, CO.loc.currentHex.j, panel);
-  });
-
-  // PDF prev / next
-  panel.querySelector("#cm-co-lv-pdf-prev")?.addEventListener("click", () => {
-    if (!CO.loc.currentHex) return;
-    const info = _locGetOverlandPdfPages(CO.loc.currentHex.i, CO.loc.currentHex.j);
-    if (!info) return;
-    CO.loc.pdfPageIdx = Math.max(0, CO.loc.pdfPageIdx - 1);
-    _locRenderPdf(panel, info);
-  });
-
-  panel.querySelector("#cm-co-lv-pdf-next")?.addEventListener("click", () => {
-    if (!CO.loc.currentHex) return;
-    const info = _locGetOverlandPdfPages(CO.loc.currentHex.i, CO.loc.currentHex.j);
-    if (!info) return;
-    CO.loc.pdfPageIdx = Math.min(info.pages.length - 1, CO.loc.pdfPageIdx + 1);
-    _locRenderPdf(panel, info);
-  });
+  _bindSourceEvents(panel);
 }
 
 // ── Location display refresh ───────────────────────────────────────────────────
@@ -348,11 +315,14 @@ function _locRefreshDisplay() {
   const panel = _locPanel();
   if (!panel || CO.activeTab !== "location" || !CO.visible) return;
 
+  // Additional sources changed (Map Config saved) — rebuild tabs + panels.
+  if (CO.loc._srcSig !== sourcesSignature(_locSources())) { renderLocationTab(panel); return; }
+
   if (_isExplorScene()) { _locRefreshDisplayExploration(); return; }
 
   const hex = _locResolveHex();
   const hexKey = hex ? `${hex.i},${hex.j}` : null;
-  if (CO.loc._pdfKey !== hexKey) { CO.loc._pdfKey = hexKey; CO.loc.pdfPageIdx = 0; CO.loc._pdfFrameUrl = null; }
+  if (CO.loc._srcKey !== hexKey) { CO.loc._srcKey = hexKey; CO.loc.srcState = {}; }
   CO.loc.currentHex = hex;
   if (!hex) { _locShowEmpty(); return; }
 
@@ -402,10 +372,10 @@ function _locRefreshDisplay() {
   // Status
   _locPopulateStatus(panel, statusOpts, getHexStatusForParty(hexData, getActivePartyId()) ?? "");
 
-  // Journal / Notes / PDF
+  // Journal / Notes / Additional sources
   _locRenderJournal(panel, hexData.journalPageUuid ?? null);
   _locRenderNotes(panel, hexData.notes ?? []);
-  _locRenderPdf(panel, _locGetOverlandPdfPages(i, j));
+  _locRenderSources(panel);
 }
 
 // Re-export for shell
@@ -425,6 +395,7 @@ function _locShowEmpty() {
   panel.querySelector("#cm-co-lv-status").innerHTML             = "";
   _locRenderJournal(panel, null, true);
   _locRenderNotes(panel, []);
+  _locRenderSources(panel);
 }
 
 function _locUpdateModeUI() {
@@ -495,36 +466,40 @@ async function _locRenderJournal(panel, uuid, isEmpty = false, opts = {}) {
   if (openBtn)   openBtn.style.display   = "";
   if (unlinkBtn) unlinkBtn.style.display = "";
 
+  body.innerHTML = await _journalDocHtml(doc);
+  _bindContentLinks(body);
+}
+
+/** Enriched HTML for a JournalEntryPage (or every page of a JournalEntry). */
+async function _journalDocHtml(doc) {
+  const enrich = (html) => foundry.applications.ux.TextEditor.implementation.enrichHTML(html);
   if (doc.documentName === "JournalEntryPage") {
     const content = doc.text?.content ?? "";
-    if (content) {
-      const enriched = await foundry.applications.ux.TextEditor.implementation.enrichHTML(content);
-      body.innerHTML = `<div class="cm-lv-journal-content">${enriched}</div>`;
-    } else {
-      body.innerHTML = `<p class="cm-lv-empty">Page is empty.</p>`;
-    }
-  } else if (doc.documentName === "JournalEntry") {
-    const pages = doc.pages?.contents ?? [];
-    if (!pages.length) {
-      body.innerHTML = `<p class="cm-lv-empty">No pages in this journal.</p>`;
-    } else {
-      const parts = [];
-      for (let idx = 0; idx < pages.length; idx++) {
-        const p = pages[idx];
-        const enriched = await foundry.applications.ux.TextEditor.implementation.enrichHTML(p.text?.content ?? "");
-        parts.push(`
-          <div class="cm-lv-journal-page">
-            ${pages.length > 1 ? `<div class="cm-lv-jp-title">${escHtml(p.name)}</div>` : ""}
-            <div class="cm-lv-journal-content">${enriched}</div>
-          </div>
-          ${idx < pages.length - 1 ? '<hr class="cm-lv-page-sep">' : ""}`);
-      }
-      body.innerHTML = parts.join("");
-    }
-  } else {
-    body.innerHTML = `<p class="cm-lv-empty">Unsupported document type.</p>`;
+    return content
+      ? `<div class="cm-lv-journal-content">${await enrich(content)}</div>`
+      : `<p class="cm-lv-empty">Page is empty.</p>`;
   }
-  body.querySelectorAll(".content-link").forEach(a => {
+  if (doc.documentName === "JournalEntry") {
+    const pages = doc.pages?.contents ?? [];
+    if (!pages.length) return `<p class="cm-lv-empty">No pages in this journal.</p>`;
+    const parts = [];
+    for (let idx = 0; idx < pages.length; idx++) {
+      const p = pages[idx];
+      const enriched = await enrich(p.text?.content ?? "");
+      parts.push(`
+        <div class="cm-lv-journal-page">
+          ${pages.length > 1 ? `<div class="cm-lv-jp-title">${escHtml(p.name)}</div>` : ""}
+          <div class="cm-lv-journal-content">${enriched}</div>
+        </div>
+        ${idx < pages.length - 1 ? '<hr class="cm-lv-page-sep">' : ""}`);
+    }
+    return parts.join("");
+  }
+  return `<p class="cm-lv-empty">Unsupported document type.</p>`;
+}
+
+function _bindContentLinks(el) {
+  el.querySelectorAll(".content-link").forEach(a => {
     a.addEventListener("click", (e) => {
       e.preventDefault();
       const doc = fromUuidSync(a.dataset.uuid);
@@ -749,15 +724,17 @@ function _getExplorationJournalUuid(journalPageId) {
 // ── Exploration tab HTML ───────────────────────────────────────────────────────
 
 function _locationTabHTMLExploration() {
-  // Fall back to "journal" if a stale activeSubTab from another scene type would leave all panels hidden.
-  if (!["journal", "zone", "notes", "pdf"].includes(CO.loc.activeSubTab)) CO.loc.activeSubTab = "journal";
+  const sources = _locSources();
+  CO.loc._srcSig = sourcesSignature(sources);
+  // Fall back to "journal" if a stale activeSubTab from another scene type (or a
+  // since-deleted source) would leave all panels hidden.
+  if (!_locValidSubTabs(sources, true).includes(CO.loc.activeSubTab)) CO.loc.activeSubTab = "journal";
   const modeCls  = CO.loc.mode;
   const modeIcon = { party: "fa-users", hover: "fa-eye", locked: "fa-lock" }[modeCls] ?? "fa-users";
   const modeTitle = { party: "Tracking party", hover: "Ctrl held — hovering", locked: "Locked to location" }[modeCls] ?? "";
   const jActive = CO.loc.activeSubTab === "journal";
   const zActive = CO.loc.activeSubTab === "zone";
   const nActive = CO.loc.activeSubTab === "notes";
-  const pActive = CO.loc.activeSubTab === "pdf";
   return `
     <div class="cm-co-lv-wrap">
       <!-- Mode bar -->
@@ -791,9 +768,9 @@ function _locationTabHTMLExploration() {
       <div class="cm-lv-tabbar">
         <button class="cm-lv-tab ${jActive ? "active" : ""}" data-co-lv-tab="journal">Journal</button>
         <button class="cm-lv-tab ${zActive ? "active" : ""}" data-co-lv-tab="zone">Zone</button>
-        <button class="cm-lv-tab ${nActive ? "active" : ""}" data-co-lv-tab="notes">Notes</button>
-        <button class="cm-lv-tab ${pActive ? "active" : ""}" data-co-lv-tab="pdf">PDF</button>
+        ${_srcTabsHtml(sources)}
         <div class="cm-lv-tabbar-spacer"></div>
+        <button class="cm-lv-tab cm-lv-tab-notes ${nActive ? "active" : ""}" data-co-lv-tab="notes">Notes</button>
         <div class="cm-lv-explo-note-btns">
           <button class="cm-lv-add-note-btn" data-note-type="map" title="Add Map Note">
             <i class="fa-solid fa-map"></i>
@@ -850,23 +827,7 @@ function _locationTabHTMLExploration() {
           </div>
         </div>
 
-        <div class="cm-lv-panel ${pActive ? "" : "cm-lv-hidden"}" data-co-lv-panel="pdf" id="cm-co-lv-pdf-panel">
-          <div class="cm-lv-pdf-bar">
-            <button class="cm-lv-pdf-link-btn" id="cm-co-lv-pdf-link" title="Set PDF pages for zone / location">
-              <i class="fa-solid fa-file-pdf"></i> Pages
-            </button>
-            <span class="cm-lv-pdf-page-info" id="cm-co-lv-pdf-page-info"></span>
-            <div class="cm-lv-pdf-nav-group">
-              <button class="cm-lv-pdf-nav" id="cm-co-lv-pdf-prev" title="Previous page">
-                <i class="fa-solid fa-chevron-left"></i>
-              </button>
-              <button class="cm-lv-pdf-nav" id="cm-co-lv-pdf-next" title="Next page">
-                <i class="fa-solid fa-chevron-right"></i>
-              </button>
-            </div>
-          </div>
-          <iframe class="cm-lv-pdf-frame" id="cm-co-lv-pdf-frame" src="about:blank"></iframe>
-        </div>
+        ${_srcPanelsHtml(sources)}
       </div>
     </div>`;
 }
@@ -986,25 +947,7 @@ function _bindLocEventsExploration(panel) {
     fromUuidSync(uuid)?.sheet?.render(true);
   });
 
-  // PDF pages button
-  panel.querySelector("#cm-co-lv-pdf-link")?.addEventListener("click", () => {
-    _locShowExplorationPdfPagesPopup(panel);
-  });
-
-  // PDF prev / next
-  panel.querySelector("#cm-co-lv-pdf-prev")?.addEventListener("click", () => {
-    const info = _explorationGetPdfPages(CO.loc.currentLocationId);
-    if (!info) return;
-    CO.loc.pdfPageIdx = Math.max(0, CO.loc.pdfPageIdx - 1);
-    _locRenderPdf(panel, info);
-  });
-
-  panel.querySelector("#cm-co-lv-pdf-next")?.addEventListener("click", () => {
-    const info = _explorationGetPdfPages(CO.loc.currentLocationId);
-    if (!info) return;
-    CO.loc.pdfPageIdx = Math.min(info.pages.length - 1, CO.loc.pdfPageIdx + 1);
-    _locRenderPdf(panel, info);
-  });
+  _bindSourceEvents(panel);
 }
 
 // ── Exploration display refresh ────────────────────────────────────────────────
@@ -1014,7 +957,7 @@ function _locRefreshDisplayExploration() {
   if (!panel || CO.activeTab !== "location" || !CO.visible) return;
 
   const locationId = _locResolveLocation();
-  if (CO.loc._pdfKey !== locationId) { CO.loc._pdfKey = locationId; CO.loc.pdfPageIdx = 0; CO.loc._pdfFrameUrl = null; }
+  if (CO.loc._srcKey !== locationId) { CO.loc._srcKey = locationId; CO.loc.srcState = {}; }
   CO.loc.currentLocationId = locationId;
   const locations = canvas.scene?.getFlag(MODULE_ID, "rooms") ?? {};
   const loc       = locationId ? locations[locationId] : null;
@@ -1060,8 +1003,8 @@ function _locRefreshDisplayExploration() {
   const locNotes  = loc.notes ?? [];
   _locRenderExplorationNotes(panel, mapNotes, zoneNotes, locNotes);
 
-  // PDF
-  _locRenderPdf(panel, _explorationGetPdfPages(locationId));
+  // Additional sources
+  _locRenderSources(panel);
 }
 
 function _locShowEmptyExploration() {
@@ -1080,161 +1023,312 @@ function _locShowEmptyExploration() {
     openBtnId: "cm-co-lv-zone-open",
   });
   _locRenderExplorationNotes(panel, [], [], []);
+  _locRenderSources(panel);
 }
 
-// ── PDF helpers ────────────────────────────────────────────────────────────────
+// ── Additional sources ─────────────────────────────────────────────────────────
+// Each configured source (Map Config → Additional Sources) gets its own sub-tab
+// between the built-in Journal/Zone tabs and Notes. Per-entity data lives on
+// the hex / zone / location record as `sources[srcId] = { pageUuid, pdfPages }`.
 
-function _locGetOverlandPdfPages(i, j) {
-  const cfg = getMapConfig();
-  if (!cfg.pdfSrc) return null;
-  const hexData = getHexData(i, j);
-  const pages   = parsePdfPages(hexData.pdfPages ?? "");
-  if (!pages.length) return null;
-  return { pdfSrc: cfg.pdfSrc, pdfOffset: cfg.pdfOffsetEnabled ? (cfg.pdfOffset ?? 0) : 0, pages };
+function _locSources() {
+  const cfg = _isExplorScene()
+    ? (canvas.scene?.getFlag(MODULE_ID, "explorationConfig") ?? {})
+    : getMapConfig();
+  return getAdditionalSources(cfg);
 }
 
-function _explorationGetPdfPages(locationId) {
-  const cfg = canvas.scene?.getFlag(MODULE_ID, "explorationConfig") ?? {};
-  if (!cfg.pdfSrc) return null;
-  const pdfOffset = cfg.pdfOffsetEnabled ? (cfg.pdfOffset ?? 0) : 0;
-  const zone      = _getZoneForLocation(locationId);
-  const loc       = locationId ? (canvas.scene?.getFlag(MODULE_ID, "rooms") ?? {})[locationId] : null;
-  const zonePages = parsePdfPages(zone?.pdfPages ?? "");
-  const locPages  = parsePdfPages(loc?.pdfPages ?? "");
-  const merged    = [...new Set([...zonePages, ...locPages])].sort((a, b) => a - b);
-  if (!merged.length) return null;
-  return { pdfSrc: cfg.pdfSrc, pdfOffset, pages: merged };
+function _locValidSubTabs(sources, isExplo) {
+  return ["journal", ...(isExplo ? ["zone"] : []), "notes", ...sources.map(s => `src:${s.id}`)];
 }
 
-function _locRenderPdf(panel, pdfInfo) {
-  const frame   = panel.querySelector("#cm-co-lv-pdf-frame");
-  const infoEl  = panel.querySelector("#cm-co-lv-pdf-page-info");
-  const prevBtn = panel.querySelector("#cm-co-lv-pdf-prev");
-  const nextBtn = panel.querySelector("#cm-co-lv-pdf-next");
+function _srcTabsHtml(sources) {
+  return sources.map(src => {
+    const key = `src:${src.id}`;
+    return `<button class="cm-lv-tab ${CO.loc.activeSubTab === key ? "active" : ""}" data-co-lv-tab="${escAttr(key)}">${escHtml(src.label)}</button>`;
+  }).join("");
+}
 
-  if (!pdfInfo || !pdfInfo.pages.length) {
-    if (frame)   { frame.src = "about:blank"; CO.loc._pdfFrameUrl = null; }
-    if (infoEl)  infoEl.textContent = "No PDF pages set";
-    if (prevBtn) prevBtn.disabled   = true;
-    if (nextBtn) nextBtn.disabled   = true;
+function _srcPanelsHtml(sources) {
+  return sources.map(src => {
+    const key    = `src:${src.id}`;
+    const hidden = CO.loc.activeSubTab === key ? "" : "cm-lv-hidden";
+    const attrs  = `class="cm-lv-panel cm-lv-src-panel ${hidden}" data-co-lv-panel="${escAttr(key)}" data-src-id="${escAttr(src.id)}" data-src-type="${src.type}"`;
+    if (src.type === "pdf") {
+      return `
+        <div ${attrs}>
+          <div class="cm-lv-pdf-bar">
+            <button class="cm-lv-pdf-link-btn cm-src-pdf-pages" title="Set ${escAttr(src.label)} pages">
+              <i class="fa-solid fa-file-pdf"></i> Pages
+            </button>
+            <span class="cm-lv-pdf-page-info cm-src-pdf-info"></span>
+            <div class="cm-lv-pdf-nav-group">
+              <button class="cm-lv-pdf-nav cm-src-pdf-prev" title="Previous page">
+                <i class="fa-solid fa-chevron-left"></i>
+              </button>
+              <button class="cm-lv-pdf-nav cm-src-pdf-next" title="Next page">
+                <i class="fa-solid fa-chevron-right"></i>
+              </button>
+              <button class="cm-lv-pdf-nav cm-src-pdf-popout" title="Open full PDF at this page">
+                <i class="fa-solid fa-arrow-up-right-from-square"></i>
+              </button>
+            </div>
+          </div>
+          <div class="cm-lv-pdf-canvas-wrap cm-src-pdf-view"></div>
+        </div>`;
+    }
+    return `
+        <div ${attrs}>
+          <div class="cm-lv-journal-body cm-src-body"></div>
+        </div>`;
+  }).join("");
+}
+
+/** The hex (Overland) or location + covering zone (Exploration) currently displayed. */
+function _locSourceEntities() {
+  if (_isExplorScene()) {
+    const locationId = CO.loc.currentLocationId;
+    const loc = locationId ? (canvas.scene?.getFlag(MODULE_ID, "rooms") ?? {})[locationId] : null;
+    if (!loc) return [];
+    const out  = [{ scope: "location", id: locationId, label: "Location", name: loc.name, sources: loc.sources ?? {} }];
+    const zone = _getZoneForLocation(locationId);
+    if (zone) out.push({ scope: "zone", id: zone.id, label: "Zone", name: zone.name, sources: zone.sources ?? {} });
+    return out;
+  }
+  const hex = CO.loc.currentHex;
+  if (!hex) return [];
+  const hexData = getHexData(hex.i, hex.j);
+  return [{ scope: "hex", i: hex.i, j: hex.j, label: "Hex", name: hexData.name ?? "Unknown", sources: hexData.sources ?? {} }];
+}
+
+/** Merge `patch` into entity.sources[srcId] and persist. The updateScene hook refreshes the tab. */
+async function _locSaveEntitySource(ent, srcId, patch) {
+  if (ent.scope === "hex") {
+    const hexData = getHexData(ent.i, ent.j);
+    const sources = { ...(hexData.sources ?? {}) };
+    sources[srcId] = { ...(sources[srcId] ?? {}), ...patch };
+    await setHexData(ent.i, ent.j, { sources });
+    return;
+  }
+  const flagKey = ent.scope === "zone" ? "zones" : "rooms";
+  const update  = {};
+  for (const [k, v] of Object.entries(patch)) {
+    update[`flags.${MODULE_ID}.${flagKey}.${ent.id}.sources.${srcId}.${k}`] = v;
+  }
+  await canvas.scene?.update(update);
+}
+
+function _locSourcePageUuids() {
+  return _locSourceEntities()
+    .flatMap(ent => Object.values(ent.sources ?? {}).map(v => v?.pageUuid))
+    .filter(Boolean);
+}
+
+function _locRenderSources(panel) {
+  if (!panel) return;
+  const entities = _locSourceEntities();
+  for (const src of _locSources()) {
+    const el = panel.querySelector(`.cm-lv-src-panel[data-src-id="${CSS.escape(src.id)}"]`);
+    if (!el) continue;
+    if (src.type === "pdf") _locRenderSourcePdf(el, src, entities);
+    else                    _locRenderSourceJournal(el, src, entities);
+  }
+}
+
+async function _locRenderSourceJournal(el, src, entities) {
+  const body = el.querySelector(".cm-src-body");
+  if (!body) return;
+  if (!entities.length) {
+    body.innerHTML = `<p class="cm-lv-empty">${_isExplorScene() ? "No location." : "No hex."}</p>`;
     return;
   }
 
-  const { pdfSrc, pdfOffset, pages } = pdfInfo;
-  const idx = Math.min(Math.max(0, CO.loc.pdfPageIdx), pages.length - 1);
-  CO.loc.pdfPageIdx = idx;
-
-  // Only load when the URL actually changes (location change or explicit nav).
-  // Replace the iframe element rather than mutating src — Electron's sandboxed
-  // renderer can block in-place navigation on an already-loaded PDF frame,
-  // while a fresh element always navigates cleanly.
-  const url = pdfViewerUrl(pdfSrc, pages[idx], pdfOffset);
-  if (frame && CO.loc._pdfFrameUrl !== url) {
-    CO.loc._pdfFrameUrl = url;
-    const fresh = document.createElement("iframe");
-    fresh.className = frame.className;
-    fresh.id        = frame.id;
-    fresh.src       = url;
-    frame.replaceWith(fresh);
+  // Enrichment is async — drop the result if a newer render started meanwhile.
+  const token = (el._cmRenderToken = (el._cmRenderToken ?? 0) + 1);
+  const journal  = safeFromUuid(src.journalId);
+  const sections = [];
+  for (const ent of entities) {
+    const uuid = ent.sources?.[src.id]?.pageUuid ?? null;
+    const doc  = uuid ? safeFromUuid(uuid) : null;
+    let nameHtml, content = "";
+    if (!uuid)     nameHtml = `<span class="cm-lv-src-unlinked">No page linked</span>`;
+    else if (!doc) nameHtml = `<span class="cm-lv-error">Page not found</span>`;
+    else { nameHtml = escHtml(doc.name); content = await _journalDocHtml(doc); }
+    sections.push(`
+      <div class="cm-lv-src-section">
+        <div class="cm-lv-journal-bar">
+          <span class="cm-lv-src-scope">${escHtml(ent.label)}</span>
+          <span class="cm-lv-journal-linked-name">${nameHtml}</span>
+          <div class="cm-lv-journal-bar-actions">
+            <button class="cm-lv-jbar-btn cm-src-link" data-scope="${ent.scope}" title="Link ${escAttr(ent.label.toLowerCase())} page"
+              ${journal ? "" : "disabled"}><i class="fa-solid fa-link"></i></button>
+            ${doc ? `<button class="cm-lv-jbar-btn cm-src-open" data-scope="${ent.scope}" title="Open page">
+              <i class="fa-solid fa-arrow-up-right-from-square"></i></button>` : ""}
+            ${uuid ? `<button class="cm-lv-jbar-btn cm-lv-jbar-unlink cm-src-unlink" data-scope="${ent.scope}" title="Unlink page">
+              <i class="fa-solid fa-link-slash"></i></button>` : ""}
+          </div>
+        </div>
+        ${content}
+      </div>`);
   }
+  if (el._cmRenderToken !== token) return;
+
+  const missing = journal ? "" : `<p class="cm-lv-empty cm-lv-error">Source journal not found.<br><small>Set it in Map Config → Additional Sources.</small></p>`;
+  body.innerHTML = missing + sections.join('<hr class="cm-lv-page-sep">');
+  _bindContentLinks(body);
+}
+
+function _locSourcePdfPages(src, entities) {
+  const all = entities.flatMap(ent => parsePdfPages(ent.sources?.[src.id]?.pdfPages ?? ""));
+  return [...new Set(all)].sort((a, b) => a - b);
+}
+
+function _locSourcePdfOffset(src) {
+  return src.pdfOffsetEnabled ? (src.pdfOffset ?? 0) : 0;
+}
+
+function _locRenderSourcePdf(el, src, entities) {
+  const view     = el.querySelector(".cm-src-pdf-view");
+  const infoEl   = el.querySelector(".cm-src-pdf-info");
+  const prevBtn  = el.querySelector(".cm-src-pdf-prev");
+  const nextBtn  = el.querySelector(".cm-src-pdf-next");
+  const popBtn   = el.querySelector(".cm-src-pdf-popout");
+  const pagesBtn = el.querySelector(".cm-src-pdf-pages");
+  const st       = (CO.loc.srcState[src.id] ??= { pageIdx: 0 });
+  const pages    = src.pdfSrc ? _locSourcePdfPages(src, entities) : [];
+
+  if (pagesBtn) pagesBtn.disabled = !entities.length;
+  _locObservePdfView(el, view);
+
+  if (!pages.length) {
+    if (view) _locClearPdfView(view);
+    if (infoEl)  infoEl.textContent = src.pdfSrc ? "No PDF pages set" : "No PDF file set";
+    if (prevBtn) prevBtn.disabled   = true;
+    if (nextBtn) nextBtn.disabled   = true;
+    if (popBtn)  popBtn.disabled    = !src.pdfSrc;
+    return;
+  }
+
+  const idx = Math.min(Math.max(0, st.pageIdx), pages.length - 1);
+  st.pageIdx = idx;
 
   if (infoEl)  infoEl.textContent = `p.${pages[idx]}  (${idx + 1} / ${pages.length})`;
   if (prevBtn) prevBtn.disabled   = idx <= 0;
   if (nextBtn) nextBtn.disabled   = idx >= pages.length - 1;
+  if (popBtn)  popBtn.disabled    = false;
+
+  if (view) _locDrawPdfPage(view, src, Math.max(1, pages[idx] + _locSourcePdfOffset(src)));
 }
 
-function _locShowPdfPagesPopup(i, j, panel) {
-  const existing = getHexData(i, j).pdfPages ?? "";
-  const dlg = new Dialog({
-    title: "Set PDF Pages",
-    content: `
-      <div style="padding:8px 4px">
-        <p style="margin:0 0 8px;font-size:12px;color:#aaa">
-          Page range for this hex, e.g. <code>41-43, 56</code>
-        </p>
-        <input id="cm-pdf-pages-input" type="text" value="${escHtml(existing)}"
-          style="width:100%;background:#0c0c0c;border:1px solid #3a3a3a;color:#bbb;padding:4px 6px;border-radius:3px;font-size:12px"
-          placeholder="e.g. 41-43, 56">
-      </div>`,
-    buttons: {
-      save: {
-        icon: '<i class="fa-solid fa-floppy-disk"></i>', label: "Save",
-        callback: async (jqHtml) => {
-          const el    = jqHtml[0] ?? jqHtml;
-          const pages = el.querySelector("#cm-pdf-pages-input")?.value.trim() ?? "";
-          await setHexData(i, j, { pdfPages: pages });
-          CO.loc.pdfPageIdx = 0;
-          _locRefreshDisplay();
-        },
-      },
-      cancel: { icon: '<i class="fa-solid fa-xmark"></i>', label: "Cancel" },
-    },
-    default: "save",
-  }, { width: 340, classes: ["dialog", "cm-dark-dialog"] });
-  dlg.render(true);
-  Hooks.once("renderDialog", (app) => {
-    if (app === dlg) app.element?.find("#cm-pdf-pages-input")?.[0]?.select();
+function _locClearPdfView(view) {
+  view._cmRenderKey = null;
+  view._cmPdfToken  = (view._cmPdfToken ?? 0) + 1;   // drop any in-flight render
+  view._cmPdfTask?.cancel();
+  if (view.tagName === "IFRAME") view.src = "about:blank";
+  else view.replaceChildren();
+}
+
+/** Draw a physical PDF page into the panel view, only when url/page/width changed. */
+async function _locDrawPdfPage(view, src, physPage) {
+  const url   = pdfFileUrl(src.pdfSrc);
+  const width = view.clientWidth;
+  if (!width) return;   // hidden sub-tab — the ResizeObserver renders it once shown
+  const key = `${url}|${physPage}|${view.tagName === "IFRAME" ? "" : width}`;
+  if (view._cmRenderKey === key) return;
+  view._cmRenderKey = key;
+
+  if (view.tagName !== "IFRAME" && await renderPdfPage(view, url, physPage)) return;
+
+  // Fallback: pdf.js unavailable — use the browser's native viewer in an iframe.
+  // Replace the element rather than mutating src — Electron's sandboxed renderer
+  // can block in-place navigation on an already-loaded PDF frame.
+  const frame = document.createElement("iframe");
+  frame.className    = "cm-lv-pdf-frame cm-src-pdf-view";
+  frame.src          = pdfViewerUrl(src.pdfSrc, physPage);
+  frame._cmRenderKey = `${url}|${physPage}|`;
+  view.replaceWith(frame);
+}
+
+/** Re-render the current page when the panel is resized or its sub-tab becomes visible. */
+function _locObservePdfView(el, view) {
+  if (!view || view.tagName === "IFRAME" || view._cmResizeObs) return;
+  let timer = null;
+  view._cmResizeObs = new ResizeObserver(() => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (!view.isConnected) { view._cmResizeObs.disconnect(); return; }
+      const src = _locSources().find(s => s.id === el.dataset.srcId);
+      if (src) _locRenderSourcePdf(el, src, _locSourceEntities());
+    }, 150);
+  });
+  view._cmResizeObs.observe(view);
+}
+
+/** Delegated button handling for every source panel (both scene types). */
+function _bindSourceEvents(panel) {
+  panel.querySelectorAll(".cm-lv-src-panel").forEach(el => {
+    el.addEventListener("click", async (e) => {
+      const btn = e.target.closest("button");
+      if (!btn || btn.disabled) return;
+      const src = _locSources().find(s => s.id === el.dataset.srcId);
+      if (!src) return;
+      const entities = _locSourceEntities();
+      const ent      = entities.find(x => x.scope === btn.dataset.scope);
+      const cls      = btn.classList;
+
+      if (cls.contains("cm-src-link")) {
+        if (ent) _locShowSourcePagePicker(src, ent, btn);
+      } else if (cls.contains("cm-src-open")) {
+        safeFromUuid(ent?.sources?.[src.id]?.pageUuid)?.sheet?.render(true);
+      } else if (cls.contains("cm-src-unlink")) {
+        if (ent) await _locSaveEntitySource(ent, src.id, { pageUuid: null });
+      } else if (cls.contains("cm-src-pdf-pages")) {
+        if (entities.length) _locShowSourcePdfPagesPopup(src, entities);
+      } else if (cls.contains("cm-src-pdf-prev") || cls.contains("cm-src-pdf-next")) {
+        const pages = _locSourcePdfPages(src, entities);
+        if (!pages.length) return;
+        const st = (CO.loc.srcState[src.id] ??= { pageIdx: 0 });
+        st.pageIdx = cls.contains("cm-src-pdf-next")
+          ? Math.min(pages.length - 1, st.pageIdx + 1)
+          : Math.max(0, st.pageIdx - 1);
+        _locRenderSourcePdf(el, src, entities);
+      } else if (cls.contains("cm-src-pdf-popout")) {
+        if (!src.pdfSrc) return;
+        const pages = _locSourcePdfPages(src, entities);
+        const idx   = Math.min(CO.loc.srcState[src.id]?.pageIdx ?? 0, pages.length - 1);
+        window.open(pdfViewerUrl(src.pdfSrc, pages[idx] ?? 1, _locSourcePdfOffset(src)), "_blank");
+      }
+    });
   });
 }
 
-function _locShowExplorationPdfPagesPopup(panel) {
-  const locationId = CO.loc.currentLocationId;
-  const zone       = _getZoneForLocation(locationId);
-  const rooms      = canvas.scene?.getFlag(MODULE_ID, "rooms") ?? {};
-  const zones      = canvas.scene?.getFlag(MODULE_ID, "zones") ?? {};
-  const loc        = locationId ? rooms[locationId] : null;
-
-  const existingZone = zone ? (zones[zone.id]?.pdfPages ?? "") : "";
-  const existingLoc  = loc?.pdfPages ?? "";
-
-  const zoneRow = zone
-    ? `<div class="cm-pdf-explo-row">
-        <label>Zone<br><small>${escHtml(zone.name)}</small></label>
-        <input id="cm-pdf-zone-pages" type="text" value="${escHtml(existingZone)}"
-          placeholder="e.g. 55" class="cm-pdf-explo-input">
-       </div>`
-    : `<div class="cm-pdf-explo-row cm-pdf-explo-row--disabled">
-        <label>Zone</label><span class="cm-pdf-explo-none">No zone at this location</span>
-       </div>`;
-
-  const locRow = loc
-    ? `<div class="cm-pdf-explo-row">
-        <label>Location<br><small>${escHtml(loc.name)}</small></label>
-        <input id="cm-pdf-loc-pages" type="text" value="${escHtml(existingLoc)}"
-          placeholder="e.g. 100-101" class="cm-pdf-explo-input">
-       </div>`
-    : `<div class="cm-pdf-explo-row cm-pdf-explo-row--disabled">
-        <label>Location</label><span class="cm-pdf-explo-none">No location at this position</span>
-       </div>`;
+function _locShowSourcePdfPagesPopup(src, entities) {
+  const rows = entities.map(ent => `
+    <div class="cm-pdf-explo-row">
+      <label>${escHtml(ent.label)}<br><small>${escHtml(ent.name ?? "")}</small></label>
+      <input type="text" class="cm-pdf-explo-input" data-scope="${ent.scope}"
+        value="${escHtml(ent.sources?.[src.id]?.pdfPages ?? "")}" placeholder="e.g. 41-43, 56">
+    </div>`).join("");
 
   const dlg = new Dialog({
-    title: "Set PDF Pages",
+    title: `Set ${src.label} Pages`,
     content: `
       <div class="cm-pdf-explo-dialog">
         <p class="cm-pdf-explo-hint">Page ranges, e.g. <code>55</code> or <code>100-101, 103</code></p>
-        ${zoneRow}
-        ${locRow}
+        ${rows}
       </div>`,
     buttons: {
       save: {
         icon: '<i class="fa-solid fa-floppy-disk"></i>', label: "Save",
         callback: async (jqHtml) => {
           const el = jqHtml[0] ?? jqHtml;
-          const updates = {};
-
-          if (zone) {
-            const zPages = el.querySelector("#cm-pdf-zone-pages")?.value.trim() ?? "";
-            updates[`flags.${MODULE_ID}.zones.${zone.id}.pdfPages`] = zPages;
-          }
-          if (loc && locationId) {
-            const lPages = el.querySelector("#cm-pdf-loc-pages")?.value.trim() ?? "";
-            updates[`flags.${MODULE_ID}.rooms.${locationId}.pdfPages`] = lPages;
-          }
-
-          if (Object.keys(updates).length) {
-            await canvas.scene?.update(updates);
-            CO.loc.pdfPageIdx  = 0;
-            CO.loc._pdfFrameUrl = null;
+          CO.loc.srcState[src.id] = { pageIdx: 0 };
+          for (const ent of entities) {
+            const inp = el.querySelector(`.cm-pdf-explo-input[data-scope="${ent.scope}"]`);
+            if (!inp) continue;
+            const pages = inp.value.trim();
+            if (pages === (ent.sources?.[src.id]?.pdfPages ?? "")) continue;
+            await _locSaveEntitySource(ent, src.id, { pdfPages: pages });
           }
         },
       },
@@ -1243,6 +1337,32 @@ function _locShowExplorationPdfPagesPopup(panel) {
     default: "save",
   }, { width: 380, classes: ["dialog", "cm-dark-dialog"] });
   dlg.render(true);
+  Hooks.once("renderDialog", (app) => {
+    if (app === dlg) app.element?.find(".cm-pdf-explo-input")?.[0]?.select();
+  });
+}
+
+function _locShowSourcePagePicker(src, ent, anchorEl) {
+  const journal = safeFromUuid(src.journalId);
+  if (!journal || journal.documentName !== "JournalEntry") {
+    ui.notifications?.warn(`${src.label}: source journal not found. Set it in Map Config.`);
+    return;
+  }
+  _locShowPagePicker({
+    journal, anchorEl,
+    searchPlaceholder: `Search ${src.label} pages…`,
+    createPlaceholder: "Page Name",
+    createDefault:     ent.name ?? "",
+    onPick: (uuid) => _locSaveEntitySource(ent, src.id, { pageUuid: uuid }),
+    onCreate: async (name) => {
+      const created = await journal.createEmbeddedDocuments("JournalEntryPage", [{
+        name, type: "text", text: { content: "" },
+      }]);
+      const page = created?.[0];
+      if (!page) { ui.notifications?.warn("Failed to create journal page."); return; }
+      await _locSaveEntitySource(ent, src.id, { pageUuid: page.uuid });
+    },
+  });
 }
 
 function _locRenderExplorationNotes(panel, mapNotes, zoneNotes, locNotes) {
@@ -1514,6 +1634,7 @@ export function setupLocListeners() {
   };
 
   const onJournalPage = (pageDoc) => {
+    if (_locSourcePageUuids().includes(pageDoc.uuid)) _locRenderSources(_locPanel());
     if (_isExplorScene()) {
       const locationId = CO.loc.currentLocationId;
       if (!locationId) return;
@@ -1575,7 +1696,9 @@ export function teardownLocListeners() {
 // ── Location hex picker ────────────────────────────────────────────────────────
 
 export function locCloseHexPicker() {
-  document.getElementById("cm-co-lv-picker")?.remove();
+  const popup = document.getElementById("cm-co-lv-picker");
+  popup?._cmCleanup?.();
+  popup?.remove();
 }
 
 function _locShowHexPickerDialog(i, j) {
@@ -1594,6 +1717,28 @@ function _locShowHexPickerDialog(i, j) {
     return;
   }
 
+  _locShowPagePicker({
+    journal,
+    anchorEl:          _locPanel()?.querySelector("#cm-co-lv-hexlink"),
+    searchPlaceholder: "Search hex pages…",
+    createPlaceholder: "Hex Name",
+    createTitle:       "Create new hex page",
+    requiredMsg:       "Hex Name is required.",
+    onPick:   (uuid, name) => _locLinkHexPage(uuid, name, i, j),
+    onCreate: (name) => _locCreateAndLinkHexPage(name, journal, i, j),
+  });
+}
+
+/**
+ * Body-mounted page picker for a JournalEntry: search, pick an existing page,
+ * or create a new one. Shared by the hex link button and additional-source tabs.
+ */
+function _locShowPagePicker({
+  journal, anchorEl, onPick, onCreate,
+  searchPlaceholder = "Search pages…", createPlaceholder = "Page Name",
+  createTitle = "Create new page", createDefault = "", requiredMsg = "Page Name is required.",
+}) {
+  locCloseHexPicker();
   const pages = journal.pages?.contents ?? [];
 
   const popup = document.createElement("div");
@@ -1612,20 +1757,21 @@ function _locShowHexPickerDialog(i, j) {
   popup.innerHTML = `
     <div class="cm-lv-picker-search-row">
       <i class="fa-solid fa-magnifying-glass cm-lv-picker-search-icon"></i>
-      <input class="cm-lv-picker-search" placeholder="Search hex pages…" type="text" autocomplete="off">
-      <button class="cm-lv-picker-new-btn" id="cm-co-lv-picker-new-btn" title="Create new hex page">
+      <input class="cm-lv-picker-search" placeholder="${escAttr(searchPlaceholder)}" type="text" autocomplete="off">
+      <button class="cm-lv-picker-new-btn" id="cm-co-lv-picker-new-btn" title="${escAttr(createTitle)}">
         <i class="fa-solid fa-plus"></i>
       </button>
     </div>
     <div class="cm-lv-picker-create-row" id="cm-co-lv-picker-create-row" style="display:none">
-      <input class="cm-lv-picker-new-input" id="cm-co-lv-picker-new-name" placeholder="Hex Name" type="text" autocomplete="off">
+      <input class="cm-lv-picker-new-input" id="cm-co-lv-picker-new-name" placeholder="${escAttr(createPlaceholder)}"
+        value="${escAttr(createDefault)}" type="text" autocomplete="off">
       <button class="cm-lv-picker-new-confirm" id="cm-co-lv-picker-new-confirm" title="Create page">
         <i class="fa-solid fa-check"></i>
       </button>
     </div>
     <div class="cm-lv-picker-list" id="cm-co-lv-picker-list">${itemsHtml}</div>`;
 
-  const linkBtn = _locPanel()?.querySelector("#cm-co-lv-hexlink");
+  const linkBtn = anchorEl;
   const rect    = anchorRect(linkBtn, { left: 100, bottom: 100 });
   popup.style.left = `${rect.left}px`;
   popup.style.top  = `${rect.bottom + 6}px`;
@@ -1649,7 +1795,7 @@ function _locShowHexPickerDialog(i, j) {
     if (e.key === "Escape") { locCloseHexPicker(); e.stopPropagation(); }
     if (e.key === "Enter") {
       const first = listEl.querySelector(".cm-lv-picker-item:not([style*='none'])");
-      if (first) { locCloseHexPicker(); _locLinkHexPage(first.dataset.uuid, first.dataset.name, i, j); }
+      if (first) { locCloseHexPicker(); onPick(first.dataset.uuid, first.dataset.name); }
     }
   });
   searchInput.focus();
@@ -1663,14 +1809,14 @@ function _locShowHexPickerDialog(i, j) {
     const open = createRow.style.display !== "none";
     createRow.style.display = open ? "none" : "";
     newBtn.classList.toggle("cm-lv-picker-new-btn-active", !open);
-    if (!open) nameInput.focus();
+    if (!open) { nameInput.focus(); nameInput.select(); }
   });
 
   const doCreate = async () => {
     const name = nameInput.value.trim();
-    if (!name) { ui.notifications?.warn("Hex Name is required."); return; }
+    if (!name) { ui.notifications?.warn(requiredMsg); return; }
     locCloseHexPicker();
-    await _locCreateAndLinkHexPage(name, journal, i, j);
+    await onCreate(name);
   };
 
   confirmBtn.addEventListener("click", doCreate);
@@ -1683,16 +1829,14 @@ function _locShowHexPickerDialog(i, j) {
     const item = e.target.closest(".cm-lv-picker-item");
     if (!item) return;
     locCloseHexPicker();
-    await _locLinkHexPage(item.dataset.uuid, item.dataset.name, i, j);
+    await onPick(item.dataset.uuid, item.dataset.name);
   });
 
   const onOutside = (e) => {
-    if (!popup.contains(e.target) && e.target !== linkBtn) {
-      locCloseHexPicker();
-      document.removeEventListener("mousedown", onOutside, true);
-    }
+    if (!popup.contains(e.target) && !linkBtn?.contains(e.target)) locCloseHexPicker();
   };
-  setTimeout(() => document.addEventListener("mousedown", onOutside, true), 0);
+  popup._cmCleanup = () => document.removeEventListener("mousedown", onOutside, true);
+  setTimeout(() => { if (popup.isConnected) document.addEventListener("mousedown", onOutside, true); }, 0);
 }
 
 async function _locCreateAndLinkHexPage(hexName, journal, i, j) {

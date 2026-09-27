@@ -3258,3 +3258,57 @@
 }
 
 .cm-pdf-offset-input:disabled { opacity: 0.4; }
+
+/* ── Additional Sources (Map Config) ── */
+.cm-src-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cm-src-row {
+  border: 1px solid var(--cm-border-mid);
+  border-radius: 4px;
+  background: var(--cm-bg-well);
+  padding: 5px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.cm-src-row-head {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.cm-src-row-head .cm-src-label {
+  flex: 1;
+  min-width: 0;
+  background: var(--cm-bg-sunken);
+  border: 1px solid var(--cm-border-mid);
+  border-radius: 3px;
+  color: var(--cm-text-soft);
+  padding: 3px 6px;
+  font-size: 12px;
+}
+
+.cm-src-row-head .cm-src-type {
+  width: 90px;
+  flex-shrink: 0;
+  font-size: 11px;
+}
+
+.cm-src-delete {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  padding: 0;
+  background: none;
+  border: 1px solid var(--cm-border-mid);
+  border-radius: 3px;
+  color: var(--cm-text-faint);
+  cursor: pointer;
+  font-size: 11px;
+}
+.cm-src-delete:hover { color: var(--cm-accent-red); border-color: var(--cm-edge-6a3a3a); }

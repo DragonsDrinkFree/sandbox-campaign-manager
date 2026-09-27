@@ -7,7 +7,7 @@
 import { MODULE_ID, DEFAULT_FOG_STATES } from "./map-manager.js";
 import { migrateEncounterArray } from "./encounter-ui.js";
 
-export const CURRENT_SCHEMA_VERSION = 6;
+export const CURRENT_SCHEMA_VERSION = 7;
 
 // ── Migration functions ───────────────────────────────────────────────────────
 // Each function migrates from the previous version to the named version.
@@ -263,6 +263,56 @@ async function _migrate_v6() {
   }
 }
 
+// v6 → v7: the single hard-coded PDF source (config pdfSrc/pdfOffsetEnabled/
+// pdfOffset + per-entity pdfPages) becomes the first entry of the new
+// "Additional Sources" list. Applies to Overland (mapConfig + hexConfigs) and
+// Exploration (explorationConfig + zones + rooms). Pages move under
+// entity.sources.pdf.pdfPages; legacy keys are removed with -= deletions.
+async function _migrate_v7() {
+  const SRC_ID = "pdf";
+  const F = `flags.${MODULE_ID}`;
+
+  for (const scene of game.scenes) {
+    const update = {};
+
+    const migrateConfig = (key) => {
+      const cfg = scene.getFlag(MODULE_ID, key);
+      if (!cfg || !("pdfSrc" in cfg || "pdfOffsetEnabled" in cfg || "pdfOffset" in cfg)) return;
+      if (cfg.pdfSrc && !Array.isArray(cfg.additionalSources)) {
+        update[`${F}.${key}.additionalSources`] = [{
+          id: SRC_ID, label: "PDF", type: "pdf",
+          pdfSrc: cfg.pdfSrc,
+          pdfOffsetEnabled: !!cfg.pdfOffsetEnabled,
+          pdfOffset: cfg.pdfOffset ?? 0,
+        }];
+      }
+      for (const k of ["pdfSrc", "pdfOffsetEnabled", "pdfOffset"]) {
+        if (k in cfg) update[`${F}.${key}.-=${k}`] = null;
+      }
+    };
+
+    const migrateEntities = (key) => {
+      const map = scene.getFlag(MODULE_ID, key);
+      if (!map || typeof map !== "object") return;
+      for (const [id, ent] of Object.entries(map)) {
+        if (!ent || !("pdfPages" in ent)) continue;
+        if (ent.pdfPages) update[`${F}.${key}.${id}.sources.${SRC_ID}.pdfPages`] = ent.pdfPages;
+        update[`${F}.${key}.${id}.-=pdfPages`] = null;
+      }
+    };
+
+    migrateConfig("mapConfig");
+    migrateConfig("explorationConfig");
+    migrateEntities("hexConfigs");
+    migrateEntities("zones");
+    migrateEntities("rooms");
+
+    if (!Object.keys(update).length) continue;
+    await scene.update(update);
+    console.log(`SCM | v7 migration: PDF source moved to Additional Sources on scene "${scene.name}"`);
+  }
+}
+
 // ── Runner ────────────────────────────────────────────────────────────────────
 
 export async function runMigrationsIfNeeded() {
@@ -278,6 +328,7 @@ export async function runMigrationsIfNeeded() {
   if (stored < 4) await _migrate_v4();
   if (stored < 5) await _migrate_v5();
   if (stored < 6) await _migrate_v6();
+  if (stored < 7) await _migrate_v7();
 
   await game.settings.set(MODULE_ID, "schemaVersion", CURRENT_SCHEMA_VERSION);
   console.log(`SCM | Migration complete. Schema version: ${CURRENT_SCHEMA_VERSION}`);

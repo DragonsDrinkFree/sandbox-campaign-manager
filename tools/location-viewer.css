@@ -396,6 +396,23 @@
 .cm-lv-tab.active { color: var(--cm-text-bright); border-bottom-color: var(--cm-edge-4a7c4e); }
 
 .cm-lv-tabbar-spacer { flex: 1; }
+/* Notes sits hard right, flush against the add-note button(s). */
+.cm-lv-tab-notes { margin-right: 4px; }
+
+/* ── Additional-source journal panel (one section per hex / location / zone) ── */
+.cm-lv-src-section { display: flex; flex-direction: column; }
+.cm-lv-src-scope {
+  flex-shrink: 0;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--cm-text-faint);
+  border: 1px solid var(--cm-border-mid);
+  border-radius: 3px;
+  padding: 0 5px;
+}
+.cm-lv-src-unlinked { color: var(--cm-text-faintest); font-weight: normal; font-style: italic; }
+.cm-lv-jbar-btn:disabled { opacity: 0.35; cursor: default; }
 
 .cm-lv-add-note-btn {
   background: var(--cm-tint-blue);
@@ -769,6 +786,7 @@
 .cm-lv-pdf-nav:hover:not(:disabled) { background: var(--cm-bg-raised); border-color: var(--cm-border-stronger); color: var(--cm-text-strong); }
 .cm-lv-pdf-nav:disabled { opacity: 0.3; cursor: default; }
 
+/* Fallback when pdf.js can't be loaded: browser-native viewer */
 .cm-lv-pdf-frame {
   flex: 1;
   border: none;
@@ -776,8 +794,30 @@
   min-height: 0;
 }
 
-/* PDF panel overrides — iframe fills remaining space, no outer scroll */
-[data-co-lv-panel="pdf"] {
+/* Single page drawn by pdf.js, fitted to width, scrolls vertically */
+.cm-lv-pdf-canvas-wrap {
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-gutter: stable;   /* scrollbar appearing mustn't change width → re-render */
+  background: var(--cm-bg-well);
+}
+.cm-lv-pdf-canvas-wrap canvas {
+  display: block;
+  margin: 0 auto;
+}
+.cm-lv-pdf-status {
+  color: var(--cm-text-faintest);
+  font-style: italic;
+  font-size: 12px;
+  padding: 20px 8px;
+  text-align: center;
+}
+.cm-lv-pdf-status.cm-lv-error { color: var(--cm-accent-red); font-style: normal; }
+
+/* PDF panel overrides — viewer fills remaining space, no outer scroll */
+.cm-lv-src-panel[data-src-type="pdf"] {
   padding: 0;
   overflow: hidden;
 }

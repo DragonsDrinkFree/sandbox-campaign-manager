@@ -23,6 +23,10 @@ import {
 import { escHtml, makeDraggable, safeFromUuid, showInfoPopup, closeInfoPopup, bringToFront, liftAbove, PANEL_SELECTORS } from "./utils.js";
 import { anchorRect } from "./ui-scale.js";
 import {
+  getAdditionalSources, sourcesSectionHtml, bindSourcesSection, readSources,
+  entitySourcesHtml, readEntitySources, openJournalEntryPicker,
+} from "./additional-sources.js";
+import {
   makeEncounterRow,
   showAddEncounterDialog,
   readEncounterRows,
@@ -241,7 +245,7 @@ function _panelHTML() {
       <label class="cm-ie-group-title">
         <input type="checkbox" class="cm-ie-section-all" data-section="mapConfig" checked> Map Configuration
       </label>
-      <label class="cm-ie-option"><input type="checkbox" class="cm-ie-check" data-section="mapConfig" data-field="hexJournalId" checked> Linked Map Journal</label>
+      <label class="cm-ie-option"><input type="checkbox" class="cm-ie-check" data-section="mapConfig" data-field="hexJournalId" checked> Linked Map Journal &amp; Additional Sources</label>
       <label class="cm-ie-option"><input type="checkbox" class="cm-ie-check" data-section="mapConfig" data-field="tags" checked> Tags</label>
       <label class="cm-ie-option"><input type="checkbox" class="cm-ie-check" data-section="mapConfig" data-field="encounters" checked> Encounter Tables</label>
       <label class="cm-ie-option"><input type="checkbox" class="cm-ie-check" data-section="mapConfig" data-field="statusOptions" checked> Location Status</label>
@@ -835,6 +839,9 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
     journalPageUuid: data.journalPageUuid ?? null,
   } : null;
 
+  // Additional sources (map-level config) — per-hex page links / PDF pages.
+  const hexSources = isHexLevel ? getAdditionalSources(getMapConfig()) : [];
+
   const _initPageLabel = isHexLevel && data.journalPageUuid
     ? (safeFromUuid(data.journalPageUuid)?.name ?? data.name ?? null)
     : null;
@@ -892,29 +899,8 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
         <span id="dlg-hex-journal-name" class="cm-journal-resolve"></span>
       </div>
     </div>
-    <div class="cm-config-section-title">PDF Source</div>
-    <div class="cm-config-row">
-      <label>PDF File</label>
-      <div class="cm-pdf-src-group">
-        <input id="dlg-pdf-src" type="text" placeholder="path/to/sourcebook.pdf"
-          value="${escHtml(data.pdfSrc ?? '')}">
-        <button id="dlg-pdf-src-browse" class="cm-journal-pick-btn" type="button" title="Browse files">
-          <i class="fa-solid fa-folder-open"></i>
-        </button>
-        <button id="dlg-pdf-preview" class="cm-journal-pick-btn" type="button" title="Preview page 1">
-          <i class="fa-solid fa-eye"></i>
-        </button>
-      </div>
-    </div>
-    <div class="cm-config-row">
-      <label>
-        <input type="checkbox" id="dlg-pdf-offset-enabled" ${data.pdfOffsetEnabled ? "checked" : ""}>
-        Page Offset
-      </label>
-      <input id="dlg-pdf-offset" type="number" value="${data.pdfOffset ?? 0}"
-        class="cm-pdf-offset-input" ${data.pdfOffsetEnabled ? "" : "disabled"}
-        title="Added to logical page numbers to get the PDF page. E.g. if PDF page 5 = book page 1, set offset to 4.">
-    </div>` : "";
+    ${sourcesSectionHtml(getAdditionalSources(data))}
+` : "";
 
   // Fog States: reusable opacity/color/striping presets a Location Status
   // picks via its "Fog" dropdown. Kept as a live, mutable array for the
@@ -1121,6 +1107,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
     : `<div class="cm-config-dialog">
     ${nameRow}
     ${hexNameRow}
+    ${isHexLevel ? entitySourcesHtml(hexSources, data.sources) : ""}
     ${movementCostSection}
     ${tagsSection}
     <div class="cm-config-section-title">${game.i18n.localize("CM.Config.EncounterTables")}</div>
@@ -1167,10 +1154,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
               const journalUuid = el.querySelector("#dlg-hex-journal-uuid")?.value.trim();
               if (journalUuid) result.data.hexJournalId = journalUuid;
               else delete result.data.hexJournalId;
-              const pdfSrc = el.querySelector("#dlg-pdf-src")?.value.trim() ?? "";
-              if (pdfSrc) result.data.pdfSrc = pdfSrc; else delete result.data.pdfSrc;
-              result.data.pdfOffsetEnabled = el.querySelector("#dlg-pdf-offset-enabled")?.checked ?? false;
-              result.data.pdfOffset = parseInt(el.querySelector("#dlg-pdf-offset")?.value) || 0;
+              result.data.additionalSources = readSources(el);
               const statusRows = [...el.querySelectorAll("#dlg-status-list .cm-status-row")];
               const statusOpts = statusRows.map((r, idx) => {
                 const opt = {
@@ -1206,6 +1190,8 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
             if (isHexLevel) {
               result.data.name = hexLinkState.name ?? "";
               if (hexLinkState.journalPageUuid !== null) result.data.journalPageUuid = hexLinkState.journalPageUuid;
+              if (hexSources.length) result.data.sources = readEntitySources(el, data.sources);
+              else if (data.sources) result.data.sources = data.sources;
             }
             return result;
           },
@@ -1352,7 +1338,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
         // ── Journal browse/create buttons ────────────────────────────────────
         el.querySelector("#dlg-hex-journal-browse")?.addEventListener("click", (e) => {
           e.stopPropagation();
-          _openHexJournalPicker(e.currentTarget, (journal) => {
+          openJournalEntryPicker(e.currentTarget, (journal) => {
             journalInput.value = journal.id;
             resolveJournalName();
           });
@@ -1392,34 +1378,8 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
           });
         });
 
-        // ── PDF source controls ───────────────────────────────────────────────
-        const pdfSrcInput      = el.querySelector("#dlg-pdf-src");
-        const pdfOffsetCb      = el.querySelector("#dlg-pdf-offset-enabled");
-        const pdfOffsetInput   = el.querySelector("#dlg-pdf-offset");
-
-        el.querySelector("#dlg-pdf-src-browse")?.addEventListener("click", () => {
-          const fp = new FilePicker({ type: "any", callback: (path) => { if (pdfSrcInput) pdfSrcInput.value = path; } });
-          // Lift above the parent Map Config / Hex Config DialogV2.
-          Hooks.once("renderFilePicker", (app, html) => {
-            if (app !== fp) return;
-            const root = (html instanceof HTMLElement ? html : html[0])?.closest?.(".app, .application");
-            if (root) liftAbove(root, 10);
-          });
-          fp.render(true);
-        });
-
-        el.querySelector("#dlg-pdf-preview")?.addEventListener("click", () => {
-          const src = pdfSrcInput?.value.trim();
-          if (!src) { ui.notifications.warn("No PDF file set."); return; }
-          const offset = (pdfOffsetCb?.checked ? parseInt(pdfOffsetInput?.value) || 0 : 0);
-          const absFile = src.startsWith("http") ? src : `${location.origin}/${src.replace(/^\//, "")}`;
-          const url = `/scripts/pdfjs/web/viewer.html?file=${encodeURIComponent(absFile)}#page=${Math.max(1, 1 + offset)}`;
-          window.open(url, "_blank");
-        });
-
-        pdfOffsetCb?.addEventListener("change", () => {
-          if (pdfOffsetInput) pdfOffsetInput.disabled = !pdfOffsetCb.checked;
-        });
+        // ── Additional sources ───────────────────────────────────────────────
+        if (isMapLevel) bindSourcesSection(el);
 
         // ── Status options CRUD + drag-to-reorder ────────────────────────────
         const statusList = el.querySelector("#dlg-status-list");
@@ -1822,7 +1782,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
             <p><strong>Basic Settings</strong></p>
             <ul>
               <li><strong>Journal UUID</strong> — Select a journal to act as the information source for the various hex locations on this map.</li>
-              <li><strong>PDF File</strong> — A secondary information source for hex locations.</li>
+              <li><strong>Additional Sources</strong> — Extra Journal or PDF sources. Each one adds its own tab to the Campaign Overview Location tab; link pages (Journal) or set page ranges (PDF) per hex from that tab or the Hex Config.</li>
               <li><strong>Tags</strong> — Informational only.</li>
               <li><strong>Encounter Tables</strong> — Define encounter tables at the Map level. These can be overridden at more specific levels (Map → Terrain → Region → Hex).</li>
             </ul>`,
@@ -2092,7 +2052,8 @@ Hooks.on("cm:openHexConfig", async (i, j) => {
   const hasPartyStatus = merged.partyStatus && Object.values(merged.partyStatus).some(v => v != null);
   const isEmpty = !merged.tags?.length && !merged.name && !hasEnc
     && !merged.hexNumber && !hasPartyStatus
-    && !merged.journalPageUuid && !merged.notes?.length;
+    && !merged.journalPageUuid && !merged.notes?.length
+    && !Object.values(merged.sources ?? {}).some(v => v?.pageUuid || v?.pdfPages);
   if (isEmpty) delete all[key]; else all[key] = merged;
   MM._sentHexConfig = foundry.utils.deepClone(all);
   await setSceneFlag("hexConfigs", all);
@@ -2137,71 +2098,6 @@ async function _deleteRegion(id, panel) {
 
 // ── Drag to move panel ────────────────────────────────────────────────────────
 
-// ── Hex Journal Picker (Map Config dialog) ────────────────────────────────────
-
-function _openHexJournalPicker(anchorEl, onSelect) {
-  const PICKER_ID = "cm-mm-journal-picker";
-  const existing  = document.getElementById(PICKER_ID);
-  if (existing) { existing.remove(); return; }
-
-  const rect   = anchorRect(anchorEl);
-  const picker = document.createElement("div");
-  picker.id        = PICKER_ID;
-  picker.className = "cm-em-journal-picker";   // reuse exploration-manager picker styles
-  picker.style.left    = `${rect.left}px`;
-  picker.style.top     = `${rect.bottom + 4}px`;
-  liftAbove(picker, 10);
-
-  const journals = [...game.journal.contents].sort((a, b) => a.name.localeCompare(b.name));
-
-  picker.innerHTML = `
-    <div class="cm-em-picker-header"><i class="fa-solid fa-book"></i> Select Journal</div>
-    <div class="cm-em-picker-filter-row">
-      <input id="cm-mm-jp-filter" class="cm-em-picker-filter" type="text" placeholder="Filter…">
-    </div>
-    <div class="cm-em-picker-list" id="cm-mm-jp-list">
-      ${journals.map(j => `
-        <div class="cm-em-picker-row" data-id="${j.id}" data-name="${escHtml(j.name)}">
-          <span class="cm-em-picker-name">
-            <i class="fa-solid fa-book-open" style="margin-right:5px;opacity:0.5;"></i>${escHtml(j.name)}
-          </span>
-          <button class="cm-em-picker-link-btn" title="Select"><i class="fa-solid fa-link"></i></button>
-        </div>`).join("")}
-      ${!journals.length ? `<div class="cm-em-picker-empty">No journal entries found.</div>` : ""}
-    </div>`;
-
-  document.body.appendChild(picker);
-
-  picker.querySelector("#cm-mm-jp-filter").focus();
-  picker.querySelector("#cm-mm-jp-filter").addEventListener("input", (e) => {
-    const q = e.target.value.toLowerCase();
-    picker.querySelectorAll(".cm-em-picker-row").forEach(row => {
-      row.style.display = row.dataset.name.toLowerCase().includes(q) ? "" : "none";
-    });
-  });
-
-  picker.querySelector("#cm-mm-jp-list").addEventListener("click", (e) => {
-    const btn = e.target.closest(".cm-em-picker-link-btn");
-    if (!btn) return;
-    const row = btn.closest(".cm-em-picker-row");
-    if (!row) return;
-    const journal = game.journal.get(row.dataset.id);
-    if (journal) onSelect(journal);
-    picker.remove();
-  });
-
-  requestAnimationFrame(() => {
-    if (!picker.isConnected) return;
-    document.addEventListener("mousedown", function _outside(e) {
-      if (!picker.contains(e.target)) {
-        picker.remove();
-        document.removeEventListener("mousedown", _outside, true);
-      }
-    }, true);
-  });
-}
-
-
 // _makeDraggable → imported from utils.js as makeDraggable
 
 // ── Import / Export helpers ───────────────────────────────────────────────────
@@ -2222,6 +2118,7 @@ function _ieBuildExportData(sourceMapConfig, sourceTerrainTypes, sourceRegions, 
   const mc = sourceMapConfig ?? {};
   const mcOut = {};
   if (sel.mapConfig.hexJournalId) mcOut.hexJournalId = mc.hexJournalId ?? null;
+  if (sel.mapConfig.hexJournalId && mc.additionalSources) mcOut.additionalSources = mc.additionalSources;
   if (sel.mapConfig.tags)         mcOut.tags         = mc.tags ?? [];
   if (sel.mapConfig.encounters)   mcOut.encounters   = mc.encounters ?? [];
   if (sel.mapConfig.statusOptions) mcOut.statusOptions = mc.statusOptions ?? [];
@@ -2302,6 +2199,8 @@ async function _ieApplyImport(data, panel) {
 
     if (sel.mapConfig.hexJournalId && "hexJournalId" in data.mapConfig)
       merged.hexJournalId = data.mapConfig.hexJournalId;
+    if (sel.mapConfig.hexJournalId && data.mapConfig.additionalSources !== undefined)
+      merged.additionalSources = data.mapConfig.additionalSources;
     if (sel.mapConfig.tags && data.mapConfig.tags !== undefined)
       merged.tags = data.mapConfig.tags;
     if (sel.mapConfig.encounters && data.mapConfig.encounters !== undefined)

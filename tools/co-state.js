@@ -24,7 +24,7 @@ export const CO = {
     lockedHex:        null,      // { i, j }
     hoverHex:         null,      // { i, j }
     currentHex:       null,      // { i, j } currently displayed
-    activeSubTab:     "journal", // "journal" | "notes"
+    activeSubTab:     "journal", // "journal" | "zone" | "notes" | "src:<sourceId>"
     ctrlHeld:         false,
     partyHexOverride: null,
     moveHandler:      null,
@@ -37,8 +37,10 @@ export const CO = {
     lockedLocationId:  null,
     hoverLocationId:   null,
     currentLocationId: null,
-    // PDF viewer state
-    pdfPageIdx: 0,   // index into the current page list
+    // Additional-source tab state
+    srcState: {},    // { [sourceId]: { pageIdx } } — PDF viewer position per source
+    _srcKey:  null,  // hex / location key srcState belongs to (reset when it changes)
+    _srcSig:  null,  // signature of the source list the tab was rendered with
   },
   // Turn tracker hooks
   tracker: {
