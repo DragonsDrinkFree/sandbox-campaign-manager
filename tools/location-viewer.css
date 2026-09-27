@@ -826,6 +826,22 @@
 .cm-lv-pdf-nav:hover:not(:disabled) { background: var(--cm-bg-raised); border-color: var(--cm-border-stronger); color: var(--cm-text-strong); }
 .cm-lv-pdf-nav:disabled { opacity: 0.3; cursor: default; }
 
+/* Zoom − / level / + (level click resets to fit width) */
+.cm-lv-pdf-zoom-group { align-items: center; }
+.cm-lv-pdf-zoom-level {
+  background: none;
+  border: none;
+  color: var(--cm-text-faint);
+  cursor: pointer;
+  font-size: 11px;
+  min-width: 36px;
+  padding: 2px 2px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.cm-lv-pdf-zoom-level:hover:not(:disabled) { color: var(--cm-text-strong); }
+.cm-lv-pdf-zoom-level:disabled { opacity: 0.3; cursor: default; }
+
 /* Fallback when pdf.js can't be loaded: browser-native viewer */
 .cm-lv-pdf-frame {
   flex: 1;
@@ -838,7 +854,7 @@
 .cm-lv-pdf-canvas-wrap {
   flex: 1;
   min-height: 0;
-  overflow-x: hidden;
+  overflow-x: auto;           /* zoomed-in pages scroll sideways */
   overflow-y: auto;
   scrollbar-gutter: stable;   /* scrollbar appearing mustn't change width → re-render */
   background: var(--cm-bg-well);

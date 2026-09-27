@@ -62,11 +62,12 @@ function _setStatus(container, text, isError = false) {
 }
 
 /**
- * Render physical page `pageNum` of the PDF at `url` into `container`, fitted to its width.
+ * Render physical page `pageNum` of the PDF at `url` into `container`, fitted to its width
+ * and then scaled by `zoom` (1 = fit width; >1 overflows and scrolls).
  * A newer call on the same container cancels an older one.
  * Returns true on success (or when superseded), false if pdf.js is unavailable.
  */
-export async function renderPdfPage(container, url, pageNum) {
+export async function renderPdfPage(container, url, pageNum, zoom = 1) {
   const pdfjs = await loadPdfjs();
   if (!pdfjs) return false;
 
@@ -88,7 +89,8 @@ export async function renderPdfPage(container, url, pageNum) {
 
     const cssWidth = container.clientWidth;
     if (!cssWidth) return true;   // hidden; a resize will trigger a render once visible
-    const viewport = page.getViewport({ scale: cssWidth / page.getViewport({ scale: 1 }).width });
+    const fitScale = cssWidth / page.getViewport({ scale: 1 }).width;
+    const viewport = page.getViewport({ scale: fitScale * zoom });
     const dpr      = window.devicePixelRatio || 1;
 
     // Draw into a fresh canvas and swap it in on completion, so paging doesn't flash blank.

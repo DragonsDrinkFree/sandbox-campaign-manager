@@ -1047,6 +1047,15 @@ function _srcPanelsHtml(sources) {
               <i class="fa-solid fa-file-pdf"></i> Pages
             </button>
             <span class="cm-lv-pdf-page-info cm-src-pdf-info"></span>
+            <div class="cm-lv-pdf-nav-group cm-lv-pdf-zoom-group">
+              <button class="cm-lv-pdf-nav cm-src-pdf-zoom-out" title="Zoom out">
+                <i class="fa-solid fa-magnifying-glass-minus"></i>
+              </button>
+              <button class="cm-lv-pdf-zoom-level cm-src-pdf-zoom-reset" title="Reset zoom (fit width)">100%</button>
+              <button class="cm-lv-pdf-nav cm-src-pdf-zoom-in" title="Zoom in">
+                <i class="fa-solid fa-magnifying-glass-plus"></i>
+              </button>
+            </div>
             <div class="cm-lv-pdf-nav-group">
               <button class="cm-lv-pdf-nav cm-src-pdf-prev" title="Previous page">
                 <i class="fa-solid fa-chevron-left"></i>
@@ -1172,6 +1181,21 @@ function _locSourcePdfOffset(src) {
   return src.pdfOffsetEnabled ? (src.pdfOffset ?? 0) : 0;
 }
 
+// Zoom is a multiplier on fit-to-width, kept per source for the session so it
+// survives paging and moving between hexes / locations.
+const PDF_ZOOM_MIN  = 0.5;
+const PDF_ZOOM_MAX  = 3;
+const PDF_ZOOM_STEP = 0.25;
+
+function _locPdfZoom(srcId) {
+  return (CO.loc.pdfZoom ??= {})[srcId] ?? 1;
+}
+
+function _locSetPdfZoom(srcId, zoom) {
+  const z = Math.round(Math.min(PDF_ZOOM_MAX, Math.max(PDF_ZOOM_MIN, zoom)) * 100) / 100;
+  (CO.loc.pdfZoom ??= {})[srcId] = z;
+}
+
 function _locRenderSourcePdf(el, src, entities) {
   const view     = el.querySelector(".cm-src-pdf-view");
   const infoEl   = el.querySelector(".cm-src-pdf-info");
@@ -1179,11 +1203,21 @@ function _locRenderSourcePdf(el, src, entities) {
   const nextBtn  = el.querySelector(".cm-src-pdf-next");
   const popBtn   = el.querySelector(".cm-src-pdf-popout");
   const pagesBtn = el.querySelector(".cm-src-pdf-pages");
+  const zoomOut  = el.querySelector(".cm-src-pdf-zoom-out");
+  const zoomIn   = el.querySelector(".cm-src-pdf-zoom-in");
+  const zoomLbl  = el.querySelector(".cm-src-pdf-zoom-reset");
   const st       = (CO.loc.srcState[src.id] ??= { pageIdx: 0 });
   const pages    = src.pdfSrc ? _locSourcePdfPages(src, entities) : [];
+  const zoom     = _locPdfZoom(src.id);
 
   if (pagesBtn) pagesBtn.disabled = !entities.length;
   _locObservePdfView(el, view);
+
+  // Zoom only applies to the pdf.js canvas, not the native-viewer iframe fallback.
+  const canZoom = !!pages.length && view?.tagName !== "IFRAME";
+  if (zoomLbl) { zoomLbl.textContent = `${Math.round(zoom * 100)}%`; zoomLbl.disabled = !canZoom; }
+  if (zoomOut) zoomOut.disabled = !canZoom || zoom <= PDF_ZOOM_MIN;
+  if (zoomIn)  zoomIn.disabled  = !canZoom || zoom >= PDF_ZOOM_MAX;
 
   if (!pages.length) {
     if (view) _locClearPdfView(view);
@@ -1202,7 +1236,7 @@ function _locRenderSourcePdf(el, src, entities) {
   if (nextBtn) nextBtn.disabled   = idx >= pages.length - 1;
   if (popBtn)  popBtn.disabled    = false;
 
-  if (view) _locDrawPdfPage(view, src, Math.max(1, pages[idx] + _locSourcePdfOffset(src)));
+  if (view) _locDrawPdfPage(view, src, Math.max(1, pages[idx] + _locSourcePdfOffset(src)), zoom);
 }
 
 function _locClearPdfView(view) {
@@ -1213,16 +1247,16 @@ function _locClearPdfView(view) {
   else view.replaceChildren();
 }
 
-/** Draw a physical PDF page into the panel view, only when url/page/width changed. */
-async function _locDrawPdfPage(view, src, physPage) {
+/** Draw a physical PDF page into the panel view, only when url/page/width/zoom changed. */
+async function _locDrawPdfPage(view, src, physPage, zoom = 1) {
   const url   = pdfFileUrl(src.pdfSrc);
   const width = view.clientWidth;
   if (!width) return;   // hidden sub-tab — the ResizeObserver renders it once shown
-  const key = `${url}|${physPage}|${view.tagName === "IFRAME" ? "" : width}`;
+  const key = `${url}|${physPage}|${view.tagName === "IFRAME" ? "" : `${width}@${zoom}`}`;
   if (view._cmRenderKey === key) return;
   view._cmRenderKey = key;
 
-  if (view.tagName !== "IFRAME" && await renderPdfPage(view, url, physPage)) return;
+  if (view.tagName !== "IFRAME" && await renderPdfPage(view, url, physPage, zoom)) return;
 
   // Fallback: pdf.js unavailable — use the browser's native viewer in an iframe.
   // Replace the element rather than mutating src — Electron's sandboxed renderer
@@ -1276,6 +1310,13 @@ function _bindSourceEvents(panel) {
         st.pageIdx = cls.contains("cm-src-pdf-next")
           ? Math.min(pages.length - 1, st.pageIdx + 1)
           : Math.max(0, st.pageIdx - 1);
+        _locRenderSourcePdf(el, src, entities);
+      } else if (cls.contains("cm-src-pdf-zoom-in") || cls.contains("cm-src-pdf-zoom-out")) {
+        const dir = cls.contains("cm-src-pdf-zoom-in") ? 1 : -1;
+        _locSetPdfZoom(src.id, _locPdfZoom(src.id) + dir * PDF_ZOOM_STEP);
+        _locRenderSourcePdf(el, src, entities);
+      } else if (cls.contains("cm-src-pdf-zoom-reset")) {
+        _locSetPdfZoom(src.id, 1);
         _locRenderSourcePdf(el, src, entities);
       } else if (cls.contains("cm-src-pdf-popout")) {
         if (!src.pdfSrc) return;
