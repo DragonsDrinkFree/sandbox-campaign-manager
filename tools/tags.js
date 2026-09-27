@@ -12,8 +12,7 @@
                           (exploration paint; tags may overlap)
    Map / Terrain / Region configs reference tags by id in data.tags.
 
-   `data` is reserved for tag mechanics; the edit window currently
-   only manages name + color.
+   `data.effects` holds the tag's mechanics — see tag-effects.js.
    ============================================================ */
 
 import {
@@ -22,6 +21,7 @@ import {
   setSceneFlag,
 } from "./map-manager.js";
 import { escHtml, escAttr, uid } from "./utils.js";
+import { TAG_EFFECT_TYPES, newTagEffect, getEffects } from "./tag-effects.js";
 
 // Cycled through when a tag is created without an explicit color
 // (migration, config-dialog quick-add).
@@ -198,12 +198,57 @@ export function readTagPicker(root) {
 
 // ── Edit window ───────────────────────────────────────────────────────────────
 
+/** One collapsible effect card: header (type, summary, delete) + the type's body. */
+function _effectCardHtml(effect) {
+  const def = TAG_EFFECT_TYPES[effect.type];
+  if (!def) return "";
+  return `
+    <div class="cm-fx-card" data-effect-id="${escAttr(effect.id)}" data-effect-type="${escAttr(effect.type)}">
+      <div class="cm-fx-card-head">
+        <i class="fa-solid fa-chevron-down cm-fx-chevron"></i>
+        <i class="fa-solid ${def.icon} cm-fx-icon"></i>
+        <span class="cm-fx-type">${escHtml(def.label)}</span>
+        <span class="cm-fx-summary">${escHtml(effect.label ?? "")}</span>
+        <button type="button" class="cm-fx-delete" title="${escAttr(game.i18n.localize("CM.Tags.RemoveEffect"))}">
+          <i class="fa-solid fa-trash"></i>
+        </button>
+      </div>
+      <div class="cm-fx-card-body">${def.html(effect)}</div>
+    </div>`;
+}
+
+function _bindEffectCard(card) {
+  const def  = TAG_EFFECT_TYPES[card.dataset.effectType];
+  const body = card.querySelector(".cm-fx-card-body");
+  card.querySelector(".cm-fx-card-head")?.addEventListener("click", (e) => {
+    if (e.target.closest(".cm-fx-delete")) { card.remove(); return; }
+    card.classList.toggle("cm-collapsed");
+  });
+  // Keep the header summary in step with the effect's label field.
+  const labelInp = body.querySelector(".cm-fx-label");
+  labelInp?.addEventListener("input", () => {
+    const sum = card.querySelector(".cm-fx-summary");
+    if (sum) sum.textContent = labelInp.value;
+  });
+  def?.bind(body);
+}
+
+function _readEffects(root) {
+  return [...root.querySelectorAll(".cm-fx-list .cm-fx-card")].map(card => {
+    const def = TAG_EFFECT_TYPES[card.dataset.effectType];
+    if (!def) return null;
+    return { id: card.dataset.effectId || uid(), type: card.dataset.effectType, ...def.read(card.querySelector(".cm-fx-card-body")) };
+  }).filter(Boolean);
+}
+
 /**
- * Edit a tag definition. Resolves to { name, color, data } or null on cancel.
- * The Mechanics section is a placeholder until tag mechanics are implemented;
- * `data` is passed through untouched.
+ * Edit a tag definition: name, color and its mechanics (effects).
+ * Resolves to { name, color, data } or null on cancel. Keys in `data` other
+ * than `effects` are passed through untouched.
  */
 export function showTagEditDialog(tag) {
+  const typeOpts = Object.entries(TAG_EFFECT_TYPES)
+    .map(([k, d]) => `<option value="${escAttr(k)}">${escHtml(d.label)}</option>`).join("");
   const content = `
     <div class="cm-config-dialog">
       <div class="cm-config-row">
@@ -215,13 +260,20 @@ export function showTagEditDialog(tag) {
         <input id="dlg-tag-color" type="color" value="${escAttr(tag.color ?? "#cc88ff")}">
       </div>
       <div class="cm-config-section-title">${game.i18n.localize("CM.Tags.Mechanics")}</div>
-      <div class="cm-tag-mechanics-empty">${game.i18n.localize("CM.Tags.MechanicsPlaceholder")}</div>
+      <div class="cm-fx-list">${getEffects(tag).map(_effectCardHtml).join("")}</div>
+      <div class="cm-fx-empty">${game.i18n.localize("CM.Tags.NoEffects")}</div>
+      <div class="cm-fx-add-row">
+        <select class="cm-fx-add-type">${typeOpts}</select>
+        <button type="button" class="cm-enc-add-btn cm-fx-add">
+          <i class="fa-solid fa-plus"></i> ${game.i18n.localize("CM.Tags.AddEffect")}
+        </button>
+      </div>
     </div>`;
 
   return foundry.applications.api.DialogV2.wait({
     classes:  ["cm-config-dialog-app"],
     window:   { title: game.i18n.format("CM.Tags.EditTitle", { name: tag.name }), resizable: true },
-    position: { width: 420 },
+    position: { width: 560, height: 560 },
     content,
     buttons: [
       {
@@ -234,7 +286,7 @@ export function showTagEditDialog(tag) {
           return {
             name:  el.querySelector("#dlg-tag-name")?.value.trim() || tag.name,
             color: el.querySelector("#dlg-tag-color")?.value ?? tag.color,
-            data:  tag.data ?? {},
+            data:  { ...(tag.data ?? {}), effects: _readEffects(el) },
           };
         },
       },
@@ -246,6 +298,19 @@ export function showTagEditDialog(tag) {
       },
     ],
     rejectClose: false,
+    render: (event, dialog) => {
+      const el   = dialog.element;
+      const list = el.querySelector(".cm-fx-list");
+      list.querySelectorAll(".cm-fx-card").forEach(_bindEffectCard);
+      el.querySelector(".cm-fx-add")?.addEventListener("click", () => {
+        const effect = newTagEffect(el.querySelector(".cm-fx-add-type")?.value);
+        if (!effect) return;
+        list.insertAdjacentHTML("beforeend", _effectCardHtml(effect));
+        const card = list.lastElementChild;
+        _bindEffectCard(card);
+        card.querySelector("input, select")?.focus();
+      });
+    },
   });
 }
 

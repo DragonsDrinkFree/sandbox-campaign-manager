@@ -113,7 +113,13 @@
     "Tags": {
       "EditTitle": "Edit Tag: {name}",
       "Mechanics": "Mechanics",
-      "MechanicsPlaceholder": "Tag mechanics are coming soon. For now tags are informational.",
+      "NoEffects": "No mechanics yet. Add an effect below.",
+      "AddEffect": "Add Effect",
+      "RemoveEffect": "Remove effect",
+      "TabLabel": "Tab Label",
+      "TabLabelPlaceholder": "Defaults to the tag name",
+      "DefaultPage": "Default Page",
+      "DefaultPages": "Default Pages",
       "NameTaken": "A tag named \"{name}\" already exists.",
       "DeleteTitle": "Delete Tag",
       "DeleteConfirm": "Delete tag <strong>{name}</strong>? It will be removed from every painted cell and from any Map, Terrain or Region config on this scene."

@@ -353,6 +353,10 @@
   cursor: default;
 }
 
+/* Tag-contributed source tabs / default content marker */
+.cm-lv-tab-tag-icon { font-size: 9px; opacity: 0.7; }
+.cm-lv-src-default  { font-size: 10px; font-style: italic; color: var(--cm-text-faint); }
+
 /* ── Meta column (right of hex header) ── */
 .cm-lv-hex-meta {
   display: flex;

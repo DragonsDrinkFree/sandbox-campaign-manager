@@ -772,6 +772,22 @@ export function getEntityAtPoint(x, y) {
 }
 
 
+/**
+ * Unique tag ids whose painted field overlaps any cell of `locationId` on the
+ * currently active level (tag mechanics apply to a location this way).
+ */
+export function getTagIdsOverlappingLocation(locationId) {
+  if (!locationId) return [];
+  const locMap = getCurrentLevelCells("explorationLocationCells");
+  const tagMap = getCurrentLevelCells("explorationTagCells");
+  const out    = new Set();
+  for (const [key, ids] of Object.entries(tagMap)) {
+    if (locMap[key] !== locationId || !Array.isArray(ids)) continue;
+    for (const id of ids) out.add(id);
+  }
+  return [...out];
+}
+
 // ── Visibility ────────────────────────────────────────────────────────────────
 
 /**

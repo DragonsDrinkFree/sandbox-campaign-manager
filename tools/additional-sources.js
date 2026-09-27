@@ -95,7 +95,8 @@ export function openJournalEntryPicker(anchorEl, onSelect) {
 
 // ── Map Config section ────────────────────────────────────────────────────────
 
-function _typeControlsHtml(src) {
+/** Type-specific controls (journal picker / PDF file + offset). Shared with tag source effects. */
+export function sourceTypeControlsHtml(src) {
   if (src.type === "journal") {
     return `
       <div class="cm-config-row cm-journal-row">
@@ -148,7 +149,7 @@ function _sourceRowHtml(src) {
         <select class="cm-src-type">${typeOpts}</select>
         <button type="button" class="cm-src-delete" title="Remove source"><i class="fa-solid fa-trash"></i></button>
       </div>
-      <div class="cm-src-row-body">${_typeControlsHtml(src)}</div>
+      <div class="cm-src-row-body">${sourceTypeControlsHtml(src)}</div>
     </div>`;
 }
 
@@ -164,19 +165,26 @@ export function sourcesSectionHtml(sources) {
     </div>`;
 }
 
-function _bindRowBody(row) {
-  const body = row.querySelector(".cm-src-row-body");
-
+/**
+ * Wire the controls rendered by sourceTypeControlsHtml inside `body`.
+ * `onJournalChange(journalDoc|null)` fires whenever the journal field resolves.
+ */
+export function bindSourceTypeControls(body, { onJournalChange = null } = {}) {
   // Journal controls
   const jInput = body.querySelector(".cm-src-journal");
   const jName  = body.querySelector(".cm-src-journal-name");
   const resolve = () => {
     if (!jInput || !jName) return;
     const v = jInput.value.trim();
-    if (!v) { jName.textContent = ""; jName.className = "cm-journal-resolve cm-src-journal-name"; return; }
+    if (!v) {
+      jName.textContent = ""; jName.className = "cm-journal-resolve cm-src-journal-name";
+      onJournalChange?.(null);
+      return;
+    }
     const doc = safeFromUuid(v);
     jName.textContent = doc?.name ? `✓ ${doc.name}` : "Journal not found";
     jName.className   = `cm-journal-resolve cm-src-journal-name ${doc ? "cm-journal-found" : "cm-journal-error"}`;
+    onJournalChange?.(doc);
   };
   if (jInput) {
     jInput.addEventListener("input", resolve);
@@ -237,14 +245,26 @@ function _bindRowBody(row) {
   offsetCb?.addEventListener("change", () => { if (offsetInp) offsetInp.disabled = !offsetCb.checked; });
 }
 
+/** Read the controls rendered by sourceTypeControlsHtml back into source fields. */
+export function readSourceTypeControls(body, type) {
+  if (type === "journal") {
+    return { journalId: body.querySelector(".cm-src-journal")?.value.trim() ?? "" };
+  }
+  return {
+    pdfSrc:           body.querySelector(".cm-src-pdf")?.value.trim() ?? "",
+    pdfOffsetEnabled: body.querySelector(".cm-src-pdf-offset-enabled")?.checked ?? false,
+    pdfOffset:        parseInt(body.querySelector(".cm-src-pdf-offset")?.value) || 0,
+  };
+}
+
 function _bindRow(row) {
+  const body = row.querySelector(".cm-src-row-body");
   row.querySelector(".cm-src-delete")?.addEventListener("click", () => row.remove());
   row.querySelector(".cm-src-type")?.addEventListener("change", (e) => {
-    const body = row.querySelector(".cm-src-row-body");
-    body.innerHTML = _typeControlsHtml({ type: e.target.value });
-    _bindRowBody(row);
+    body.innerHTML = sourceTypeControlsHtml({ type: e.target.value });
+    bindSourceTypeControls(body);
   });
-  _bindRowBody(row);
+  bindSourceTypeControls(body);
 }
 
 /** Wires the Additional Sources section rendered by sourcesSectionHtml inside `el`. */
@@ -266,48 +286,50 @@ export function bindSourcesSection(el) {
 export function readSources(el) {
   return [...el.querySelectorAll(".cm-src-list .cm-src-row")].map(row => {
     const type = row.querySelector(".cm-src-type")?.value === "pdf" ? "pdf" : "journal";
-    const src  = {
+    return {
       id:    row.dataset.srcId || uid(),
       label: row.querySelector(".cm-src-label")?.value.trim() || SOURCE_TYPES[type].label,
       type,
+      ...readSourceTypeControls(row.querySelector(".cm-src-row-body"), type),
     };
-    if (type === "journal") {
-      src.journalId = row.querySelector(".cm-src-journal")?.value.trim() ?? "";
-    } else {
-      src.pdfSrc           = row.querySelector(".cm-src-pdf")?.value.trim() ?? "";
-      src.pdfOffsetEnabled = row.querySelector(".cm-src-pdf-offset-enabled")?.checked ?? false;
-      src.pdfOffset        = parseInt(row.querySelector(".cm-src-pdf-offset")?.value) || 0;
-    }
-    return src;
   });
 }
 
 // ── Per-entity section (hex / zone / location dialogs) ────────────────────────
 
-/** Rows for each configured source: PDF → page range, Journal → page select. Empty string if no sources. */
+/**
+ * Rows for each source: PDF → page range, Journal → page select. Empty string if no sources.
+ * Tag sources (src.fromTag) carry defaults; leaving a row empty means "use the tag default".
+ */
 export function entitySourcesHtml(sources, entitySources = {}) {
   if (!sources.length) return "";
   const rows = sources.map(src => {
-    const cur = entitySources?.[src.id] ?? {};
+    const cur    = entitySources?.[src.id] ?? {};
+    const tagCue = src.fromTag ? ` <i class="fa-solid fa-tag" title="From tag: ${escAttr(src.fromTag.name)}"></i>` : "";
     if (src.type === "pdf") {
+      const placeholder = src.defaultPdfPages ? `default: ${src.defaultPdfPages}` : "e.g. 41-43, 56";
       return `
         <div class="cm-config-row">
-          <label>${escHtml(src.label)} <small>(pages)</small></label>
+          <label>${escHtml(src.label)}${tagCue} <small>(pages)</small></label>
           <input class="cm-entity-src" data-src-id="${escAttr(src.id)}" data-src-type="pdf" type="text"
-            placeholder="e.g. 41-43, 56" value="${escHtml(cur.pdfPages ?? "")}">
+            placeholder="${escAttr(placeholder)}" value="${escHtml(cur.pdfPages ?? "")}">
         </div>`;
     }
     const journal = safeFromUuid(src.journalId);
     const pages   = journal?.pages?.contents ?? [];
     const known   = pages.some(p => p.uuid === cur.pageUuid);
+    const defName = src.defaultPageUuid ? (safeFromUuid(src.defaultPageUuid)?.name ?? "missing page") : null;
+    const emptyLabel = src.fromTag
+      ? (defName ? `— tag default (${escHtml(defName)}) —` : "— tag default (none) —")
+      : "— none —";
     const opts = [
-      `<option value="">— none —</option>`,
+      `<option value="">${emptyLabel}</option>`,
       ...(cur.pageUuid && !known ? [`<option value="${escAttr(cur.pageUuid)}" selected>(missing page)</option>`] : []),
       ...pages.map(p => `<option value="${escAttr(p.uuid)}" ${p.uuid === cur.pageUuid ? "selected" : ""}>${escHtml(p.name)}</option>`),
     ].join("");
     return `
       <div class="cm-config-row">
-        <label>${escHtml(src.label)} <small>(page)</small></label>
+        <label>${escHtml(src.label)}${tagCue} <small>(page)</small></label>
         <select class="cm-entity-src" data-src-id="${escAttr(src.id)}" data-src-type="journal"
           ${journal ? "" : "disabled title=\"Source journal not found\""}>${opts}</select>
       </div>`;

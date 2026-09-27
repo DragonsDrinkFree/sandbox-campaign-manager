@@ -8,7 +8,8 @@ import {
   getHexData, setHexData, addHexNote, getMapStatusOptions, getDefaultStatusId, getHexStatusForParty,
   getHexTagIds, setHexTagIds, getTagTypes,
 } from "./map-manager.js";
-import { getCurrentLevelCells } from "./exploration-painter.js";
+import { getCurrentLevelCells, getTagIdsOverlappingLocation } from "./exploration-painter.js";
+import { tagSourcesFor } from "./tag-effects.js";
 import { escHtml, escAttr, safeFromUuid, enterToSave, parsePdfPages, pdfViewerUrl, pdfFileUrl } from "./utils.js";
 import { renderPdfPage } from "./pdf-render.js";
 import { anchorRect } from "./ui-scale.js";
@@ -1015,12 +1016,24 @@ function _locShowEmptyExploration() {
 // Each configured source (Map Config → Additional Sources) gets its own sub-tab
 // between the built-in Journal/Zone tabs and Notes. Per-entity data lives on
 // the hex / zone / location record as `sources[srcId] = { pageUuid, pdfPages }`.
+//
+// Tags with a "source" effect add further tabs wherever they apply (see
+// tag-effects.js). Those carry default content (defaultPageUuid /
+// defaultPdfPages); the hex / location's own sources[effectId] overrides it.
 
 function _locSources() {
-  const cfg = _isExplorScene()
+  const explo = _isExplorScene();
+  const cfg   = explo
     ? (canvas.scene?.getFlag(MODULE_ID, "explorationConfig") ?? {})
     : getMapConfig();
-  return getAdditionalSources(cfg);
+  return [...getAdditionalSources(cfg), ...tagSourcesFor(_locTagIds(explo))];
+}
+
+/** Tag ids applying to the displayed hex (Map/Terrain/Region/painted) or location (overlapping fields). */
+function _locTagIds(explo = _isExplorScene()) {
+  if (explo) return getTagIdsOverlappingLocation(_locResolveLocation());
+  const hex = _locResolveHex();
+  return hex ? (getResolvedConfig(hex.i, hex.j).tagIds ?? []) : [];
 }
 
 function _locValidSubTabs(sources, isExplo) {
@@ -1029,8 +1042,11 @@ function _locValidSubTabs(sources, isExplo) {
 
 function _srcTabsHtml(sources) {
   return sources.map(src => {
-    const key = `src:${src.id}`;
-    return `<button class="cm-lv-tab ${CO.loc.activeSubTab === key ? "active" : ""}" data-co-lv-tab="${escAttr(key)}">${escHtml(src.label)}</button>`;
+    const key   = `src:${src.id}`;
+    const tagFx = src.fromTag
+      ? { icon: `<i class="fa-solid fa-tag cm-lv-tab-tag-icon"></i> `, title: ` title="${escAttr(`From tag: ${src.fromTag.name}`)}"` }
+      : { icon: "", title: "" };
+    return `<button class="cm-lv-tab ${CO.loc.activeSubTab === key ? "active" : ""}" data-co-lv-tab="${escAttr(key)}"${tagFx.title}>${tagFx.icon}${escHtml(src.label)}</button>`;
   }).join("");
 }
 
@@ -1078,8 +1094,13 @@ function _srcPanelsHtml(sources) {
   }).join("");
 }
 
-/** The hex (Overland) or location + covering zone (Exploration) currently displayed. */
-function _locSourceEntities() {
+/**
+ * The hex (Overland) or location + covering zone (Exploration) currently displayed.
+ * Tag sources use only the primary entity (hex / location) so their default
+ * content isn't repeated for the zone.
+ */
+function _locSourceEntities(src = null) {
+  if (src?.fromTag) return _locSourceEntities().slice(0, 1);
   if (_isExplorScene()) {
     const locationId = CO.loc.currentLocationId;
     const loc = locationId ? (canvas.scene?.getFlag(MODULE_ID, "rooms") ?? {})[locationId] : null;
@@ -1113,17 +1134,18 @@ async function _locSaveEntitySource(ent, srcId, patch) {
 }
 
 function _locSourcePageUuids() {
-  return _locSourceEntities()
-    .flatMap(ent => Object.values(ent.sources ?? {}).map(v => v?.pageUuid))
-    .filter(Boolean);
+  return [
+    ..._locSourceEntities().flatMap(ent => Object.values(ent.sources ?? {}).map(v => v?.pageUuid)),
+    ..._locSources().map(src => src.defaultPageUuid),   // tag-source defaults
+  ].filter(Boolean);
 }
 
 function _locRenderSources(panel) {
   if (!panel) return;
-  const entities = _locSourceEntities();
   for (const src of _locSources()) {
     const el = panel.querySelector(`.cm-lv-src-panel[data-src-id="${CSS.escape(src.id)}"]`);
     if (!el) continue;
+    const entities = _locSourceEntities(src);
     if (src.type === "pdf") _locRenderSourcePdf(el, src, entities);
     else                    _locRenderSourceJournal(el, src, entities);
   }
@@ -1142,12 +1164,17 @@ async function _locRenderSourceJournal(el, src, entities) {
   const journal  = safeFromUuid(src.journalId);
   const sections = [];
   for (const ent of entities) {
-    const uuid = ent.sources?.[src.id]?.pageUuid ?? null;
-    const doc  = uuid ? safeFromUuid(uuid) : null;
+    // Tag sources fall back to the tag's default page when the entity has no override.
+    const override  = ent.sources?.[src.id]?.pageUuid ?? null;
+    const uuid      = override ?? src.defaultPageUuid ?? null;
+    const isDefault = !override && !!uuid;
+    const doc       = uuid ? safeFromUuid(uuid) : null;
     let nameHtml, content = "";
     if (!uuid)     nameHtml = `<span class="cm-lv-src-unlinked">No page linked</span>`;
     else if (!doc) nameHtml = `<span class="cm-lv-error">Page not found</span>`;
     else { nameHtml = escHtml(doc.name); content = await _journalDocHtml(doc); }
+    if (isDefault) nameHtml += ` <span class="cm-lv-src-default">(tag default)</span>`;
+    const unlinkTitle = src.fromTag ? "Revert to tag default" : "Unlink page";
     sections.push(`
       <div class="cm-lv-src-section">
         <div class="cm-lv-journal-bar">
@@ -1158,7 +1185,7 @@ async function _locRenderSourceJournal(el, src, entities) {
               ${journal ? "" : "disabled"}><i class="fa-solid fa-link"></i></button>
             ${doc ? `<button class="cm-lv-jbar-btn cm-src-open" data-scope="${ent.scope}" title="Open page">
               <i class="fa-solid fa-arrow-up-right-from-square"></i></button>` : ""}
-            ${uuid ? `<button class="cm-lv-jbar-btn cm-lv-jbar-unlink cm-src-unlink" data-scope="${ent.scope}" title="Unlink page">
+            ${override ? `<button class="cm-lv-jbar-btn cm-lv-jbar-unlink cm-src-unlink" data-scope="${ent.scope}" title="${unlinkTitle}">
               <i class="fa-solid fa-link-slash"></i></button>` : ""}
           </div>
         </div>
@@ -1173,7 +1200,8 @@ async function _locRenderSourceJournal(el, src, entities) {
 }
 
 function _locSourcePdfPages(src, entities) {
-  const all = entities.flatMap(ent => parsePdfPages(ent.sources?.[src.id]?.pdfPages ?? ""));
+  // Tag sources: an empty per-entity range falls back to the tag's default range.
+  const all = entities.flatMap(ent => parsePdfPages(ent.sources?.[src.id]?.pdfPages || src.defaultPdfPages || ""));
   return [...new Set(all)].sort((a, b) => a - b);
 }
 
@@ -1277,7 +1305,7 @@ function _locObservePdfView(el, view) {
     timer = setTimeout(() => {
       if (!view.isConnected) { view._cmResizeObs.disconnect(); return; }
       const src = _locSources().find(s => s.id === el.dataset.srcId);
-      if (src) _locRenderSourcePdf(el, src, _locSourceEntities());
+      if (src) _locRenderSourcePdf(el, src, _locSourceEntities(src));
     }, 150);
   });
   view._cmResizeObs.observe(view);
@@ -1291,7 +1319,7 @@ function _bindSourceEvents(panel) {
       if (!btn || btn.disabled) return;
       const src = _locSources().find(s => s.id === el.dataset.srcId);
       if (!src) return;
-      const entities = _locSourceEntities();
+      const entities = _locSourceEntities(src);
       const ent      = entities.find(x => x.scope === btn.dataset.scope);
       const cls      = btn.classList;
 
@@ -1333,7 +1361,8 @@ function _locShowSourcePdfPagesPopup(src, entities) {
     <div class="cm-pdf-explo-row">
       <label>${escHtml(ent.label)}<br><small>${escHtml(ent.name ?? "")}</small></label>
       <input type="text" class="cm-pdf-explo-input" data-scope="${ent.scope}"
-        value="${escHtml(ent.sources?.[src.id]?.pdfPages ?? "")}" placeholder="e.g. 41-43, 56">
+        value="${escHtml(ent.sources?.[src.id]?.pdfPages ?? "")}"
+        placeholder="${escAttr(src.defaultPdfPages ? `default: ${src.defaultPdfPages}` : "e.g. 41-43, 56")}">
     </div>`).join("");
 
   const DialogV2 = foundry.applications.api.DialogV2;

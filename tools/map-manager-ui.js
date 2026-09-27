@@ -39,6 +39,7 @@ import {
   createTag, deleteTag, editTag, findTagByName, nextTagColor, saveTagTypes,
   tagChipHtml, tagPickerHtml, bindTagPicker, readTagPicker,
 } from "./tags.js";
+import { tagSourcesFor } from "./tag-effects.js";
 
 const _infoBadge = (id) =>
   `<button type="button" class="cm-info-badge" id="${id}" title="Help"><i class="fa-solid fa-circle-info"></i></button>`;
@@ -374,7 +375,7 @@ function _bindEvents(panel) {
         <li><strong>Paint Fog Status</strong> — Rapidly change the status of hexes (Hidden / Discovered / Revealed / Explored) using the hex paint brush.</li>
         <li><strong>Terrain Types</strong> — Create different terrain, and edit them to set movement costs and individual encounter tables.</li>
         <li><strong>Regions</strong> — Create different regions, and edit them to set movement costs. Regions are designed as informational borders.</li>
-        <li><strong>Tags</strong> — Create tags and paint them onto hexes. A hex can carry any number of tags. Selecting a tag highlights the hexes that carry it; hover a hex (with nothing selected) to list its tags. Tags can also be applied through Map, Terrain and Region configs, or per hex from Configure.</li>
+        <li><strong>Tags</strong> — Create tags and paint them onto hexes. A hex can carry any number of tags. Selecting a tag highlights the hexes that carry it; hover a hex (with nothing selected) to list its tags. Tags can also be applied through Map, Terrain and Region configs, or per hex from Configure. Edit a tag (pen icon) to give it mechanics — e.g. an <em>Additional Source</em> effect adds a Journal/PDF tab to the Campaign Overview Location tab on every hex that carries the tag.</li>
         <li><strong>Brush Size</strong> — How many hexes you paint with a selected Status, Terrain, or Region.</li>
         <li><strong>Mode</strong>
           <ul>
@@ -982,7 +983,12 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
   } : null;
 
   // Additional sources (map-level config) — per-hex page links / PDF pages.
-  const hexSources = isHexLevel ? getAdditionalSources(getMapConfig()) : [];
+  // Map sources plus any sources contributed by the hex's tags (Map / Terrain /
+  // Region / painted) — per-hex overrides of tag defaults are set here too.
+  const hexTagIds  = isHexLevel
+    ? [...parentChain.flatMap(p => p.config?.tags ?? []), ...(data.tags ?? [])] : [];
+  const hexSources = isHexLevel
+    ? [...getAdditionalSources(getMapConfig()), ...tagSourcesFor(hexTagIds)] : [];
 
   const _initPageLabel = isHexLevel && data.journalPageUuid
     ? (safeFromUuid(data.journalPageUuid)?.name ?? data.name ?? null)
@@ -1906,7 +1912,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
             <ul>
               <li><strong>Journal UUID</strong> — Select a journal to act as the information source for the various hex locations on this map.</li>
               <li><strong>Additional Sources</strong> — Extra Journal or PDF sources. Each one adds its own tab to the Campaign Overview Location tab; link pages (Journal) or set page ranges (PDF) per hex from that tab or the Hex Config.</li>
-              <li><strong>Tags</strong> — Tags applied to every hex on the map. Pick an existing tag or type a new name to create one. Tag mechanics are coming; for now tags are informational.</li>
+              <li><strong>Tags</strong> — Tags applied to every hex on the map. Pick an existing tag or type a new name to create one. A tag's mechanics (edit it from the Tags list) apply to every hex it reaches.</li>
               <li><strong>Encounter Tables</strong> — Define encounter tables at the Map level. These can be overridden at more specific levels (Map → Terrain → Region → Hex).</li>
             </ul>`,
           "dlg-fog-info-btn": `

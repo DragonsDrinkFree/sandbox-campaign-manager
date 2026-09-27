@@ -1961,13 +1961,67 @@
   flex-shrink: 0;
 }
 
-/* Placeholder body of the tag edit window's Mechanics section */
-.cm-tag-mechanics-empty {
+/* ── Tag edit window: Mechanics (effect cards) ── */
+.cm-fx-list { display: flex; flex-direction: column; gap: 6px; }
+.cm-fx-empty {
   font-size: 12px;
   font-style: italic;
   color: var(--cm-text-fainter);
   padding: 6px 0 4px;
 }
+.cm-fx-list:has(.cm-fx-card) + .cm-fx-empty { display: none; }
+
+.cm-fx-card {
+  border: 1px solid var(--cm-border-strong);
+  border-radius: 4px;
+  background: var(--cm-bg-sunken);
+}
+.cm-fx-card-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  cursor: pointer;
+  user-select: none;
+  border-bottom: 1px solid var(--cm-border-faint);
+}
+.cm-fx-card.cm-collapsed .cm-fx-card-head { border-bottom: none; }
+.cm-fx-card.cm-collapsed .cm-fx-card-body { display: none; }
+.cm-fx-chevron { font-size: 9px; width: 10px; color: var(--cm-text-faint); transition: transform 0.12s; }
+.cm-fx-card.cm-collapsed .cm-fx-chevron { transform: rotate(-90deg); }
+.cm-fx-icon    { font-size: 11px; color: var(--cm-accent-blue); }
+.cm-fx-type    { font-size: 12px; font-weight: 600; color: var(--cm-text); }
+.cm-fx-summary {
+  flex: 1;
+  min-width: 0;
+  font-size: 11px;
+  color: var(--cm-text-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cm-fx-delete {
+  background: none;
+  border: none;
+  color: var(--cm-text-faint);
+  cursor: pointer;
+  padding: 2px 4px;
+  font-size: 11px;
+  width: auto;
+}
+.cm-fx-delete:hover { color: var(--cm-accent-red); }
+.cm-fx-card-body { padding: 4px 8px 6px; }
+.cm-fx-src-head { display: flex; gap: 6px; flex: 1; min-width: 0; }
+.cm-fx-src-head .cm-fx-label { flex: 1; min-width: 0; }
+.cm-fx-src-head select { flex: 0 0 auto; width: auto; }
+
+.cm-fx-add-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-top: 8px;
+}
+.cm-fx-add-row select { flex: 0 0 auto; width: auto; }
 
 .cm-tag-remove {
   background: none;
