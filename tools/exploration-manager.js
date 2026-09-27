@@ -6,8 +6,9 @@
    Syncs with linked Journal: Zones category → Zones, Locations category → Locations.
    ============================================================ */
 
-import { MODULE_ID, getSceneSettings } from "./map-manager.js";
-import { escHtml, makeDraggable, safeFromUuid, uid, showInfoPopup, bringToFront, liftAbove, PANEL_SELECTORS } from "./utils.js";
+import { MODULE_ID, getSceneSettings, getTagTypes } from "./map-manager.js";
+import { createTag, deleteTag, editTag, findTagByName, nextTagColor } from "./tags.js";
+import { escHtml, makeDraggable, bindCollapsibleSections, safeFromUuid, uid, showInfoPopup, bringToFront, liftAbove, PANEL_SELECTORS } from "./utils.js";
 import { anchorRect } from "./ui-scale.js";
 import {
   getAdditionalSources, sourcesSectionHtml, bindSourcesSection, readSources,
@@ -17,8 +18,8 @@ import { getActiveParty, getPartyConfig, aggregationDerivation, resolveMemberMov
 import {
   EP,
   activatePainting, deactivatePainting,
-  setZonesVisible, setLocationsVisible,
-  clearEntityCells, clearLayerCells,
+  setZonesVisible, setLocationsVisible, setTagsVisible,
+  clearEntityCells, clearLayerCells, renderExplorationPaint,
 } from "./exploration-painter.js";
 import {
   makeEncounterRow,
@@ -44,19 +45,21 @@ const _INFO_PANEL = {
       </li>
       <li><strong>Zones</strong> — High-level organizational structures that cover multiple sub-locations (e.g. <em>"Floor 1"</em>, <em>"The Basement"</em>). Areas that have multiple rooms grouped into an overarching theme or sharing an encounter table.</li>
       <li><strong>Locations</strong> — Your adventure's main points of interest: rooms in a dungeon, areas on the surface — the places that get individual descriptions as players move through them.</li>
-      <li><strong>Paint Tools</strong> — Paint different shapes on the map using a Zone or a Location as the selected "color".
+      <li><strong>Tags</strong> — Freeform fields you paint over any part of the map (e.g. <em>"Darkness"</em>, <em>"Flooded"</em>). Unlike zones and locations, tags can overlap each other — one spot can carry several tags.</li>
+      <li><strong>Paint Tools</strong> — Paint different shapes on the map using a Zone, Location or Tag as the selected "color".
         <ul>
           <li>By default different zones, and different locations, share a color — same color does <em>not</em> mean same entity.</li>
-          <li>Zones and Locations can overlay each other. Multiple zones, or multiple locations, cannot overlap.</li>
+          <li>Zones, Locations and Tags can overlay each other. Multiple zones, or multiple locations, cannot overlap; multiple tags can.</li>
+          <li>Erasing with a tag selected removes only that tag; tags stay on the tag layer until erased.</li>
         </ul>
       </li>
       <li><strong>Clears</strong>
         <ul>
-          <li><strong>Clear Entity</strong> — Clears all painted instances of the selected zone or location, and only that selection.</li>
-          <li><strong>Clear Layer</strong> — Opens a dialog to choose Zones or Locations and clears all of the selected layer. Use as a hard reset for the map.</li>
+          <li><strong>Clear Entity</strong> — Clears all painted instances of the selected zone, location or tag, and only that selection.</li>
+          <li><strong>Clear Layer</strong> — Opens a dialog to choose Zones, Locations or Tags and clears all of the selected layer. Use as a hard reset for the map.</li>
         </ul>
       </li>
-      <li><strong>Overwrite</strong> — When enabled, painting a location or zone can overwrite an already painted section.</li>
+      <li><strong>Overwrite</strong> — When enabled, painting a location or zone can overwrite an already painted section. (Tags always stack, so this doesn't apply to them.)</li>
       <li><strong>Level</strong> — Displays the Foundry V14 map <em>level</em> currently selected for painting.
         <ul><li><em>Note:</em> this tool does not currently support painting on multiple levels at once — informational only.</li></ul>
       </li>
@@ -660,9 +663,11 @@ function _buildPanel() {
     // Sync all header visibility buttons to the new scene's saved state.
     const zBtn  = p.querySelector("#cm-em-zones-vis");
     const lBtn  = p.querySelector("#cm-em-locs-vis");
+    const tBtn  = p.querySelector("#cm-em-tags-vis");
     const pvBtn = p.querySelector("#cm-em-players-vis");
     if (zBtn)  zBtn.classList.toggle("active",  EP.zonesVisible);
     if (lBtn)  lBtn.classList.toggle("active",  EP.locationsVisible);
+    if (tBtn)  tBtn.classList.toggle("active",  EP.tagsVisible);
     if (pvBtn) {
       const on = canvas.scene?.getFlag(MODULE_ID, "explorationPaintVisibleToPlayers") ?? false;
       pvBtn.classList.toggle("active", on);
@@ -676,6 +681,7 @@ function _buildPanel() {
 function _panelHTML() {
   const zonesOn = EP.zonesVisible;
   const locsOn  = EP.locationsVisible;
+  const tagsOn  = EP.tagsVisible;
   return `
     <div class="cm-panel-header">
       <span><i class="fa-solid fa-dungeon"></i> Exploration Manager</span>
@@ -685,6 +691,9 @@ function _panelHTML() {
         </button>
         <button id="cm-em-locs-vis" class="${locsOn ? "active" : ""}" title="Toggle location layer visibility">
           <i class="fa-solid fa-location-dot"></i>
+        </button>
+        <button id="cm-em-tags-vis" class="${tagsOn ? "active" : ""}" title="Toggle tag layer visibility">
+          <i class="fa-solid fa-tags"></i>
         </button>
         <button id="cm-em-players-vis" title="Show overlay to players (currently hidden)">
           <i class="fa-solid fa-eye"></i>
@@ -725,7 +734,7 @@ function _configureTabHTML() {
 
     <!-- ── Zones Section ── -->
     <div class="cm-em-section" id="cm-em-zones-section">
-      <div class="cm-em-section-header" role="button" tabindex="0">
+      <div class="cm-em-section-header" role="button" tabindex="0" data-collapse-target="cm-em-zones-body">
         <button class="cm-em-section-toggle" data-target="cm-em-zones-body" title="Toggle zones">
           <i class="fa-solid fa-chevron-down"></i>
         </button>
@@ -748,7 +757,7 @@ function _configureTabHTML() {
 
     <!-- ── Locations Section ── -->
     <div class="cm-em-section" id="cm-em-locations-section">
-      <div class="cm-em-section-header" role="button" tabindex="0">
+      <div class="cm-em-section-header" role="button" tabindex="0" data-collapse-target="cm-em-locations-body">
         <button class="cm-em-section-toggle" data-target="cm-em-locations-body" title="Toggle locations">
           <i class="fa-solid fa-chevron-down"></i>
         </button>
@@ -769,9 +778,32 @@ function _configureTabHTML() {
       </div>
     </div>
 
+    <!-- ── Tags Section ── -->
+    <div class="cm-em-section" id="cm-em-tags-section">
+      <div class="cm-em-section-header" role="button" tabindex="0" data-collapse-target="cm-em-tags-body">
+        <button class="cm-em-section-toggle" data-target="cm-em-tags-body" title="Toggle tags">
+          <i class="fa-solid fa-chevron-down"></i>
+        </button>
+        <span class="cm-em-section-title">Tags</span>
+        <span class="cm-em-section-count" id="cm-em-tag-count">0</span>
+      </div>
+      <div class="cm-em-section-body" id="cm-em-tags-body">
+        <div class="cm-em-filter-row">
+          <i class="fa-solid fa-magnifying-glass cm-em-filter-icon"></i>
+          <input type="text" class="cm-em-filter-input" id="cm-em-tag-filter" placeholder="Filter tags…">
+        </div>
+        <div class="cm-type-list cm-em-scrollable-list" id="cm-em-tag-list"></div>
+        <div class="cm-add-row">
+          <input type="text"  id="cm-em-tag-name"  placeholder="New tag…" maxlength="32">
+          <input type="color" id="cm-em-tag-color" value="${nextTagColor()}">
+          <button id="cm-em-tag-add" title="Add tag"><i class="fa-solid fa-plus"></i></button>
+        </div>
+      </div>
+    </div>
+
     <!-- ── Paint Tools Section ── -->
     <div class="cm-em-section" id="cm-em-paint-section">
-      <div class="cm-em-section-header" role="button" tabindex="0">
+      <div class="cm-em-section-header" role="button" tabindex="0" data-collapse-target="cm-em-paint-body">
         <button class="cm-em-section-toggle" data-target="cm-em-paint-body" title="Toggle paint controls">
           <i class="fa-solid fa-chevron-down"></i>
         </button>
@@ -896,6 +928,21 @@ function _importExportTabHTML() {
       </label>
     </div>
 
+    <div class="cm-ie-group">
+      <label class="cm-ie-group-title">
+        <input type="checkbox" class="cm-ie-section-all" data-section="tags" checked>
+        Tags
+      </label>
+      <label class="cm-ie-option">
+        <input type="checkbox" class="cm-ie-check" data-section="tags" data-field="definitions" checked>
+        Tag Definitions
+      </label>
+      <label class="cm-ie-option">
+        <input type="checkbox" class="cm-ie-check" data-section="tags" data-field="cells" checked>
+        Tag Cell Paint
+      </label>
+    </div>
+
     <div class="cm-ie-actions">
       <button id="cm-em-import-scene" class="cm-ie-btn">
         <i class="fa-solid fa-file-import"></i> Import from Scene
@@ -941,6 +988,12 @@ function _bindEvents(panel) {
     this.classList.toggle("active", EP.locationsVisible);
     canvas.scene?.setFlag(MODULE_ID, "explorationGmLocationsVisible", EP.locationsVisible);
   });
+  panel.querySelector("#cm-em-tags-vis")?.addEventListener("click", function() {
+    EP.tagsVisible = !EP.tagsVisible;
+    setTagsVisible(EP.tagsVisible);
+    this.classList.toggle("active", EP.tagsVisible);
+    canvas.scene?.setFlag(MODULE_ID, "explorationGmTagsVisible", EP.tagsVisible);
+  });
 
   // Player overlay visibility toggle
   const playersVisBtn = panel.querySelector("#cm-em-players-vis");
@@ -969,22 +1022,8 @@ function _bindEvents(panel) {
     showInfoPopup(e.currentTarget, _INFO_PANEL["cm-em-panel-info-btn"]);
   });
 
-  // Section collapse toggles
-  panel.querySelectorAll(".cm-em-section-toggle").forEach(btn => {
-    btn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      _toggleSection(panel, btn.dataset.target, btn);
-    });
-  });
-
-  // Clicking anywhere on the section header also toggles
-  panel.querySelectorAll(".cm-em-section-header").forEach(header => {
-    header.addEventListener("click", (e) => {
-      if (e.target.closest(".cm-em-section-toggle")) return;
-      const btn = header.querySelector(".cm-em-section-toggle");
-      if (btn) _toggleSection(panel, btn.dataset.target, btn);
-    });
-  });
+  // Section collapse (state remembered per user — see bindCollapsibleSections)
+  bindCollapsibleSections(panel);
 
   // Zone filter
   panel.querySelector("#cm-em-zone-filter")?.addEventListener("input", (e) => {
@@ -994,6 +1033,41 @@ function _bindEvents(panel) {
   // Location filter
   panel.querySelector("#cm-em-location-filter")?.addEventListener("input", (e) => {
     _applyFilter(panel.querySelector("#cm-em-room-list"), e.target.value);
+  });
+
+  // Tag filter
+  panel.querySelector("#cm-em-tag-filter")?.addEventListener("input", (e) => {
+    _applyFilter(panel.querySelector("#cm-em-tag-list"), e.target.value);
+  });
+
+  // Tag add
+  panel.querySelector("#cm-em-tag-add").addEventListener("click", async () => {
+    const nameEl  = panel.querySelector("#cm-em-tag-name");
+    const colorEl = panel.querySelector("#cm-em-tag-color");
+    const name    = nameEl.value.trim();
+    if (!name) return;
+    if (findTagByName(name)) {
+      ui.notifications.warn(game.i18n.format("CM.Tags.NameTaken", { name }));
+      return;
+    }
+    await createTag(name, colorEl.value);
+    nameEl.value  = "";
+    colorEl.value = nextTagColor();
+    _refreshTags(panel);
+  });
+  panel.querySelector("#cm-em-tag-name").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") panel.querySelector("#cm-em-tag-add").click();
+  });
+
+  // Tag list delegation
+  panel.querySelector("#cm-em-tag-list").addEventListener("click", async (e) => {
+    const row = e.target.closest(".cm-type-row");
+    if (!row) return;
+    if (e.target.closest(".cm-edit-type")) {
+      if (await editTag(row.dataset.id)) { _refreshTags(panel); renderExplorationPaint(); }
+    }
+    else if (e.target.closest(".cm-delete-type")) _deleteTag(panel, row.dataset.id);
+    else _selectPaintEntity(panel, "tag", row.dataset.id);
   });
 
   // Zone add
@@ -1138,7 +1212,7 @@ function _bindEvents(panel) {
 
   // Clear entity
   panel.querySelector("#cm-paint-clear-entity")?.addEventListener("click", async () => {
-    if (!EP.activeId) { ui.notifications.warn("Select a zone or location first."); return; }
+    if (!EP.activeId) { ui.notifications.warn("Select a zone, location or tag first."); return; }
     await clearEntityCells(EP.layerType, EP.activeId);
   });
 
@@ -1146,6 +1220,7 @@ function _bindEvents(panel) {
   panel.querySelector("#cm-paint-clear-layer")?.addEventListener("click", () => {
     const zoneChecked = EP.layerType === "zone" ? "checked" : "";
     const locChecked  = EP.layerType === "location" ? "checked" : "";
+    const tagChecked  = EP.layerType === "tag" ? "checked" : "";
     new Dialog({
       title: "Clear Paint Layer",
       content: `
@@ -1154,6 +1229,7 @@ function _bindEvents(panel) {
           <div class="cm-clear-layer-checks">
             <label><input type="checkbox" id="cm-clear-zones" ${zoneChecked}> Zones</label>
             <label><input type="checkbox" id="cm-clear-locs" ${locChecked}> Locations</label>
+            <label><input type="checkbox" id="cm-clear-tags" ${tagChecked}> Tags</label>
           </div>
         </div>`,
       buttons: {
@@ -1163,6 +1239,7 @@ function _bindEvents(panel) {
             const types = [];
             if (html[0].querySelector("#cm-clear-zones")?.checked) types.push("zone");
             if (html[0].querySelector("#cm-clear-locs")?.checked)  types.push("location");
+            if (html[0].querySelector("#cm-clear-tags")?.checked)  types.push("tag");
             if (types.length) clearLayerCells(types);
           },
         },
@@ -1185,17 +1262,9 @@ function _selectPaintEntity(panel, layerType, id) {
   }
   _refreshZones(panel);
   _refreshRooms(panel);
+  _refreshTags(panel);
 }
 
-
-// ── Section collapse ───────────────────────────────────────────────────────────
-
-function _toggleSection(panel, targetId, btn) {
-  const body = panel.querySelector(`#${targetId}`);
-  if (!body) return;
-  const isCollapsed = body.classList.toggle("cm-em-collapsed");
-  btn.classList.toggle("cm-em-collapsed", isCollapsed);
-}
 
 // ── Filter helper ──────────────────────────────────────────────────────────────
 
@@ -1213,6 +1282,52 @@ function _applyFilter(listEl, query) {
 function _refreshAll(panel) {
   _refreshZones(panel);
   _refreshRooms(panel);
+  _refreshTags(panel);
+}
+
+/** Re-render the Exploration Manager's tag list if the panel is open. */
+export function refreshExplorationTagList() {
+  const panel = document.getElementById("cm-exploration-manager");
+  if (panel) _refreshTags(panel);
+}
+
+function _refreshTags(panel) {
+  const tags    = Object.values(getTagTypes()).sort((a, b) => a.name.localeCompare(b.name));
+  const list    = panel.querySelector("#cm-em-tag-list");
+  const countEl = panel.querySelector("#cm-em-tag-count");
+  if (!list) return;
+  if (countEl) countEl.textContent = tags.length;
+
+  list.innerHTML = tags.length
+    ? tags.map(t => `
+        <div class="cm-type-row${EP.activeId === t.id && EP.layerType === "tag" ? " selected" : ""}" data-id="${escHtml(t.id)}" data-name="${escHtml(t.name)}">
+          <span class="cm-type-swatch" style="background:${escHtml(t.color ?? "#888")};"></span>
+          <span class="cm-type-name">${escHtml(t.name)}</span>
+          <button class="cm-edit-type"   title="Edit tag"><i class="fa-solid fa-pen"></i></button>
+          <button class="cm-delete-type" title="Delete tag"><i class="fa-solid fa-trash"></i></button>
+        </div>`).join("")
+    : `<div class="cm-type-empty">No tags yet.</div>`;
+
+  const filter = panel.querySelector("#cm-em-tag-filter")?.value ?? "";
+  if (filter) _applyFilter(list, filter);
+}
+
+async function _deleteTag(panel, id) {
+  const tag = getTagTypes()[id];
+  if (!tag) return;
+  const confirmed = await foundry.applications.api.DialogV2.confirm({
+    window:  { title: game.i18n.localize("CM.Tags.DeleteTitle") },
+    content: `<p>${game.i18n.format("CM.Tags.DeleteConfirm", { name: escHtml(tag.name) })}</p>`,
+    rejectClose: false,
+  });
+  if (!confirmed) return;
+  // Clear this level's live paint first so the painter doesn't re-save it,
+  // then strip the definition + every other level's cells.
+  await clearEntityCells("tag", id);
+  await deleteTag(id);
+  if (EP.activeId === id) EP.activeId = null;
+  _refreshTags(panel);
+  renderExplorationPaint();
 }
 
 function _refreshZones(panel) {
@@ -1798,6 +1913,8 @@ function _buildExportData(sel) {
   if (sel.zones?.cells)       data.zoneCells = canvas.scene?.getFlag(MODULE_ID, "zoneCells") ?? {};
   if (sel.rooms?.definitions) data.rooms     = getRooms();
   if (sel.rooms?.cells)       data.roomCells = canvas.scene?.getFlag(MODULE_ID, "roomCells") ?? {};
+  if (sel.tags?.definitions)  data.tagTypes  = getTagTypes();
+  if (sel.tags?.cells)        data.explorationTagCells = canvas.scene?.getFlag(MODULE_ID, "explorationTagCells") ?? "{}";
   return data;
 }
 
@@ -1808,6 +1925,18 @@ async function _applyImport(data, panel) {
   if (sel.zones?.cells && data.zoneCells)       await _setFlag("zoneCells", data.zoneCells);
   if (sel.rooms?.definitions && data.rooms)     await _saveRooms(data.rooms);
   if (sel.rooms?.cells && data.roomCells)       await _setFlag("roomCells", data.roomCells);
+  // Tag definitions merge by id (ids are kept so imported tag paint still
+  // resolves); tag paint replaces this scene's tag layer on every level.
+  if (sel.tags?.definitions && data.tagTypes) {
+    const update = {};
+    for (const [id, t] of Object.entries(data.tagTypes)) update[`flags.${MODULE_ID}.tagTypes.${id}`] = t;
+    if (Object.keys(update).length) await canvas.scene.update(update);
+  }
+  if (sel.tags?.cells && data.explorationTagCells) {
+    const str = typeof data.explorationTagCells === "string"
+      ? data.explorationTagCells : JSON.stringify(data.explorationTagCells);
+    await _setFlag("explorationTagCells", str);
+  }
   _refreshAll(panel);
 }
 
@@ -1832,6 +1961,8 @@ async function _importFromScene(panel) {
             zoneCells: scene.getFlag(MODULE_ID, "zoneCells") ?? {},
             rooms:     scene.getFlag(MODULE_ID, "rooms")     ?? {},
             roomCells: scene.getFlag(MODULE_ID, "roomCells") ?? {},
+            tagTypes:  scene.getFlag(MODULE_ID, "tagTypes")  ?? {},
+            explorationTagCells: scene.getFlag(MODULE_ID, "explorationTagCells") ?? "{}",
           }, panel);
         },
       },

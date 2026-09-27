@@ -300,17 +300,57 @@
 }
 .cm-lv-add-tag-btn:hover { color: var(--cm-accent-green); background: rgba(74,124,78,0.15); }
 
-.cm-lv-tag-input {
-  flex: 1;
-  min-width: 60px;
-  background: var(--cm-bg-well);
-  border: 1px solid var(--cm-edge-4a7c4e);
-  border-radius: 3px;
-  color: var(--cm-text);
-  font-size: 11px;
-  padding: 2px 6px;
-  font-family: var(--font-primary, sans-serif);
-  outline: none;
+/* ── Overland hex header grid ──
+   Row 1: title | status.  Row 2: title | terrain + region.
+   Row 3: tag badges spanning the full width, right-aligned. */
+.cm-lv-hex-header--grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "title  status"
+    "title  meta"
+    "tags   tags";
+  column-gap: 10px;
+  row-gap: 4px;
+  align-items: center;
+}
+.cm-lv-grid-title  { grid-area: title; min-width: 0; }
+.cm-lv-hex-header--grid .cm-lv-grid-status { grid-area: status; width: 155px; justify-self: end; }
+.cm-lv-hex-header--grid .cm-lv-grid-meta   { grid-area: meta; width: auto; justify-self: end; }
+.cm-lv-grid-meta .cm-lv-meta-name { max-width: 110px; }
+.cm-lv-meta-gap    { margin-left: 8px; }
+
+/* Tags row: button far right, badges stack leftward and wrap */
+.cm-lv-grid-tags {
+  grid-area: tags;
+  margin-top: 0;
+  flex-direction: row-reverse;
+  align-items: flex-start;
+  min-width: 0;
+}
+.cm-lv-grid-tags .cm-lv-tags-list {
+  display: flex;
+  flex-direction: row-reverse;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 4px;
+  white-space: normal;
+  overflow: visible;
+}
+.cm-lv-grid-tags .cm-lv-add-tag-btn { margin-top: 2px; }
+
+.cm-lv-tag-badge {
+  display: inline-flex;
+  align-items: center;
+  font-size: 10px;
+  line-height: 1;
+  padding: 2px 7px;
+  border-radius: 9px;
+  border: 1px solid var(--cm-tag-color);
+  background: color-mix(in srgb, var(--cm-tag-color) 22%, transparent);
+  color: var(--cm-text-strong);
+  white-space: nowrap;
+  cursor: default;
 }
 
 /* ── Meta column (right of hex header) ── */

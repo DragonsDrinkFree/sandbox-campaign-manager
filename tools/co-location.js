@@ -6,6 +6,7 @@ import { CO } from "./co-state.js";
 import {
   MODULE_ID, getMapConfig, getResolvedConfig, getTerrainAtOffset, getRegionAtOffset,
   getHexData, setHexData, addHexNote, getMapStatusOptions, getDefaultStatusId, getHexStatusForParty,
+  getHexTagIds, setHexTagIds, getTagTypes,
 } from "./map-manager.js";
 import { getCurrentLevelCells } from "./exploration-painter.js";
 import { escHtml, escAttr, safeFromUuid, enterToSave, parsePdfPages, pdfViewerUrl, pdfFileUrl } from "./utils.js";
@@ -57,33 +58,29 @@ function _locationTabHTML() {
       </div>
 
       <!-- Hex header -->
-      <div class="cm-lv-hex-header">
-        <div class="cm-lv-hex-primary">
-          <div class="cm-lv-hex-title">
-            <button class="cm-lv-hexlink-btn" id="cm-co-lv-hexlink" title="Link hex journal page">
-              <i class="fa-solid fa-link"></i>
-            </button>
-            <span id="cm-co-lv-hexname" class="cm-lv-hexname cm-lv-hexname-unknown">Unknown</span>
-          </div>
-          <div class="cm-lv-tags-area" id="cm-co-lv-tags-area" style="display:none">
-            <span class="cm-lv-tags-list" id="cm-co-lv-tags"></span>
-            <button class="cm-lv-add-tag-btn" id="cm-co-lv-add-tag-btn" title="Add tag to hex">
-              <i class="fa-solid fa-tag"></i>
-            </button>
-          </div>
+      <!-- Grid: title | status  /  title | terrain + region  /  tags (full width, right-aligned) -->
+      <div class="cm-lv-hex-header cm-lv-hex-header--grid">
+        <div class="cm-lv-hex-title cm-lv-grid-title">
+          <button class="cm-lv-hexlink-btn" id="cm-co-lv-hexlink" title="Link hex journal page">
+            <i class="fa-solid fa-link"></i>
+          </button>
+          <span id="cm-co-lv-hexname" class="cm-lv-hexname cm-lv-hexname-unknown">Unknown</span>
         </div>
-        <div class="cm-lv-hex-meta">
-          <select class="cm-lv-status-select" id="cm-co-lv-status"></select>
-          <div class="cm-lv-meta-row">
-            <span class="cm-lv-meta-swatch" id="cm-co-lv-terrain-swatch" style="display:none"></span>
-            <span class="cm-lv-meta-label">Terrain</span>
-            <span class="cm-lv-meta-name" id="cm-co-lv-terrain-name">—</span>
-          </div>
-          <div class="cm-lv-meta-row">
-            <span class="cm-lv-meta-swatch" id="cm-co-lv-region-swatch" style="display:none"></span>
-            <span class="cm-lv-meta-label">Region</span>
-            <span class="cm-lv-meta-name" id="cm-co-lv-region-name">—</span>
-          </div>
+        <select class="cm-lv-status-select cm-lv-grid-status" id="cm-co-lv-status"></select>
+        <div class="cm-lv-meta-row cm-lv-grid-meta">
+          <span class="cm-lv-meta-swatch" id="cm-co-lv-terrain-swatch" style="display:none"></span>
+          <span class="cm-lv-meta-label">Terrain</span>
+          <span class="cm-lv-meta-name" id="cm-co-lv-terrain-name">—</span>
+          <span class="cm-lv-meta-swatch cm-lv-meta-gap" id="cm-co-lv-region-swatch" style="display:none"></span>
+          <span class="cm-lv-meta-label">Region</span>
+          <span class="cm-lv-meta-name" id="cm-co-lv-region-name">—</span>
+        </div>
+        <!-- row-reverse: the button sits far right and badges stack leftward -->
+        <div class="cm-lv-tags-area cm-lv-grid-tags" id="cm-co-lv-tags-area" style="display:none">
+          <button class="cm-lv-add-tag-btn" id="cm-co-lv-add-tag-btn" title="Apply a tag to this hex">
+            <i class="fa-solid fa-tag"></i>
+          </button>
+          <span class="cm-lv-tags-list" id="cm-co-lv-tags"></span>
         </div>
       </div>
 
@@ -243,33 +240,12 @@ function _bindLocEvents(panel) {
     _locShowHexPickerDialog(CO.loc.currentHex.i, CO.loc.currentHex.j);
   });
 
-  // Add tag
-  panel.querySelector("#cm-co-lv-add-tag-btn").addEventListener("click", () => {
+  // Apply an existing tag (search/filter popup). Tags are created in the Map Manager.
+  panel.querySelector("#cm-co-lv-add-tag-btn").addEventListener("click", (e) => {
     if (!CO.loc.currentHex) return;
-    const area = panel.querySelector("#cm-co-lv-tags-area");
-    if (area.querySelector(".cm-lv-tag-input")) return;
-    const input = document.createElement("input");
-    input.type        = "text";
-    input.className   = "cm-lv-tag-input";
-    input.placeholder = "New tag…";
-    area.appendChild(input);
-    input.focus();
-    let saved = false;
-    const save = async () => {
-      if (saved) return; saved = true;
-      const tag = input.value.trim(); input.remove();
-      if (tag && CO.loc.currentHex) {
-        const { i, j } = CO.loc.currentHex;
-        const existing  = getHexData(i, j).tags ?? [];
-        if (!existing.includes(tag)) await setHexData(i, j, { tags: [...existing, tag] });
-      }
-      _locRefreshDisplay();
-    };
-    input.addEventListener("keydown", (e) => {
-      if (e.key === "Enter")  { e.preventDefault(); save(); }
-      if (e.key === "Escape") { saved = true; input.remove(); _locRefreshDisplay(); }
-    });
-    input.addEventListener("blur", save);
+    if (document.getElementById("cm-co-lv-picker")?.dataset.kind === "tag") { locCloseHexPicker(); return; }
+    const { i, j } = CO.loc.currentHex;
+    _locShowTagPicker(e.currentTarget, i, j);
   });
 
   // Journal open
@@ -342,8 +318,17 @@ function _locRefreshDisplay() {
   // Tags
   const tagsArea = panel.querySelector("#cm-co-lv-tags-area");
   tagsArea.style.display = "";
-  panel.querySelector("#cm-co-lv-tags").textContent =
-    resolved.tags?.length ? resolved.tags.join("  ·  ") : "";
+  // One colored badge per tag; the tooltip lists where it comes from.
+  const tagSources = new Map();
+  for (const t of resolved.tagsWithSource ?? []) {
+    const entry = tagSources.get(t.id) ?? { ...t, from: [] };
+    entry.from.push(t.from);
+    tagSources.set(t.id, entry);
+  }
+  panel.querySelector("#cm-co-lv-tags").innerHTML = [...tagSources.values()].map(t =>
+    `<span class="cm-lv-tag-badge" style="--cm-tag-color:${escAttr(t.color ?? "#888")}"
+       title="${escAttr(`${t.tag} — from ${t.from.join(", ")}`)}">${escHtml(t.tag)}</span>`
+  ).join("");
 
   // Terrain
   const tName   = panel.querySelector("#cm-co-lv-terrain-name");
@@ -1839,6 +1824,86 @@ function _locShowPagePicker({
 
   const onOutside = (e) => {
     if (!popup.contains(e.target) && !linkBtn?.contains(e.target)) locCloseHexPicker();
+  };
+  popup._cmCleanup = () => document.removeEventListener("mousedown", onOutside, true);
+  setTimeout(() => { if (popup.isConnected) document.addEventListener("mousedown", onOutside, true); }, 0);
+}
+
+/**
+ * Body-mounted search/filter list of the scene's tag definitions. Picking one
+ * adds it to the hex's painted tag set. Tags already on the hex are omitted;
+ * new tags are created in the Map Manager, not here.
+ */
+function _locShowTagPicker(anchorEl, i, j) {
+  locCloseHexPicker();
+  const onHex = new Set(getHexTagIds(i, j));
+  const all   = Object.values(getTagTypes()).sort((a, b) => a.name.localeCompare(b.name));
+  const tags  = all.filter(t => !onHex.has(t.id));
+
+  const popup = document.createElement("div");
+  popup.id           = "cm-co-lv-picker";
+  popup.className    = "cm-lv-picker-popup";
+  popup.dataset.kind = "tag";
+
+  const emptyMsg = !all.length
+    ? "No tags defined. Create tags in the Map Manager."
+    : "Every tag is already on this hex.";
+  const itemsHtml = tags.length
+    ? tags.map(t =>
+        `<div class="cm-lv-picker-item" data-id="${escAttr(t.id)}" data-name="${escAttr(t.name)}">
+           <span class="cm-tag-swatch" style="background:${escAttr(t.color ?? "#888")}"></span>
+           <span>${escHtml(t.name)}</span>
+         </div>`
+      ).join("")
+    : `<p class="cm-lv-picker-empty">${escHtml(emptyMsg)}</p>`;
+
+  popup.innerHTML = `
+    <div class="cm-lv-picker-search-row">
+      <i class="fa-solid fa-magnifying-glass cm-lv-picker-search-icon"></i>
+      <input class="cm-lv-picker-search" placeholder="Search tags…" type="text" autocomplete="off">
+    </div>
+    <div class="cm-lv-picker-list">${itemsHtml}</div>`;
+
+  const rect = anchorRect(anchorEl, { left: 100, bottom: 100 });
+  popup.style.left = `${rect.left}px`;
+  popup.style.top  = `${rect.bottom + 6}px`;
+  document.body.appendChild(popup);
+
+  const searchInput = popup.querySelector(".cm-lv-picker-search");
+  const listEl      = popup.querySelector(".cm-lv-picker-list");
+
+  const apply = async (id) => {
+    locCloseHexPicker();
+    const existing = getHexTagIds(i, j);
+    if (id && !existing.includes(id)) await setHexTagIds(i, j, [...existing, id]);
+    _locRefreshDisplay();
+  };
+
+  searchInput.addEventListener("input", () => {
+    if (!tags.length) return;
+    const q = searchInput.value.trim().toLowerCase();
+    const items = [...listEl.querySelectorAll(".cm-lv-picker-item")];
+    items.forEach(item => { item.style.display = item.dataset.name.toLowerCase().includes(q) ? "" : "none"; });
+    let emptyEl = listEl.querySelector(".cm-lv-picker-empty");
+    if (!emptyEl) { emptyEl = document.createElement("p"); emptyEl.className = "cm-lv-picker-empty"; emptyEl.textContent = "No matches."; listEl.appendChild(emptyEl); }
+    emptyEl.style.display = items.some(item => item.style.display !== "none") ? "none" : "";
+  });
+  searchInput.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { locCloseHexPicker(); e.stopPropagation(); }
+    if (e.key === "Enter") {
+      const first = listEl.querySelector(".cm-lv-picker-item:not([style*='none'])");
+      if (first) apply(first.dataset.id);
+    }
+  });
+  searchInput.focus();
+
+  listEl.addEventListener("click", (e) => {
+    const item = e.target.closest(".cm-lv-picker-item");
+    if (item) apply(item.dataset.id);
+  });
+
+  const onOutside = (e) => {
+    if (!popup.contains(e.target) && !anchorEl?.contains(e.target)) locCloseHexPicker();
   };
   popup._cmCleanup = () => document.removeEventListener("mousedown", onOutside, true);
   setTimeout(() => { if (popup.isConnected) document.addEventListener("mousedown", onOutside, true); }, 0);

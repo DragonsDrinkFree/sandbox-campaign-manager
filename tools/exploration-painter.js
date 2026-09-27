@@ -3,20 +3,23 @@
    Freeform cell-based paint system for Zones and Locations.
 
    Architecture:
-   • Two PIXI.Graphics layers: one for zones, one for locations.
+   • Three PIXI.Graphics layers: zones, locations and tags.
    • Paint state stored as level-aware cell maps in scene flags:
        explorationZoneCells     { [levelKey]: { "cx,cy": "zoneId" } }
        explorationLocationCells { [levelKey]: { "cx,cy": "locId"  } }
+       explorationTagCells      { [levelKey]: { "cx,cy": ["tagId", …] } }
      where levelKey is canvas.level?.id or "__base__" for scenes without levels.
      Legacy flat format { "cx,cy": "zoneId" } is auto-migrated to __base__ on load.
    • Local in-memory state (EP.localZoneCells / EP.localLocationCells) mirrors only
      the CURRENT level's cells; saved to server on mouseUp (debounced).
    • Flow-around: cells can only belong to one zone (or one location)
      at a time; overwrite flag bypasses this restriction.
-   • Zones and locations are independent layers and may overlap.
+   • Tags stack: a cell holds any number of tags, so tag fields may
+     overlap each other freely (overwrite does not apply).
+   • Zones, locations and tags are independent layers and may overlap.
    ============================================================ */
 
-import { MODULE_ID } from "./map-manager.js";
+import { MODULE_ID, getTagTypes } from "./map-manager.js";
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -37,19 +40,21 @@ export const EP = {
   // PIXI objects
   zonesGfx:     null,   // PIXI.Graphics — zone fills
   locationsGfx: null,   // PIXI.Graphics — location fills
+  tagsGfx:      null,   // PIXI.Graphics — tag fields (may overlap)
   cursorGfx:    null,   // PIXI.Graphics — brush preview / shape ghost
 
   // Visibility
   zonesVisible:     true,
   locationsVisible: true,
+  tagsVisible:      true,
 
   // Current level (canvas.level?.id or LEVEL_BASE for scenes without levels)
   currentLevel: LEVEL_BASE,
 
   // Tool state
   active:     false,
-  layerType:  "zone",       // "zone" | "location"
-  activeId:   null,         // which zone or location is being painted
+  layerType:  "zone",       // "zone" | "location" | "tag"
+  activeId:   null,         // which zone, location or tag is being painted
   tool:       "brush",      // "brush" | "rect" | "circ-center" | "circ-corner"
   brushShape: "round",      // "round" | "square"
   brushSize:  40,           // brush diameter in canvas pixels
@@ -65,6 +70,7 @@ export const EP = {
   // Local cell maps for the CURRENT level only (instant; flushed to server on save)
   localZoneCells:     {},   // { "cx,cy": zoneId }
   localLocationCells: {},   // { "cx,cy": locId  }
+  localTagCells:      {},   // { "cx,cy": [tagId, …] }
 
   // Save state
   _saveTimer: null,
@@ -74,6 +80,7 @@ export const EP = {
   // haven't changed (painting zones shouldn't rebroadcast the locations map).
   _lastSentZone: null,
   _lastSentLoc:  null,
+  _lastSentTag:  null,
 
   // Stored DOM handlers + the view element they were bound to, for cleanup
   _paintHandlers: null,   // { onDown, onMove, onUp, onLeave }
@@ -168,6 +175,10 @@ export function initExplorationPainter() {
     EP.locationsGfx = new PIXI.Graphics();
     layer.addChild(EP.locationsGfx);
   }
+  if (!EP.tagsGfx) {
+    EP.tagsGfx = new PIXI.Graphics();
+    layer.addChild(EP.tagsGfx);
+  }
   if (!EP.cursorGfx) {
     EP.cursorGfx = new PIXI.Graphics();
     EP.cursorGfx.visible = false;
@@ -178,9 +189,11 @@ export function initExplorationPainter() {
   EP.currentLevel = _currentLevelKey();
   EP.localZoneCells     = _extractLevelCells(_readFlagMap("explorationZoneCells"),     EP.currentLevel);
   EP.localLocationCells = _extractLevelCells(_readFlagMap("explorationLocationCells"), EP.currentLevel);
-  // New scene/level context — force the next flush to send both flags fresh.
+  EP.localTagCells      = _extractLevelCells(_readFlagMap("explorationTagCells"),      EP.currentLevel);
+  // New scene/level context — force the next flush to send every flag fresh.
   EP._lastSentZone = null;
   EP._lastSentLoc  = null;
+  EP._lastSentTag  = null;
 
   refreshPaintVisibility();
 }
@@ -189,7 +202,7 @@ export function destroyExplorationPainter() {
   deactivatePainting();
   clearTimeout(EP._saveTimer);   // cancel any pending save to prevent stale overwrites
   EP._saveTimer = null;
-  for (const key of ["zonesGfx", "locationsGfx", "cursorGfx"]) {
+  for (const key of ["zonesGfx", "locationsGfx", "tagsGfx", "cursorGfx"]) {
     if (EP[key]) { try { EP[key].destroy(); } catch(e) {} EP[key] = null; }
   }
 }
@@ -199,16 +212,18 @@ export function destroyExplorationPainter() {
 export function renderExplorationPaint() {
   _renderLayer(EP.zonesGfx,     EP.localZoneCells,     _getZones());
   _renderLayer(EP.locationsGfx, EP.localLocationCells, _getLocations());
+  _renderLayer(EP.tagsGfx,      EP.localTagCells,      getTagTypes());
 }
 
 function _renderLayer(gfx, cells, entityMap) {
   if (!gfx || gfx.destroyed) return;
   gfx.clear();
 
-  // Group cell keys by entity id so each entity gets one merged fill + outline pass.
+  // Group cell keys by entity id so each entity gets one merged fill + outline
+  // pass. Tag cells hold an array of ids — each tag is drawn as its own field.
   const byId = {};
-  for (const [key, id] of Object.entries(cells)) {
-    (byId[id] ??= []).push(key);
+  for (const [key, val] of Object.entries(cells)) {
+    for (const id of (Array.isArray(val) ? val : [val])) (byId[id] ??= []).push(key);
   }
 
   const half = CELL / 2;
@@ -506,6 +521,7 @@ function _applyFloodFill(pt) {
 
 /** Write cells to the active layer's local map, respecting flow-around rules. */
 function _writeCells(cells) {
+  if (EP.layerType === "tag") { _writeTagCells(cells); return; }
   const localMap = EP.layerType === "zone" ? EP.localZoneCells : EP.localLocationCells;
 
   if (EP.erasing) {
@@ -522,6 +538,30 @@ function _writeCells(cells) {
     // Skip cells already owned by a DIFFERENT entity when overwrite is off
     if (existing && existing !== EP.activeId && !EP.overwrite) continue;
     localMap[key] = EP.activeId;
+  }
+}
+
+/**
+ * Tag layer: tags stack instead of flowing around each other. Painting adds
+ * the active tag to each cell; erasing removes only the active tag when one
+ * is selected, otherwise every tag in the cell.
+ */
+function _writeTagCells(cells) {
+  const localMap = EP.localTagCells;
+  if (EP.erasing) {
+    for (const key of cells) {
+      const ids = localMap[key];
+      if (!ids) continue;
+      const kept = EP.activeId ? ids.filter(id => id !== EP.activeId) : [];
+      if (kept.length) localMap[key] = kept; else delete localMap[key];
+    }
+    return;
+  }
+  if (!EP.activeId) return;
+  for (const key of cells) {
+    const ids = localMap[key];
+    if (!ids) localMap[key] = [EP.activeId];
+    else if (!ids.includes(EP.activeId)) localMap[key] = [...ids, EP.activeId];
   }
 }
 
@@ -655,8 +695,10 @@ async function _flushSave() {
   try {
     const rawZone  = _readFlagMap("explorationZoneCells");
     const rawLoc   = _readFlagMap("explorationLocationCells");
+    const rawTag   = _readFlagMap("explorationTagCells");
     const fullZone = _buildLevelMap(rawZone, EP.currentLevel, foundry.utils.deepClone(EP.localZoneCells));
     const fullLoc  = _buildLevelMap(rawLoc,  EP.currentLevel, foundry.utils.deepClone(EP.localLocationCells));
+    const fullTag  = _buildLevelMap(rawTag,  EP.currentLevel, foundry.utils.deepClone(EP.localTagCells));
 
     // Serialize as JSON strings so Foundry's diff engine replaces flag values
     // atomically rather than deep-merging them.  String primitives are never
@@ -665,14 +707,17 @@ async function _flushSave() {
     // send — painting zones must not rebroadcast the whole locations map.
     const zoneStr = JSON.stringify(fullZone);
     const locStr  = JSON.stringify(fullLoc);
+    const tagStr  = JSON.stringify(fullTag);
     const update  = {};
     if (zoneStr !== EP._lastSentZone) update[`flags.${MODULE_ID}.explorationZoneCells`]     = zoneStr;
     if (locStr  !== EP._lastSentLoc)  update[`flags.${MODULE_ID}.explorationLocationCells`] = locStr;
+    if (tagStr  !== EP._lastSentTag)  update[`flags.${MODULE_ID}.explorationTagCells`]      = tagStr;
 
     if (Object.keys(update).length) {
       await canvas.scene.update(update);
       EP._lastSentZone = zoneStr;
       EP._lastSentLoc  = locStr;
+      EP._lastSentTag  = tagStr;
     }
 
     _setDirty(false);
@@ -689,10 +734,12 @@ export function reloadExplorationPaintFromFlags() {
   EP._saveTimer = null;
   EP.localZoneCells     = _extractLevelCells(_readFlagMap("explorationZoneCells"),     EP.currentLevel);
   EP.localLocationCells = _extractLevelCells(_readFlagMap("explorationLocationCells"), EP.currentLevel);
+  EP.localTagCells      = _extractLevelCells(_readFlagMap("explorationTagCells"),      EP.currentLevel);
   // External update replaced the flags — invalidate the skip-cache so the next
   // flush re-sends rather than comparing against a stale snapshot.
   EP._lastSentZone = null;
   EP._lastSentLoc  = null;
+  EP._lastSentTag  = null;
   _setDirty(false);
   renderExplorationPaint();
 }
@@ -709,9 +756,9 @@ export function getCurrentLevelCells(flagKey) {
 }
 
 /**
- * Resolve the zone and location IDs painted at a world-space point on the
- * currently active level.  Returns `{ zoneId, roomId }` with either field
- * null if no paint cell is present.
+ * Resolve the zone, location and tag IDs painted at a world-space point on the
+ * currently active level.  Returns `{ zoneId, roomId, tagIds }` with zoneId /
+ * roomId null and tagIds empty when no paint cell is present.
  */
 export function getEntityAtPoint(x, y) {
   const cx = _cellSnap(x);
@@ -719,7 +766,9 @@ export function getEntityAtPoint(x, y) {
   const key = _cellKey(cx, cy);
   const zoneMap = getCurrentLevelCells("explorationZoneCells");
   const roomMap = getCurrentLevelCells("explorationLocationCells");
-  return { zoneId: zoneMap[key] ?? null, roomId: roomMap[key] ?? null };
+  const tagMap  = getCurrentLevelCells("explorationTagCells");
+  const tagIds  = Array.isArray(tagMap[key]) ? tagMap[key] : [];
+  return { zoneId: zoneMap[key] ?? null, roomId: roomMap[key] ?? null, tagIds };
 }
 
 
@@ -735,11 +784,18 @@ export function refreshPaintVisibility() {
   if (game.user.isGM) {
     EP.zonesGfx.visible     = EP.zonesVisible;
     EP.locationsGfx.visible = EP.locationsVisible;
+    if (EP.tagsGfx) EP.tagsGfx.visible = EP.tagsVisible;
   } else {
     const show = canvas.scene?.getFlag(MODULE_ID, "explorationPaintVisibleToPlayers") ?? false;
     EP.zonesGfx.visible     = show;
     EP.locationsGfx.visible = show;
+    if (EP.tagsGfx) EP.tagsGfx.visible = show;
   }
+}
+
+export function setTagsVisible(v) {
+  EP.tagsVisible = v;
+  if (game.user.isGM && EP.tagsGfx) EP.tagsGfx.visible = v;
 }
 
 export function setZonesVisible(v) {
@@ -757,16 +813,27 @@ export function restoreGmVisibility() {
   if (!game.user.isGM) return;
   EP.zonesVisible     = canvas.scene?.getFlag(MODULE_ID, "explorationGmZonesVisible")     ?? true;
   EP.locationsVisible = canvas.scene?.getFlag(MODULE_ID, "explorationGmLocationsVisible") ?? true;
+  EP.tagsVisible      = canvas.scene?.getFlag(MODULE_ID, "explorationGmTagsVisible")      ?? true;
   if (EP.zonesGfx)     EP.zonesGfx.visible     = EP.zonesVisible;
   if (EP.locationsGfx) EP.locationsGfx.visible = EP.locationsVisible;
+  if (EP.tagsGfx)      EP.tagsGfx.visible      = EP.tagsVisible;
 }
 
 // ── Clear ─────────────────────────────────────────────────────────────────────
 
 export async function clearEntityCells(layerType, id) {
-  const localMap = layerType === "zone" ? EP.localZoneCells : EP.localLocationCells;
-  const toDelete = Object.keys(localMap).filter(k => localMap[k] === id);
-  for (const k of toDelete) delete localMap[k];
+  if (layerType === "tag") {
+    const localMap = EP.localTagCells;
+    for (const [k, ids] of Object.entries(localMap)) {
+      if (!ids.includes(id)) continue;
+      const kept = ids.filter(x => x !== id);
+      if (kept.length) localMap[k] = kept; else delete localMap[k];
+    }
+  } else {
+    const localMap = layerType === "zone" ? EP.localZoneCells : EP.localLocationCells;
+    const toDelete = Object.keys(localMap).filter(k => localMap[k] === id);
+    for (const k of toDelete) delete localMap[k];
+  }
   clearTimeout(EP._saveTimer);
   EP._saveTimer = null;
   await _flushSave();
@@ -777,6 +844,7 @@ export async function clearLayerCells(layerTypes) {
   const types = Array.isArray(layerTypes) ? layerTypes : [layerTypes];
   if (types.includes("zone"))     EP.localZoneCells     = {};
   if (types.includes("location")) EP.localLocationCells = {};
+  if (types.includes("tag"))      EP.localTagCells      = {};
   clearTimeout(EP._saveTimer);
   EP._saveTimer = null;
   await _flushSave();

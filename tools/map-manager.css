@@ -189,6 +189,38 @@
   border-bottom: 1px solid var(--cm-border-faint);
 }
 
+/* Collapsible section headers (Terrain Types / Regions / Tags) —
+   toggled by bindCollapsibleSections in utils.js */
+.cm-section-label--collapsible {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  user-select: none;
+}
+.cm-section-label--collapsible:hover { color: var(--cm-text-muted); }
+.cm-section-label-text { flex: 1; }
+.cm-section-chevron {
+  font-size: 8px;
+  width: 10px;
+  transition: transform 0.12s;
+}
+.cm-section-label--collapsible.cm-collapsed .cm-section-chevron { transform: rotate(-90deg); }
+.cm-section-count {
+  font-size: 10px;
+  font-weight: normal;
+  letter-spacing: 0;
+  color: var(--cm-text-faint);
+  background: var(--cm-bg-raised);
+  border: 1px solid var(--cm-border);
+  border-radius: 8px;
+  padding: 0 5px;
+  min-width: 18px;
+  text-align: center;
+  line-height: 14px;
+}
+.cm-section-body.cm-collapsed { display: none; }
+
 /* ── Fog status paint dropdown ── */
 .cm-fog-status-paint-row {
   padding: 4px 12px 6px;
@@ -485,6 +517,15 @@
   border-radius: 2px;
   border: 1px solid rgba(255, 255, 255, 0.15);
   flex-shrink: 0;
+}
+
+/* Tags row in the hover tooltip — one inline swatch + name per tag */
+.cm-tip-tags { gap: 8px; }
+.cm-tip-tags > i { font-size: 10px; color: var(--cm-text-faint); }
+.cm-tip-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 
 /* ── Hex Preview Panel ── */
@@ -1909,6 +1950,23 @@
   border-color: var(--cm-border-strong);
   color: var(--cm-text-fainter);
   font-style: italic;
+}
+
+/* Tag color dot inside a chip */
+.cm-tag-swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  flex-shrink: 0;
+}
+
+/* Placeholder body of the tag edit window's Mechanics section */
+.cm-tag-mechanics-empty {
+  font-size: 12px;
+  font-style: italic;
+  color: var(--cm-text-fainter);
+  padding: 6px 0 4px;
 }
 
 .cm-tag-remove {

@@ -4,6 +4,47 @@
    ============================================================ */
 
 import { getUiScale, toPanelSpace } from "./ui-scale.js";
+import { MODULE_ID } from "./const.js";
+
+// ── Collapsible panel sections ───────────────────────────────────────────────
+
+/**
+ * Wire collapsible sections inside `root`. Each header carries
+ * `data-collapse-target="<bodyId>"`; clicking it toggles `cm-collapsed` on the
+ * header and on the element with that id. Collapsed state is remembered per
+ * user (client setting "collapsedPanelSections"), keyed by body id, so body
+ * ids must be unique across panels.
+ */
+export function bindCollapsibleSections(root) {
+  const _read = () => {
+    try { return game.settings.get(MODULE_ID, "collapsedPanelSections") ?? {}; } catch { return {}; }
+  };
+  const state = _read();
+  for (const header of root.querySelectorAll("[data-collapse-target]")) {
+    const id   = header.dataset.collapseTarget;
+    const body = root.querySelector(`#${CSS.escape(id)}`);
+    if (!body) continue;
+    const apply = (collapsed) => {
+      body.classList.toggle("cm-collapsed", collapsed);
+      header.classList.toggle("cm-collapsed", collapsed);
+      header.setAttribute("aria-expanded", String(!collapsed));
+    };
+    apply(!!state[id]);
+    const toggle = () => {
+      const collapsed = !body.classList.contains("cm-collapsed");
+      apply(collapsed);
+      const next = { ..._read() };
+      if (collapsed) next[id] = true; else delete next[id];
+      game.settings.set(MODULE_ID, "collapsedPanelSections", next).catch(() => {});
+    };
+    header.addEventListener("click", toggle);
+    header.addEventListener("keydown", (e) => {
+      // Buttons inside the header already turn Enter/Space into a click.
+      if (e.target !== header) return;
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); }
+    });
+  }
+}
 
 // ── HTML escaping ────────────────────────────────────────────────────────────
 

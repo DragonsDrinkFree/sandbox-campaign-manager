@@ -7,7 +7,7 @@
 import { MODULE_ID, DEFAULT_FOG_STATES } from "./map-manager.js";
 import { migrateEncounterArray } from "./encounter-ui.js";
 
-export const CURRENT_SCHEMA_VERSION = 7;
+export const CURRENT_SCHEMA_VERSION = 8;
 
 // ── Migration functions ───────────────────────────────────────────────────────
 // Each function migrates from the previous version to the named version.
@@ -313,6 +313,87 @@ async function _migrate_v7() {
   }
 }
 
+// v7 → v8: tags become scene-level definitions ({ id, name, color, data } in
+// the "tagTypes" flag) that can be painted. Sweep every scene for free-text
+// tag strings on mapConfig / terrainTypes / regions / hexConfigs, create one
+// definition per distinct name (case-insensitive), rewrite Map/Terrain/Region
+// tag lists as definition ids, and move each hex's tags into the painted
+// "tagCells" layer (which is now the hex-level tag set).
+const _V8_TAG_COLORS = [
+  "#cc88ff", "#ff8866", "#66ccaa", "#ffcc44", "#66aaff",
+  "#ff66aa", "#aacc44", "#44cccc", "#dd9966", "#9999ff",
+];
+
+async function _migrate_v8() {
+  const F = `flags.${MODULE_ID}`;
+
+  for (const scene of game.scenes) {
+    const mapConfig    = scene.getFlag(MODULE_ID, "mapConfig");
+    const terrainTypes = scene.getFlag(MODULE_ID, "terrainTypes") ?? {};
+    const regions      = scene.getFlag(MODULE_ID, "regions")      ?? {};
+    const hexConfigs   = scene.getFlag(MODULE_ID, "hexConfigs")   ?? {};
+
+    const tagTypes = { ...(scene.getFlag(MODULE_ID, "tagTypes") ?? {}) };
+    const byName   = new Map(Object.values(tagTypes).map(t => [t.name.toLowerCase(), t.id]));
+    let created    = 0;
+
+    // String → definition id. Strings that are already ids of a definition
+    // (a re-run after partial migration) pass through unchanged.
+    const idFor = (raw) => {
+      if (typeof raw !== "string") return null;
+      if (tagTypes[raw]) return raw;
+      const name = raw.trim();
+      if (!name) return null;
+      const lc = name.toLowerCase();
+      if (byName.has(lc)) return byName.get(lc);
+      const id = foundry.utils.randomID(8);
+      tagTypes[id] = {
+        id, name,
+        color: _V8_TAG_COLORS[Object.keys(tagTypes).length % _V8_TAG_COLORS.length],
+        data: {},
+      };
+      byName.set(lc, id);
+      created++;
+      return id;
+    };
+    const idsFor = (arr) => [...new Set((Array.isArray(arr) ? arr : []).map(idFor).filter(Boolean))];
+
+    const update = {};
+
+    if (Array.isArray(mapConfig?.tags) && mapConfig.tags.length) {
+      update[`${F}.mapConfig.tags`] = idsFor(mapConfig.tags);
+    }
+    for (const [id, t] of Object.entries(terrainTypes)) {
+      if (Array.isArray(t?.data?.tags) && t.data.tags.length) {
+        update[`${F}.terrainTypes.${id}.data.tags`] = idsFor(t.data.tags);
+      }
+    }
+    for (const [id, r] of Object.entries(regions)) {
+      if (Array.isArray(r?.data?.tags) && r.data.tags.length) {
+        update[`${F}.regions.${id}.data.tags`] = idsFor(r.data.tags);
+      }
+    }
+
+    const tagCells = { ...(scene.getFlag(MODULE_ID, "tagCells") ?? {}) };
+    let movedHexes = 0;
+    for (const [key, hex] of Object.entries(hexConfigs)) {
+      if (!hex || !("tags" in hex)) continue;
+      const ids = idsFor(hex.tags);
+      if (ids.length) {
+        tagCells[key] = [...new Set([...(tagCells[key] ?? []), ...ids])];
+        movedHexes++;
+      }
+      update[`${F}.hexConfigs.${key}.-=tags`] = null;
+    }
+    if (movedHexes) update[`${F}.tagCells`] = tagCells;
+    if (created)    update[`${F}.tagTypes`] = tagTypes;
+
+    if (!Object.keys(update).length) continue;
+    await scene.update(update);
+    console.log(`SCM | v8 migration: ${created} tag definition(s) created, ${movedHexes} hex(es) moved to painted tags on scene "${scene.name}"`);
+  }
+}
+
 // ── Runner ────────────────────────────────────────────────────────────────────
 
 export async function runMigrationsIfNeeded() {
@@ -329,6 +410,7 @@ export async function runMigrationsIfNeeded() {
   if (stored < 5) await _migrate_v5();
   if (stored < 6) await _migrate_v6();
   if (stored < 7) await _migrate_v7();
+  if (stored < 8) await _migrate_v8();
 
   await game.settings.set(MODULE_ID, "schemaVersion", CURRENT_SCHEMA_VERSION);
   console.log(`SCM | Migration complete. Schema version: ${CURRENT_SCHEMA_VERSION}`);

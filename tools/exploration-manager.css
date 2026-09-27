@@ -66,7 +66,7 @@
 .cm-em-section-toggle:hover {
   color: var(--cm-text-muted);
 }
-.cm-em-section-toggle.cm-em-collapsed {
+.cm-em-section-header.cm-collapsed .cm-em-section-toggle {
   transform: rotate(-90deg);
 }
 
@@ -97,7 +97,7 @@
 .cm-em-section-body {
   /* visible by default */
 }
-.cm-em-section-body.cm-em-collapsed {
+.cm-em-section-body.cm-collapsed {
   display: none;
 }
 

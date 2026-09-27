@@ -5,6 +5,7 @@
 
 import { MODULE_ID } from "./const.js";
 import { toPanelSpace } from "./ui-scale.js";
+import { escHtml } from "./utils.js";
 
 // Re-exported so existing `import { MODULE_ID } from "./map-manager.js"`
 // callers keep working; the constant itself now lives in const.js to keep
@@ -16,6 +17,7 @@ export { MODULE_ID };
 export const MM = {
   terrainGfx:    null,   // PIXI.Graphics — terrain hex fills
   regionGfx:     null,   // PIXI.Graphics — region border outlines
+  tagGfx:        null,   // PIXI.Graphics — highlight of the selected tag's hexes
   hexConfigGfx:  null,   // PIXI.Container — hex config cog symbols
   fogGfx:        null,   // PIXI.Container — fog of war overlay
   cursorGfx:     null,   // PIXI.Graphics — brush preview
@@ -33,11 +35,13 @@ export const MM = {
 
   activeTerrainId:  null,
   activeRegionId:   null,
+  activeTagId:      null,    // tag being painted; also the only tag drawn on the map
   activeFogStatusId: null,   // fog status id being painted; null = not painting status
 
   erasing:        false,
   eraseTerrain:   true,
   eraseRegion:    true,
+  eraseTags:      true,    // erases only the selected tag when one is selected, else all tags
   eraseHexConfig: true,
 
   configureMode: false,   // "Configure Hex" mode — clicks open hex config dialog
@@ -45,9 +49,11 @@ export const MM = {
   _isPainting:       false,
   _pendingTerrain:   null,
   _pendingRegion:    null,
+  _pendingTags:      null,
   _pendingHexConfig: null,
   _sentTerrain:      null,
   _sentRegion:       null,
+  _sentTags:         null,
   _sentHexConfig:    null,
   _paintHandlers:    null,
 };
@@ -105,6 +111,11 @@ export function getRegions()       { return getSceneFlag("regions",        {}); 
 export function getTerrainCells()  { return getSceneFlag("terrainCells",   {}); }
 export function getRegionCells()   { return getSceneFlag("regionCells",    {}); }
 export function getHexConfigs()    { return getSceneFlag("hexConfigs",     {}); }
+// Tag definitions { [id]: { id, name, color, data } } — shared by overland and
+// exploration scenes. Overland paint lives in tagCells { "i,j": [tagId, …] };
+// this painted layer IS the hex-level tag set (the Configure Hex dialog edits it).
+export function getTagTypes()      { return getSceneFlag("tagTypes",       {}); }
+export function getTagCells()      { return getSceneFlag("tagCells",       {}); }
 export function getSceneSettings() { return getSceneFlag("sceneSettings",  {}); }
 export function cellKey(i, j)      { return `${i},${j}`; }
 
@@ -263,6 +274,10 @@ export function initMapGfx() {
     MM.regionGfx = new PIXI.Graphics();
     layer.addChild(MM.regionGfx);
   }
+  if (!MM.tagGfx) {
+    MM.tagGfx = new PIXI.Graphics();
+    layer.addChild(MM.tagGfx);
+  }
   if (!MM.hexConfigGfx) {
     MM.hexConfigGfx = new PIXI.Container();
     layer.addChild(MM.hexConfigGfx);
@@ -279,6 +294,7 @@ export function destroyMapGfx() {
   // if destroy() throws on a zombie object.
   if (MM.terrainGfx)   { try { MM.terrainGfx.destroy();   } catch(e) {} MM.terrainGfx   = null; }
   if (MM.regionGfx)    { try { MM.regionGfx.destroy();    } catch(e) {} MM.regionGfx    = null; }
+  if (MM.tagGfx)       { try { MM.tagGfx.destroy();       } catch(e) {} MM.tagGfx       = null; }
   if (MM.hexConfigGfx) { try { MM.hexConfigGfx.destroy(); } catch(e) {} MM.hexConfigGfx = null; }
   if (MM.fogGfx)       { try { MM.fogGfx.destroy();       } catch(e) {} MM.fogGfx       = null; }
   if (MM.cursorGfx)    { try { MM.cursorGfx.destroy();    } catch(e) {} MM.cursorGfx    = null; }
@@ -453,6 +469,56 @@ function _drawInsetEdges(gfx, edges, color, lineWidth = REGION_LINE_WIDTH_DEFAUL
   }
 }
 
+// ── Tag overlay ───────────────────────────────────────────────────────────────
+//
+// Several tags can share a hex, so tags are not drawn wholesale: only the tag
+// currently selected in the Map Manager is highlighted (GM painting aid). With
+// no tag selected the layer is empty. cellsOverride → pending snapshot or null.
+
+export function renderTagOverlay(cellsOverride = null) {
+  if (!canvas.scene || !MM.tagGfx || MM.tagGfx.destroyed) return;
+  MM.tagGfx.clear();
+  const tag = MM.activeTagId ? getTagTypes()[MM.activeTagId] : null;
+  if (!tag) return;
+  const cells     = cellsOverride ?? getTagCells();
+  const color     = parseInt((tag.color ?? "#cc88ff").replace("#", ""), 16);
+  const gridShape = canvas.grid.getShape();
+  for (const [key, ids] of Object.entries(cells)) {
+    if (!Array.isArray(ids) || !ids.includes(MM.activeTagId)) continue;
+    const [i, j] = key.split(",").map(Number);
+    _drawFilledCell(MM.tagGfx, i, j, color, gridShape, 0.3);
+  }
+}
+
+/** Tag definitions for the given ids, in order, skipping unknown ids. */
+export function resolveTags(ids) {
+  const types = getTagTypes();
+  return (Array.isArray(ids) ? ids : []).map(id => types[id]).filter(Boolean);
+}
+
+/** Painted (hex-level) tag ids on a hex. */
+export function getHexTagIds(i, j) {
+  const ids = getTagCells()[cellKey(i, j)];
+  return Array.isArray(ids) ? ids : [];
+}
+
+/**
+ * Replace a hex's painted tag set and persist it. Keeps the paint buffers in
+ * sync so an in-progress or later stroke doesn't resurrect the old set.
+ */
+export async function setHexTagIds(i, j, ids) {
+  const key   = cellKey(i, j);
+  const clean = [...new Set((ids ?? []).filter(Boolean))];
+  const cells = { ...(MM._sentTags ?? getTagCells()) };
+  if (clean.length) cells[key] = clean; else delete cells[key];
+  if (MM._sentTags !== null) MM._sentTags = cells;
+  if (MM._pendingTags !== null) {
+    if (clean.length) MM._pendingTags[key] = clean; else delete MM._pendingTags[key];
+  }
+  await setSceneFlag("tagCells", cells, getTagCells());
+  renderTagOverlay();
+}
+
 // ── Hex config cog overlay ────────────────────────────────────────────────────
 // Cog markers removed — hex config data is preserved, just no longer visualised.
 
@@ -474,12 +540,17 @@ export function getResolvedConfig(i, j) {
   const regionCfg = region?.data ?? {};
   const hexCfg    = getHexConfigs()[key] ?? {};
 
-  // Tags: collect from all levels with source labels
+  // Tags: collect tag ids from all levels with source labels. Map/Terrain/Region
+  // configs reference tag definitions by id; the hex level is the painted layer.
+  const tagTypes = getTagTypes();
+  const _tagsFrom = (ids, from) => (Array.isArray(ids) ? ids : [])
+    .filter(id => tagTypes[id])
+    .map(id => ({ tag: tagTypes[id].name, id, color: tagTypes[id].color, from }));
   const tagsWithSource = [
-    ...(mapCfg.tags     ?? []).map(t => ({ tag: t, from: "Map" })),
-    ...(terrainCfg.tags ?? []).map(t => ({ tag: t, from: "Terrain" })),
-    ...(regionCfg.tags  ?? []).map(t => ({ tag: t, from: "Region" })),
-    ...(hexCfg.tags     ?? []).map(t => ({ tag: t, from: "Hex" })),
+    ..._tagsFrom(mapCfg.tags,           "Map"),
+    ..._tagsFrom(terrainCfg.tags,       "Terrain"),
+    ..._tagsFrom(regionCfg.tags,        "Region"),
+    ..._tagsFrom(getTagCells()[key],    "Hex"),
   ];
 
   // Migration helper: old type/frequency fields → new primary/eventType/tableType shape
@@ -540,7 +611,10 @@ export function getResolvedConfig(i, j) {
 
   return {
     hexName:       hexCfg.name || null,
-    tags:          tagsWithSource.map(t => t.tag),
+    // tags: unique names (kept as strings for existing consumers / the API);
+    // tagIds: unique definition ids, for mechanics keyed off tag definitions.
+    tags:          [...new Set(tagsWithSource.map(t => t.tag))],
+    tagIds:        [...new Set(tagsWithSource.map(t => t.id))],
     tagsWithSource,
     primary,
     subtables,
@@ -563,10 +637,13 @@ export function renderCursorPreview(worldX, worldY) {
   const region = !MM.erasing && MM.activeRegionId
     ? getRegions()[MM.activeRegionId] : null;
   const fogStatusActive = !MM.erasing && !!MM.activeFogStatusId;
+  const tag = !MM.erasing && MM.activeTagId
+    ? getTagTypes()[MM.activeTagId] : null;
 
   // Pre-fetch cell data once for erase-hit detection
   const terrainCells = MM.erasing ? (MM._pendingTerrain ?? getTerrainCells()) : null;
   const regionCells  = MM.erasing ? (MM._pendingRegion  ?? getRegionCells())  : null;
+  const tagCells     = MM.erasing ? (MM._pendingTags    ?? getTagCells())     : null;
 
   for (const { i, j } of offsets) {
     const center = canvas.grid.getCenterPoint({ i, j });
@@ -590,11 +667,19 @@ export function renderCursorPreview(worldX, worldY) {
       _drawCursorCell(MM.cursorGfx, center, shape, 0x88aaff, 0x88aaff, 0.3, 1);
     }
 
+    if (tag) {
+      const c = parseInt((tag.color ?? "#cc88ff").replace("#", ""), 16);
+      _drawCursorCell(MM.cursorGfx, center, shape, c, c, 0.25, 2);
+    }
+
     // White overlay on cells that will actually be erased (have data to remove)
     if (MM.erasing) {
       const hasTerrain = MM.eraseTerrain && terrainCells && key in terrainCells;
       const hasRegion  = MM.eraseRegion  && regionCells  && key in regionCells;
-      if (hasTerrain || hasRegion) {
+      const cellTags   = tagCells?.[key];
+      const hasTags    = MM.eraseTags && Array.isArray(cellTags)
+        && (MM.activeTagId ? cellTags.includes(MM.activeTagId) : cellTags.length > 0);
+      if (hasTerrain || hasRegion || hasTags) {
         _drawCursorCell(MM.cursorGfx, center, shape, 0xffffff, 0x000000, 0.3, 0);
       }
     }
@@ -639,12 +724,18 @@ function _updateHoverTooltip(worldX, worldY, screenX, screenY) {
   const offset  = canvas.grid.getOffset({ x: worldX, y: worldY });
   const terrain = getTerrainAtOffset(offset.i, offset.j);
   const region  = getRegionAtOffset(offset.i, offset.j);
-  if (!terrain && !region) { _hideHoverTooltip(); return; }
+  const tags    = resolveTags(getHexTagIds(offset.i, offset.j));
+  if (!terrain && !region && !tags.length) { _hideHoverTooltip(); return; }
 
   const tip = _ensureTooltip();
   let html = "";
   if (terrain) html += `<div class="cm-tip-row"><span class="cm-tip-swatch" style="background:${terrain.color}"></span>${terrain.name}</div>`;
   if (region)  html += `<div class="cm-tip-row"><span class="cm-tip-swatch" style="background:${region.color}"></span>${region.name}</div>`;
+  if (tags.length) {
+    html += `<div class="cm-tip-row cm-tip-tags"><i class="fa-solid fa-tag"></i>${tags.map(t =>
+      `<span class="cm-tip-tag"><span class="cm-tip-swatch" style="background:${t.color}"></span>${escHtml(t.name)}</span>`
+    ).join("")}</div>`;
+  }
   tip.innerHTML      = html;
   // screenX/Y are viewport pixels; the tooltip carries `zoom`, so convert
   // into its own space (see tools/ui-scale.js).
@@ -676,7 +767,7 @@ function _renderInspectCursor(worldX, worldY) {
 }
 
 function _hasActiveBrush() {
-  return MM.erasing || !!MM.activeTerrainId || !!MM.activeRegionId || !!MM.activeFogStatusId;
+  return MM.erasing || !!MM.activeTerrainId || !!MM.activeRegionId || !!MM.activeTagId || !!MM.activeFogStatusId;
 }
 
 // ── Paint engine ──────────────────────────────────────────────────────────────
@@ -780,20 +871,24 @@ export function stopPainting() {
     MM._paintHandlers = null;
   }
 
-  if (MM._pendingTerrain !== null || MM._pendingRegion !== null || MM._pendingHexConfig !== null) {
+  if (MM._pendingTerrain !== null || MM._pendingRegion !== null || MM._pendingTags !== null || MM._pendingHexConfig !== null) {
     clearTimeout(_paintDebounce);
     const terrain   = MM._pendingTerrain;
     const region    = MM._pendingRegion;
+    const tags      = MM._pendingTags;
     const hexConfig = MM._pendingHexConfig;
     MM._pendingTerrain   = null;
     MM._pendingRegion    = null;
+    MM._pendingTags      = null;
     MM._pendingHexConfig = null;
     const prevTerrain   = MM._sentTerrain;
     const prevRegion    = MM._sentRegion;
+    const prevTags      = MM._sentTags;
     const prevHexConfig = MM._sentHexConfig;
     const saves = [];
     if (terrain   !== null) saves.push(setSceneFlag("terrainCells", terrain,   prevTerrain   ?? getTerrainCells()));
     if (region    !== null) saves.push(setSceneFlag("regionCells",  region,    prevRegion    ?? getRegionCells()));
+    if (tags      !== null) saves.push(setSceneFlag("tagCells",     tags,      prevTags      ?? getTagCells()));
     if (hexConfig !== null) saves.push(setSceneFlag("hexConfigs",   hexConfig, prevHexConfig ?? getHexConfigs()));
     Promise.all(saves).finally(() => { MM._isPainting = false; });
   } else {
@@ -801,16 +896,18 @@ export function stopPainting() {
   }
   MM._sentTerrain   = null;
   MM._sentRegion    = null;
+  MM._sentTags      = null;
   MM._sentHexConfig = null;
 }
 
 function _initPendingCells() {
   // Shallow copies: _applyBrush only ever replaces/deletes top-level keys
-  // (hexConfig values are replaced immutably), so untouched entries keep
-  // their references — setSceneFlag's reference diff then emits only the
-  // painted cells instead of the whole map on every 200ms flush.
+  // (hexConfig values and tag arrays are replaced immutably), so untouched
+  // entries keep their references — setSceneFlag's reference diff then emits
+  // only the painted cells instead of the whole map on every 200ms flush.
   if (MM._pendingTerrain   === null) MM._pendingTerrain   = { ...(MM._sentTerrain   ?? getTerrainCells()) };
   if (MM._pendingRegion    === null) MM._pendingRegion    = { ...(MM._sentRegion    ?? getRegionCells()) };
+  if (MM._pendingTags      === null) MM._pendingTags      = { ...(MM._sentTags      ?? getTagCells()) };
   if (MM._pendingHexConfig === null) MM._pendingHexConfig = { ...(MM._sentHexConfig ?? getHexConfigs()) };
 }
 
@@ -828,6 +925,14 @@ function _applyBrush(pos) {
       if (MM.eraseTerrain   && key in MM._pendingTerrain)   { delete MM._pendingTerrain[key];   changed = true; }
       if (MM.eraseRegion    && key in MM._pendingRegion)    { delete MM._pendingRegion[key];    changed = true; }
       if (MM.eraseHexConfig && key in MM._pendingHexConfig) { delete MM._pendingHexConfig[key]; changed = true; }
+      if (MM.eraseTags && Array.isArray(MM._pendingTags[key])) {
+        // With a tag selected only that tag is erased; otherwise every tag goes.
+        const kept = MM.activeTagId ? MM._pendingTags[key].filter(id => id !== MM.activeTagId) : [];
+        if (kept.length !== MM._pendingTags[key].length) {
+          if (kept.length) MM._pendingTags[key] = kept; else delete MM._pendingTags[key];
+          changed = true;
+        }
+      }
     } else {
       if (MM.activeTerrainId) {
         const blocked = MM.hardTerrainBorders
@@ -844,6 +949,14 @@ function _applyBrush(pos) {
           && MM._pendingRegion[key] !== MM.activeRegionId;
         if (!blocked && MM._pendingRegion[key] !== MM.activeRegionId) {
           MM._pendingRegion[key] = MM.activeRegionId;
+          changed = true;
+        }
+      }
+      if (MM.activeTagId) {
+        // Tags stack — painting adds the tag alongside any already on the hex.
+        const existing = MM._pendingTags[key];
+        if (!Array.isArray(existing) || !existing.includes(MM.activeTagId)) {
+          MM._pendingTags[key] = [...(Array.isArray(existing) ? existing : []), MM.activeTagId];
           changed = true;
         }
       }
@@ -865,6 +978,7 @@ function _applyBrush(pos) {
   MM._isPainting = true;
   renderTerrainOverlay(MM._pendingTerrain);
   renderRegionOverlay(MM._pendingRegion);
+  renderTagOverlay(MM._pendingTags);
   if (MM.activeFogStatusId) renderFogOverlay(MM._pendingHexConfig);
 
   clearTimeout(_paintDebounce);
@@ -873,32 +987,38 @@ function _applyBrush(pos) {
 
 export async function flushPaint() {
   clearTimeout(_paintDebounce);
-  if (MM._pendingTerrain === null && MM._pendingRegion === null && MM._pendingHexConfig === null) {
+  if (MM._pendingTerrain === null && MM._pendingRegion === null && MM._pendingTags === null && MM._pendingHexConfig === null) {
     MM._isPainting = false;
     return;
   }
 
   const terrain   = MM._pendingTerrain;
   const region    = MM._pendingRegion;
+  const tags      = MM._pendingTags;
   const hexConfig = MM._pendingHexConfig;
   MM._pendingTerrain   = null;
   MM._pendingRegion    = null;
+  MM._pendingTags      = null;
   MM._pendingHexConfig = null;
 
   const prevTerrain   = MM._sentTerrain;
   const prevRegion    = MM._sentRegion;
+  const prevTags      = MM._sentTags;
   const prevHexConfig = MM._sentHexConfig;
   if (terrain   !== null) MM._sentTerrain   = terrain;
   if (region    !== null) MM._sentRegion    = region;
+  if (tags      !== null) MM._sentTags      = tags;
   if (hexConfig !== null) MM._sentHexConfig = hexConfig;
 
   if (terrain   !== null) renderTerrainOverlay(terrain);
   if (region    !== null) renderRegionOverlay(region);
+  if (tags      !== null) renderTagOverlay(tags);
   if (hexConfig !== null) renderHexConfigOverlay(hexConfig);
 
   await Promise.all([
     terrain   !== null ? setSceneFlag("terrainCells", terrain,   prevTerrain   ?? getTerrainCells()) : Promise.resolve(),
     region    !== null ? setSceneFlag("regionCells",  region,    prevRegion    ?? getRegionCells())  : Promise.resolve(),
+    tags      !== null ? setSceneFlag("tagCells",     tags,      prevTags      ?? getTagCells())     : Promise.resolve(),
     hexConfig !== null ? setSceneFlag("hexConfigs",   hexConfig, prevHexConfig ?? getHexConfigs())   : Promise.resolve(),
   ]);
   MM._isPainting = false;
@@ -1104,6 +1224,7 @@ function _fogHexPath(gfx, i, j, shape) {
 export function renderAllOverlays() {
   renderTerrainOverlay();
   renderRegionOverlay();
+  renderTagOverlay();
 }
 
 // ── Auto Vision ───────────────────────────────────────────────────────────────

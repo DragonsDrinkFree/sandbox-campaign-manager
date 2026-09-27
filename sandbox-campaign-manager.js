@@ -19,7 +19,7 @@ import { getSandboxSceneSection }                        from "./tools/sandbox-s
 import { applyTheme, initThemeWatcher }                  from "./tools/theme.js";
 import { applyUiScale, toPanelSpace }                    from "./tools/ui-scale.js";
 import {
-  toggleExplorationManagerUI, closeExplorationManagerUI,
+  toggleExplorationManagerUI, closeExplorationManagerUI, refreshExplorationTagList,
   getResolvedExplorationConfig, getZones, getRooms,
   getExplorationMovementType,
   getPartyExplorationStats,
@@ -44,7 +44,7 @@ import {
   MM,
   initMapGfx, destroyMapGfx,
   migrateIfNeeded,
-  renderTerrainOverlay, renderRegionOverlay, renderHexConfigOverlay, renderFogOverlay,
+  renderTerrainOverlay, renderRegionOverlay, renderTagOverlay, renderHexConfigOverlay, renderFogOverlay,
   getTerrainAtPoint, getTerrainAtOffset,
   getRegionAtPoint, getRegionAtOffset,
   getResolvedConfig,
@@ -133,6 +133,11 @@ Hooks.once("init", () => {
     scope: "client", config: false, type: Object, default: {},
   });
   game.settings.register(MODULE_ID, "explorationManagerPos", {
+    scope: "client", config: false, type: Object, default: {},
+  });
+  // Collapsed paint-list sections in the Map / Exploration Manager panels,
+  // keyed by section body id: { "cm-mm-terrain-body": true, … }.
+  game.settings.register(MODULE_ID, "collapsedPanelSections", {
     scope: "client", config: false, type: Object, default: {},
   });
   game.settings.register(MODULE_ID, "campaignJournalId", {
@@ -722,6 +727,7 @@ Hooks.on("canvasReady", async () => {
 
   renderTerrainOverlay();
   renderRegionOverlay();
+  renderTagOverlay();
   renderHexConfigOverlay();
   refreshPanelLists();
   ui.controls.render({ reset: true }); // rebuild controls so map-manager visibility reflects this scene
@@ -733,11 +739,18 @@ Hooks.on("updateScene", (scene, changes) => {
   if (MM._isPainting) return;
   renderTerrainOverlay();
   renderRegionOverlay();
+  renderTagOverlay();
   renderFogOverlay();
   refreshPanelLists();
   const mf = changes.flags[MODULE_ID];
-  if (mf.explorationZoneCells !== undefined || mf.explorationLocationCells !== undefined) {
+  if (mf.explorationZoneCells !== undefined || mf.explorationLocationCells !== undefined
+      || mf.explorationTagCells !== undefined) {
     reloadExplorationPaintFromFlags();
+  }
+  if (mf.tagTypes !== undefined) {
+    // Tag renamed / recolored / deleted — redraw exploration tag fields.
+    renderExplorationPaint();
+    refreshExplorationTagList();
   }
   if (mf.explorationPaintVisibleToPlayers !== undefined) {
     refreshPaintVisibility();
@@ -1568,7 +1581,7 @@ window.CampaignMaster = {
     };
   },
 
-  /** Grid offset → merged config { tags, tagsWithSource, encounter } */
+  /** Grid offset → merged config { tags (names), tagIds, tagsWithSource, encounters } */
   getResolvedConfig(i, j) { return getResolvedConfig(i, j); },
 
   // ── Tracker API ─────────────────────────────────────────────────────────

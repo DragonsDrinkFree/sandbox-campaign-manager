@@ -6,13 +6,14 @@
 import {
   MM,
   MODULE_ID,
-  getTerrainTypes, getRegions,
+  getTerrainTypes, getRegions, getTagTypes,
   getTerrainCells, getRegionCells,
   getHexConfigs, getMapConfig,
   setSceneFlag,
   cellKey,
   startPainting, stopPainting,
-  renderTerrainOverlay, renderRegionOverlay, renderHexConfigOverlay, renderFogOverlay,
+  renderTerrainOverlay, renderRegionOverlay, renderTagOverlay, renderHexConfigOverlay, renderFogOverlay,
+  getHexTagIds, setHexTagIds,
   flushPaint,
   destroyHoverTooltip,
   DEFAULT_STATUS_OPTIONS,
@@ -20,7 +21,7 @@ import {
   DEFAULT_FOG_STATES,
   getFogStates,
 } from "./map-manager.js";
-import { escHtml, makeDraggable, safeFromUuid, showInfoPopup, closeInfoPopup, bringToFront, liftAbove, PANEL_SELECTORS } from "./utils.js";
+import { escHtml, makeDraggable, bindCollapsibleSections, safeFromUuid, showInfoPopup, closeInfoPopup, bringToFront, liftAbove, PANEL_SELECTORS } from "./utils.js";
 import { anchorRect } from "./ui-scale.js";
 import {
   getAdditionalSources, sourcesSectionHtml, bindSourcesSection, readSources,
@@ -34,6 +35,10 @@ import {
   migrateEncounterArray,
   eventTypeLabel,
 } from "./encounter-ui.js";
+import {
+  createTag, deleteTag, editTag, findTagByName, nextTagColor, saveTagTypes,
+  tagChipHtml, tagPickerHtml, bindTagPicker, readTagPicker,
+} from "./tags.js";
 
 const _infoBadge = (id) =>
   `<button type="button" class="cm-info-badge" id="${id}" title="Help"><i class="fa-solid fa-circle-info"></i></button>`;
@@ -42,7 +47,7 @@ const _infoBadge = (id) =>
 
 export function toggleMapManagerUI() {
   const existing = document.getElementById("cm-map-manager");
-  if (existing) { existing.remove(); stopPainting(); destroyHoverTooltip(); return; }
+  if (existing) { existing.remove(); _onPanelClosed(); return; }
   buildMapManagerUI();
 }
 
@@ -50,8 +55,15 @@ export function closeMapManagerUI() {
   const existing = document.getElementById("cm-map-manager");
   if (!existing) return;
   existing.remove();
+  _onPanelClosed();
+}
+
+function _onPanelClosed() {
   stopPainting();
   destroyHoverTooltip();
+  // The tag highlight is a painting aid — drop it with the panel.
+  MM.activeTagId = null;
+  renderTagOverlay();
 }
 
 // ── Visibility toggle helpers (also callable from keybindings) ────────────────
@@ -90,6 +102,7 @@ function buildMapManagerUI() {
   panel.style.top  = "80px";
 
   makeDraggable(panel, panel.querySelector(".cm-panel-header"));
+  bindCollapsibleSections(panel);
   _bindEvents(panel);
   _refreshAll(panel);
   bringToFront(panel, PANEL_SELECTORS);
@@ -160,20 +173,46 @@ function _panelHTML() {
     </select>
   </div>
 
-  <div class="cm-section-label">${game.i18n.localize("CM.MapManager.TerrainTypes")}</div>
-  <div id="cm-terrain-type-list" class="cm-type-list"></div>
-  <div class="cm-add-row">
-    <input id="cm-new-terrain-name" type="text" placeholder="${game.i18n.localize("CM.MapManager.NewTerrainPlaceholder")}" maxlength="32">
-    <input id="cm-new-terrain-color" type="color" value="#44aa44">
-    <button id="cm-add-terrain" title="${game.i18n.localize("CM.MapManager.AddTerrain")}"><i class="fa-solid fa-plus"></i></button>
+  <div class="cm-section-label cm-section-label--collapsible" data-collapse-target="cm-mm-terrain-body" role="button" tabindex="0">
+    <i class="fa-solid fa-chevron-down cm-section-chevron"></i>
+    <span class="cm-section-label-text">${game.i18n.localize("CM.MapManager.TerrainTypes")}</span>
+    <span class="cm-section-count" id="cm-terrain-count">0</span>
+  </div>
+  <div class="cm-section-body" id="cm-mm-terrain-body">
+    <div id="cm-terrain-type-list" class="cm-type-list"></div>
+    <div class="cm-add-row">
+      <input id="cm-new-terrain-name" type="text" placeholder="${game.i18n.localize("CM.MapManager.NewTerrainPlaceholder")}" maxlength="32">
+      <input id="cm-new-terrain-color" type="color" value="#44aa44">
+      <button id="cm-add-terrain" title="${game.i18n.localize("CM.MapManager.AddTerrain")}"><i class="fa-solid fa-plus"></i></button>
+    </div>
   </div>
 
-  <div class="cm-section-label">${game.i18n.localize("CM.MapManager.Regions")}</div>
-  <div id="cm-region-list" class="cm-type-list"></div>
-  <div class="cm-add-row">
-    <input id="cm-new-region-name" type="text" placeholder="${game.i18n.localize("CM.MapManager.NewRegionPlaceholder")}" maxlength="32">
-    <input id="cm-new-region-color" type="color" value="#4488cc">
-    <button id="cm-add-region" title="${game.i18n.localize("CM.MapManager.AddRegion")}"><i class="fa-solid fa-plus"></i></button>
+  <div class="cm-section-label cm-section-label--collapsible" data-collapse-target="cm-mm-region-body" role="button" tabindex="0">
+    <i class="fa-solid fa-chevron-down cm-section-chevron"></i>
+    <span class="cm-section-label-text">${game.i18n.localize("CM.MapManager.Regions")}</span>
+    <span class="cm-section-count" id="cm-region-count">0</span>
+  </div>
+  <div class="cm-section-body" id="cm-mm-region-body">
+    <div id="cm-region-list" class="cm-type-list"></div>
+    <div class="cm-add-row">
+      <input id="cm-new-region-name" type="text" placeholder="${game.i18n.localize("CM.MapManager.NewRegionPlaceholder")}" maxlength="32">
+      <input id="cm-new-region-color" type="color" value="#4488cc">
+      <button id="cm-add-region" title="${game.i18n.localize("CM.MapManager.AddRegion")}"><i class="fa-solid fa-plus"></i></button>
+    </div>
+  </div>
+
+  <div class="cm-section-label cm-section-label--collapsible" data-collapse-target="cm-mm-tag-body" role="button" tabindex="0">
+    <i class="fa-solid fa-chevron-down cm-section-chevron"></i>
+    <span class="cm-section-label-text">${game.i18n.localize("CM.MapManager.Tags")}</span>
+    <span class="cm-section-count" id="cm-tag-count">0</span>
+  </div>
+  <div class="cm-section-body" id="cm-mm-tag-body">
+    <div id="cm-tag-type-list" class="cm-type-list"></div>
+    <div class="cm-add-row">
+      <input id="cm-new-tag-name" type="text" placeholder="${game.i18n.localize("CM.MapManager.NewTagPlaceholder")}" maxlength="32">
+      <input id="cm-new-tag-color" type="color" value="${nextTagColor()}">
+      <button id="cm-add-tag" title="${game.i18n.localize("CM.MapManager.AddTag")}"><i class="fa-solid fa-plus"></i></button>
+    </div>
   </div>
 
   <div class="cm-section-label">${game.i18n.localize("CM.MapManager.BrushSize")}</div>
@@ -207,6 +246,10 @@ function _panelHTML() {
     <label class="cm-checkbox-row">
       <input type="checkbox" id="cm-erase-region" ${MM.eraseRegion ? "checked" : ""}>
       <span>${game.i18n.localize("CM.MapManager.EraseRegion")}</span>
+    </label>
+    <label class="cm-checkbox-row" title="${game.i18n.localize("CM.MapManager.EraseTagsHint")}">
+      <input type="checkbox" id="cm-erase-tags" ${MM.eraseTags ? "checked" : ""}>
+      <span>${game.i18n.localize("CM.MapManager.EraseTags")}</span>
     </label>
     <label class="cm-checkbox-row">
       <input type="checkbox" id="cm-erase-hexconfig" ${MM.eraseHexConfig ? "checked" : ""}>
@@ -266,6 +309,12 @@ function _panelHTML() {
       <label class="cm-ie-option"><input type="checkbox" class="cm-ie-check" data-section="region" data-field="basic" checked> Basic Configuration</label>
       <label class="cm-ie-option"><input type="checkbox" class="cm-ie-check" data-section="region" data-field="encounters" checked> Encounter Tables</label>
     </div>
+    <div class="cm-ie-group">
+      <label class="cm-ie-group-title">
+        <input type="checkbox" class="cm-ie-section-all" data-section="tags" checked> Tags
+      </label>
+      <label class="cm-ie-option"><input type="checkbox" class="cm-ie-check" data-section="tags" data-field="definitions" checked> Tag Definitions</label>
+    </div>
   </div>
 
   <div class="cm-ie-clear-row">
@@ -312,7 +361,7 @@ function _bindEvents(panel) {
   // Close
   panel.querySelector("#cm-close-mm").addEventListener("click", () => {
     closeInfoPopup();
-    panel.remove(); stopPainting(); destroyHoverTooltip();
+    panel.remove(); _onPanelClosed();
   });
 
   panel.querySelector("#cm-panel-info-btn")?.addEventListener("click", (e) => {
@@ -325,16 +374,17 @@ function _bindEvents(panel) {
         <li><strong>Paint Fog Status</strong> — Rapidly change the status of hexes (Hidden / Discovered / Revealed / Explored) using the hex paint brush.</li>
         <li><strong>Terrain Types</strong> — Create different terrain, and edit them to set movement costs and individual encounter tables.</li>
         <li><strong>Regions</strong> — Create different regions, and edit them to set movement costs. Regions are designed as informational borders.</li>
+        <li><strong>Tags</strong> — Create tags and paint them onto hexes. A hex can carry any number of tags. Selecting a tag highlights the hexes that carry it; hover a hex (with nothing selected) to list its tags. Tags can also be applied through Map, Terrain and Region configs, or per hex from Configure.</li>
         <li><strong>Brush Size</strong> — How many hexes you paint with a selected Status, Terrain, or Region.</li>
         <li><strong>Mode</strong>
           <ul>
             <li><strong>Paint</strong> — Paint a selected Status / Terrain / Region over the hex map.</li>
-            <li><strong>Erase</strong> — Erase Terrain / Region / Status.</li>
+            <li><strong>Erase</strong> — Erase Terrain / Region / Tags / Status. With a tag selected, only that tag is erased; otherwise all tags on the hex are.</li>
             <li><strong>Configure</strong> — Click a specific hex to configure single-hex settings.</li>
           </ul>
         </li>
         <li><strong>Hard Borders</strong> — When checked, painted Terrain / Regions will not overwrite existing hexes; they paint around them.</li>
-        <li><strong>Clear All</strong> — Opens a dialog to select one or more things to clear from the map (Terrain, Regions, Hex configs). Does not instantly clear your map.</li>
+        <li><strong>Clear All</strong> — Opens a dialog to select one or more things to clear from the map (Terrain, Regions, Tags, Hex configs). Does not instantly clear your map.</li>
       </ul>`);
   });
 
@@ -370,10 +420,11 @@ function _bindEvents(panel) {
     const id = e.target.value || null;
     MM.activeFogStatusId = id;
     if (id) {
-      // Deselect terrain and region when a status is selected
+      // Deselect terrain, region and tag when a status is selected
       MM.activeTerrainId = null;
       MM.activeRegionId  = null;
       MM.erasing         = false;
+      _deselectTag(panel);
       _refreshTerrainList(panel);
       _refreshRegionList(panel);
     }
@@ -407,6 +458,26 @@ function _bindEvents(panel) {
     await setSceneFlag("regions", regions);
     nameEl.value = "";
     _refreshRegionList(panel);
+  });
+
+  // Add tag
+  const _addTag = async () => {
+    const nameEl  = panel.querySelector("#cm-new-tag-name");
+    const colorEl = panel.querySelector("#cm-new-tag-color");
+    const name = nameEl.value.trim();
+    if (!name) { nameEl.focus(); return; }
+    if (findTagByName(name)) {
+      ui.notifications.warn(game.i18n.format("CM.Tags.NameTaken", { name }));
+      return;
+    }
+    await createTag(name, colorEl.value);
+    nameEl.value  = "";
+    colorEl.value = nextTagColor();
+    _refreshTagList(panel);
+  };
+  panel.querySelector("#cm-add-tag").addEventListener("click", _addTag);
+  panel.querySelector("#cm-new-tag-name").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") _addTag();
   });
 
   // Brush size
@@ -450,6 +521,10 @@ function _bindEvents(panel) {
   panel.querySelector("#cm-erase-region").addEventListener("change", (e) => {
     MM.eraseRegion = e.target.checked;
   });
+  panel.querySelector("#cm-erase-tags").addEventListener("change", (e) => {
+    MM.eraseTags = e.target.checked;
+    _refreshActiveLabel(panel);
+  });
   panel.querySelector("#cm-erase-hexconfig").addEventListener("change", (e) => {
     MM.eraseHexConfig = e.target.checked;
   });
@@ -476,10 +551,11 @@ function _bindEvents(panel) {
     MM.erasing = false;
     if (MM.activeTerrainId) {
       _ensureVisible(panel);
-      // Deselect region and fog status when a terrain is selected
+      // Deselect region, tag and fog status when a terrain is selected
       MM.activeRegionId    = null;
       MM.activeFogStatusId = null;
       _resetFogStatusDropdown(panel);
+      _deselectTag(panel);
       _refreshRegionList(panel);
     }
     _refreshModeButtons(panel);
@@ -501,14 +577,48 @@ function _bindEvents(panel) {
     MM.erasing = false;
     if (MM.activeRegionId) {
       _ensureVisible(panel);
-      // Deselect terrain and fog status when a region is selected
+      // Deselect terrain, tag and fog status when a region is selected
       MM.activeTerrainId   = null;
       MM.activeFogStatusId = null;
       _resetFogStatusDropdown(panel);
+      _deselectTag(panel);
       _refreshTerrainList(panel);
     }
     _refreshModeButtons(panel);
     _refreshRegionList(panel);
+    _refreshActiveLabel(panel);
+  });
+
+  // Tag list — click to select (highlights that tag's hexes), edit, or trash
+  panel.querySelector("#cm-tag-type-list").addEventListener("click", async (e) => {
+    const row = e.target.closest(".cm-type-row");
+    if (!row) return;
+    const id = row.dataset.id;
+    if (e.target.closest(".cm-delete-type")) {
+      _deleteTag(id, panel); return;
+    }
+    if (e.target.closest(".cm-edit-type")) {
+      if (await editTag(id)) {
+        _refreshTagList(panel);
+        _refreshActiveLabel(panel);
+        renderTagOverlay();
+      }
+      return;
+    }
+    MM.activeTagId = MM.activeTagId === id ? null : id;
+    MM.erasing     = false;
+    if (MM.activeTagId) {
+      // Deselect terrain, region and fog status when a tag is selected
+      MM.activeTerrainId   = null;
+      MM.activeRegionId    = null;
+      MM.activeFogStatusId = null;
+      _resetFogStatusDropdown(panel);
+      _refreshTerrainList(panel);
+      _refreshRegionList(panel);
+    }
+    renderTagOverlay();
+    _refreshModeButtons(panel);
+    _refreshTagList(panel);
     _refreshActiveLabel(panel);
   });
 
@@ -519,10 +629,12 @@ function _bindEvents(panel) {
       content: `<p>${game.i18n.localize("CM.MapManager.ClearAllConfirm")}</p>
         <p><label><input type="checkbox" id="dlg-clear-terrain" checked> ${game.i18n.localize("CM.MapManager.ClearAllTerrainFills")}</label><br>
         <label><input type="checkbox" id="dlg-clear-region" checked> ${game.i18n.localize("CM.MapManager.ClearAllRegionBorders")}</label><br>
+        <label><input type="checkbox" id="dlg-clear-tags" checked> ${game.i18n.localize("CM.MapManager.ClearAllTags")}</label><br>
         <label><input type="checkbox" id="dlg-clear-hexconfig" checked> ${game.i18n.localize("CM.MapManager.ClearAllHexConfigs")}</label></p>`,
       yes: (html) => ({
         terrain:   html.find("#dlg-clear-terrain")[0].checked,
         region:    html.find("#dlg-clear-region")[0].checked,
+        tags:      html.find("#dlg-clear-tags")[0].checked,
         hexConfig: html.find("#dlg-clear-hexconfig")[0].checked,
       }),
       no: () => null,
@@ -530,14 +642,17 @@ function _bindEvents(panel) {
     if (!confirmed) return;
     MM._pendingTerrain   = null;
     MM._pendingRegion    = null;
+    MM._pendingTags      = null;
     MM._pendingHexConfig = null;
     if (confirmed.terrain)   MM._sentTerrain   = {};
     if (confirmed.region)    MM._sentRegion    = {};
+    if (confirmed.tags)      MM._sentTags      = {};
     if (confirmed.hexConfig) MM._sentHexConfig = {};
     MM._isPainting = false;
     const clears = [];
     if (confirmed.terrain)   { clears.push(setSceneFlag("terrainCells", {})); renderTerrainOverlay({}); }
     if (confirmed.region)    { clears.push(setSceneFlag("regionCells",  {})); renderRegionOverlay({});  }
+    if (confirmed.tags)      { clears.push(setSceneFlag("tagCells",     {})); renderTagOverlay({});     }
     if (confirmed.hexConfig) { clears.push(setSceneFlag("hexConfigs",   {})); renderHexConfigOverlay({}); }
     await Promise.all(clears);
   });
@@ -600,6 +715,7 @@ function _bindEvents(panel) {
 function _refreshAll(panel) {
   _refreshTerrainList(panel);
   _refreshRegionList(panel);
+  _refreshTagList(panel);
   _refreshFogStatusDropdown(panel);
   _updateBrushDisplay(panel);
   _refreshModeButtons(panel);
@@ -622,6 +738,7 @@ function _resetFogStatusDropdown(panel) {
 
 function _refreshTerrainList(panel) {
   const types = getTerrainTypes();
+  _setCount(panel, "#cm-terrain-count", Object.keys(types).length);
   panel.querySelector("#cm-terrain-type-list").innerHTML =
     Object.values(types).map(t => _typeRowHTML(t, MM.activeTerrainId)).join("") ||
     `<div class="cm-empty">${game.i18n.localize("CM.MapManager.NoTerrainTypes")}</div>`;
@@ -629,9 +746,31 @@ function _refreshTerrainList(panel) {
 
 function _refreshRegionList(panel) {
   const regions = getRegions();
+  _setCount(panel, "#cm-region-count", Object.keys(regions).length);
   panel.querySelector("#cm-region-list").innerHTML =
     Object.values(regions).map(r => _typeRowHTML(r, MM.activeRegionId)).join("") ||
     `<div class="cm-empty">${game.i18n.localize("CM.MapManager.NoRegions")}</div>`;
+}
+
+function _setCount(panel, sel, n) {
+  const el = panel.querySelector(sel);
+  if (el) el.textContent = n;
+}
+
+function _refreshTagList(panel) {
+  const tags = Object.values(getTagTypes()).sort((a, b) => a.name.localeCompare(b.name));
+  _setCount(panel, "#cm-tag-count", tags.length);
+  panel.querySelector("#cm-tag-type-list").innerHTML =
+    tags.map(t => _typeRowHTML(t, MM.activeTagId)).join("") ||
+    `<div class="cm-empty">${game.i18n.localize("CM.MapManager.NoTags")}</div>`;
+}
+
+/** Clear the tag selection (and its map highlight) without touching other state. */
+function _deselectTag(panel) {
+  if (!MM.activeTagId) return;
+  MM.activeTagId = null;
+  renderTagOverlay();
+  _refreshTagList(panel);
 }
 
 function _typeRowHTML(item, activeId) {
@@ -639,7 +778,7 @@ function _typeRowHTML(item, activeId) {
   return `
     <div class="cm-type-row${sel}" data-id="${item.id}">
       <span class="cm-type-swatch" style="background:${item.color}"></span>
-      <span class="cm-type-name">${item.name}</span>
+      <span class="cm-type-name">${escHtml(item.name)}</span>
       <button class="cm-edit-type"   title="${game.i18n.localize("CM.MapManager.Edit")}"><i class="fa-solid fa-pen"></i></button>
       <button class="cm-delete-type" title="${game.i18n.localize("CM.MapManager.Delete")}"><i class="fa-solid fa-trash"></i></button>
     </div>`;
@@ -654,7 +793,7 @@ function _updateBrushDisplay(panel) {
 }
 
 function _refreshModeButtons(panel) {
-  const inPaintMode = !MM.erasing && !MM.configureMode && (!!MM.activeTerrainId || !!MM.activeRegionId || !!MM.activeFogStatusId);
+  const inPaintMode = !MM.erasing && !MM.configureMode && (!!MM.activeTerrainId || !!MM.activeRegionId || !!MM.activeTagId || !!MM.activeFogStatusId);
   panel.querySelector("#cm-paint-btn").classList.toggle("active", inPaintMode);
   panel.querySelector("#cm-erase-btn").classList.toggle("active", MM.erasing);
   panel.querySelector("#cm-configure-btn").classList.toggle("active", MM.configureMode);
@@ -667,21 +806,24 @@ function _refreshActiveLabel(panel) {
   const label   = panel.querySelector("#cm-active-label");
   const t  = MM.activeTerrainId && types[MM.activeTerrainId];
   const r  = MM.activeRegionId  && regions[MM.activeRegionId];
+  const tg = MM.activeTagId     && getTagTypes()[MM.activeTagId];
 
   if (MM.configureMode) {
     label.innerHTML = `Mode: <b style="color:#aaddff">${game.i18n.localize("CM.MapManager.ConfigureModeLabel")}</b>`;
   } else if (MM.erasing) {
-    const what = [MM.eraseTerrain && "terrain", MM.eraseRegion && "region", MM.eraseHexConfig && "config"].filter(Boolean).join(" + ") || "nothing";
+    const tagWhat = MM.eraseTags && (tg ? `tag "${escHtml(tg.name)}"` : "tags");
+    const what = [MM.eraseTerrain && "terrain", MM.eraseRegion && "region", tagWhat, MM.eraseHexConfig && "config"].filter(Boolean).join(" + ") || "nothing";
     label.innerHTML = `Mode: <b style="color:#e07070">${game.i18n.format("CM.MapManager.ErasingLabel", {what})}</b>`;
   } else if (MM.activeFogStatusId) {
     const s = getMapStatusOptions().find(o => o.id === MM.activeFogStatusId);
     label.innerHTML = s
       ? `Mode: Painting status <b style="color:#88aaff">${s.label}</b>`
       : game.i18n.localize("CM.MapManager.SelectHint");
-  } else if (t || r) {
+  } else if (t || r || tg) {
     const parts = [];
-    if (t) parts.push(`<b style="color:${t.color}">${t.name}</b>`);
-    if (r) parts.push(`<span style="color:${r.color};border-bottom:2px solid ${r.color}">${r.name}</span>`);
+    if (t)  parts.push(`<b style="color:${t.color}">${t.name}</b>`);
+    if (r)  parts.push(`<span style="color:${r.color};border-bottom:2px solid ${r.color}">${r.name}</span>`);
+    if (tg) parts.push(`<i class="fa-solid fa-tag" style="color:${tg.color}"></i> <b style="color:${tg.color}">${escHtml(tg.name)}</b>`);
     label.innerHTML = game.i18n.format("CM.MapManager.PaintingLabel", {items: parts.join(" &nbsp;|&nbsp; ")});
   } else {
     label.innerHTML = game.i18n.localize("CM.MapManager.SelectHint");
@@ -819,10 +961,10 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
     }
   }
 
+  const tagTypes      = getTagTypes();
   const inheritedTags = parentChain.flatMap(p =>
-    (p.config?.tags ?? []).map(t =>
-      `<span class="cm-tag-chip cm-tag-inherited" title="from ${p.label}">${escHtml(t)} <em>(${p.label})</em></span>`
-    )
+    (p.config?.tags ?? []).map(id => tagTypes[id]).filter(Boolean)
+      .map(t => tagChipHtml(t, { from: p.label }))
   ).join("");
 
   const nameRow = hasName ? `
@@ -865,12 +1007,8 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
   const tagsSection = `
     <div class="cm-config-section-title">${game.i18n.localize("CM.Config.Tags")}</div>
     ${inheritedTags ? `<div class="cm-tag-list cm-inherited-tags">${inheritedTags}</div>` : ""}
-    <div class="cm-tag-list" id="dlg-tag-list">
-      ${tags.map(t => `<span class="cm-tag-chip" data-tag="${escHtml(t)}">${escHtml(t)}<button type="button" class="cm-tag-remove" data-tag="${escHtml(t)}">×</button></span>`).join("")}
-    </div>
-    <div class="cm-tag-row">
-      <input id="dlg-tag-input" type="text" placeholder="${game.i18n.localize("CM.Config.TagPlaceholder")}">
-      <button id="dlg-tag-add" type="button">+</button>
+    <div id="dlg-tag-picker">
+      ${tagPickerHtml(tags, { placeholder: game.i18n.localize("CM.Config.TagPlaceholder") })}
     </div>`;
 
   const basicSettingsSection = isMapLevel ? `
@@ -1135,8 +1273,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
         default: true,
         callback: (event, button, dialog) => {
             const el = dialog.element;
-            const tList = [...el.querySelectorAll("#dlg-tag-list .cm-tag-chip")]
-              .map(c => c.dataset.tag).filter(Boolean);
+            const tList = readTagPicker(el.querySelector("#dlg-tag-picker"));
             const overrideChecked = isMapLevel
               ? true : (el.querySelector("#dlg-enc-override")?.checked ?? false);
             const encounters = readEncounterRows(el.querySelector("#dlg-enc-list"))
@@ -1301,23 +1438,9 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
 
         addBtn?.addEventListener("click", () => showAddEncounterDialog(_rowOpts));
 
-        // ── Tag events ───────────────────────────────────────────────────────
-        el.querySelector("#dlg-tag-add")?.addEventListener("click", () => {
-          const inp = el.querySelector("#dlg-tag-input");
-          const tag = inp?.value.trim();
-          if (!tag) return;
-          const list = el.querySelector("#dlg-tag-list");
-          const chip = document.createElement("span");
-          chip.className   = "cm-tag-chip";
-          chip.dataset.tag = tag;
-          chip.innerHTML   = `${escHtml(tag)}<button type="button" class="cm-tag-remove" data-tag="${escHtml(tag)}">×</button>`;
-          chip.querySelector(".cm-tag-remove").addEventListener("click", () => chip.remove());
-          list.appendChild(chip);
-          inp.value = "";
-        });
-        el.querySelectorAll(".cm-tag-remove").forEach(btn =>
-          btn.addEventListener("click", () => btn.closest(".cm-tag-chip").remove())
-        );
+        // ── Tag picker ───────────────────────────────────────────────────────
+        const tagPickerEl = el.querySelector("#dlg-tag-picker");
+        if (tagPickerEl) bindTagPicker(tagPickerEl);
 
         // ── Journal resolve ──────────────────────────────────────────────────
         const journalInput = el.querySelector("#dlg-hex-journal-uuid");
@@ -1783,7 +1906,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
             <ul>
               <li><strong>Journal UUID</strong> — Select a journal to act as the information source for the various hex locations on this map.</li>
               <li><strong>Additional Sources</strong> — Extra Journal or PDF sources. Each one adds its own tab to the Campaign Overview Location tab; link pages (Journal) or set page ranges (PDF) per hex from that tab or the Hex Config.</li>
-              <li><strong>Tags</strong> — Informational only.</li>
+              <li><strong>Tags</strong> — Tags applied to every hex on the map. Pick an existing tag or type a new name to create one. Tag mechanics are coming; for now tags are informational.</li>
               <li><strong>Encounter Tables</strong> — Define encounter tables at the Map level. These can be overridden at more specific levels (Map → Terrain → Region → Hex).</li>
             </ul>`,
           "dlg-fog-info-btn": `
@@ -1837,7 +1960,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
                   <li><strong>Obstruction Tier</strong> — Catch-all vision blocker. When a token enters a new hex, they reveal additional hexes up to their vision distance, but any hexes with a higher obstruction tier than the current one block vision. <em>E.g.</em> Plains (vision 6, obstruction 0) cannot see past Forest (obstruction 1), but a Mountain (vision 6, obstruction 6) can see over that same forest.</li>
                 </ul>
               </li>
-              <li><strong>Tags</strong> — Informational only. Use to add flavor or notes.</li>
+              <li><strong>Tags</strong> — Tags applied to every hex of this terrain. Pick an existing tag or type a new name to create one.</li>
               <li><strong>Encounter Tables</strong> — See the "Add Encounter Entry" badge for details.</li>
             </ul>` : `
             <p><strong>Configure Region Information</strong></p>
@@ -1851,7 +1974,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
             <p><strong>Hex Configuration</strong></p>
             <ul>
               <li><strong>Hex Name / Link</strong> — Click to search your Hex Journal for a location page. (The Hex Journal is set in the Map Config section of the manager.)</li>
-              <li><strong>Tags</strong> — Informational only. Use to add flavor or notes.</li>
+              <li><strong>Tags</strong> — Tags on this hex. This is the same tag set painted with the Tags brush.</li>
               <li><strong>Encounter Tables</strong> — See the "Add Encounter Entry" badge for details.</li>
             </ul>`,
         };
@@ -2036,12 +2159,14 @@ function _getParentConfigs(i, j) {
 
 Hooks.on("cm:openHexConfig", async (i, j) => {
   const key     = cellKey(i, j);
-  const cfg     = getHexConfigs()[key] ?? {};
+  // Hex-level tags are the painted tag layer, not part of the hex record.
+  const cfg     = { ...(getHexConfigs()[key] ?? {}), tags: getHexTagIds(i, j) };
   const parents = _getParentConfigs(i, j);
   const result  = await _showConfigDialog(game.i18n.format("CM.Config.HexConfigTitle", {i, j}), null, null, cfg, parents, "Hex");
   if (result === null) return;
   const all      = foundry.utils.deepClone(getHexConfigs());
-  const d        = result.data;
+  const { tags: hexTags, ...d } = result.data;
+  await setHexTagIds(i, j, hexTags ?? []);
   // Preserve fields not managed by the config dialog
   const existing = all[key] ?? {};
   const merged   = { ...d };
@@ -2050,7 +2175,7 @@ Hooks.on("cm:openHexConfig", async (i, j) => {
   }
   const hasEnc         = merged.encounters?.length > 0;
   const hasPartyStatus = merged.partyStatus && Object.values(merged.partyStatus).some(v => v != null);
-  const isEmpty = !merged.tags?.length && !merged.name && !hasEnc
+  const isEmpty = !merged.name && !hasEnc
     && !merged.hexNumber && !hasPartyStatus
     && !merged.journalPageUuid && !merged.notes?.length
     && !Object.values(merged.sources ?? {}).some(v => v?.pageUuid || v?.pdfPages);
@@ -2096,6 +2221,22 @@ async function _deleteRegion(id, panel) {
   renderRegionOverlay();
 }
 
+async function _deleteTag(id, panel) {
+  const tag = getTagTypes()[id];
+  if (!tag) return;
+  const confirmed = await foundry.applications.api.DialogV2.confirm({
+    window:  { title: game.i18n.localize("CM.Tags.DeleteTitle") },
+    content: `<p>${game.i18n.format("CM.Tags.DeleteConfirm", { name: escHtml(tag.name) })}</p>`,
+    rejectClose: false,
+  });
+  if (!confirmed) return;
+  await deleteTag(id);
+  _refreshTagList(panel);
+  _refreshModeButtons(panel);
+  _refreshActiveLabel(panel);
+  renderTagOverlay();
+}
+
 // ── Drag to move panel ────────────────────────────────────────────────────────
 
 // _makeDraggable → imported from utils.js as makeDraggable
@@ -2103,7 +2244,7 @@ async function _deleteRegion(id, panel) {
 // ── Import / Export helpers ───────────────────────────────────────────────────
 
 function _ieGetSelections(panel) {
-  const sel = { mapConfig: {}, terrain: {}, region: {} };
+  const sel = { mapConfig: {}, terrain: {}, region: {}, tags: {} };
   panel.querySelectorAll(".cm-ie-check").forEach(cb => {
     if (!sel[cb.dataset.section]) sel[cb.dataset.section] = {};
     sel[cb.dataset.section][cb.dataset.field] = cb.checked;
@@ -2111,15 +2252,25 @@ function _ieGetSelections(panel) {
   return sel;
 }
 
-function _ieBuildExportData(sourceMapConfig, sourceTerrainTypes, sourceRegions, sel) {
+// Tag references are exported as tag *names* (not scene-local ids) so a file
+// can be imported into any scene; import maps names back to ids, creating
+// definitions as needed. Pre-tag-definition exports already hold names.
+function _ieBuildExportData(sourceMapConfig, sourceTerrainTypes, sourceRegions, sel, sourceTagTypes = {}) {
   const out = { version: 1, source: "sandbox-campaign-manager" };
+  const tagTypes = sourceTagTypes ?? {};
+  const _tagNames = (ids) => (ids ?? []).map(id => tagTypes[id]?.name).filter(Boolean);
+
+  // Tag definitions
+  if (sel.tags?.definitions) {
+    out.tagTypes = Object.values(tagTypes).map(t => ({ name: t.name, color: t.color, data: t.data ?? {} }));
+  }
 
   // Map Config
   const mc = sourceMapConfig ?? {};
   const mcOut = {};
   if (sel.mapConfig.hexJournalId) mcOut.hexJournalId = mc.hexJournalId ?? null;
   if (sel.mapConfig.hexJournalId && mc.additionalSources) mcOut.additionalSources = mc.additionalSources;
-  if (sel.mapConfig.tags)         mcOut.tags         = mc.tags ?? [];
+  if (sel.mapConfig.tags)         mcOut.tags         = _tagNames(mc.tags);
   if (sel.mapConfig.encounters)   mcOut.encounters   = mc.encounters ?? [];
   if (sel.mapConfig.statusOptions) mcOut.statusOptions = mc.statusOptions ?? [];
   if (sel.mapConfig.fog) {
@@ -2151,7 +2302,7 @@ function _ieBuildExportData(sourceMapConfig, sourceTerrainTypes, sourceRegions, 
         movementCost:    t.data?.movementCost ?? 1,
         visionDistance:  t.data?.visionDistance ?? 0,
         obstructionTier: t.data?.obstructionTier ?? 0,
-        tags:            t.data?.tags ?? [],
+        tags:            _tagNames(t.data?.tags),
       };
     }
     if (sel.terrain.encounters) {
@@ -2170,7 +2321,7 @@ function _ieBuildExportData(sourceMapConfig, sourceTerrainTypes, sourceRegions, 
     if (sel.region.basic) {
       entry.name  = r.name;
       entry.color = r.color;
-      entry.data  = { tags: r.data?.tags ?? [] };
+      entry.data  = { tags: _tagNames(r.data?.tags) };
     }
     if (sel.region.encounters) {
       if (!entry.data) entry.data = {};
@@ -2192,6 +2343,35 @@ async function _ieApplyImport(data, panel) {
   const sel        = _ieGetSelections(panel);
   const clearFirst = panel.querySelector("#cm-ie-clear")?.checked ?? false;
 
+  // ── Tags ─────────────────────────────────────────────────────────────────────
+  // Definitions merge by name (never cleared — painted cells reference them).
+  // Tag names referenced by configs resolve to ids here, creating missing tags.
+  const tagTypes    = { ...getTagTypes() };
+  let   tagsChanged = false;
+  const srcTagByName = new Map((data.tagTypes ?? []).map(t => [t.name?.toLowerCase(), t]));
+  const _tagIdFor = (name) => {
+    const n = String(name ?? "").trim();
+    if (!n) return null;
+    const existing = findTagByName(n, tagTypes);
+    if (existing) return existing.id;
+    const src = srcTagByName.get(n.toLowerCase());
+    const id  = foundry.utils.randomID(8);
+    tagTypes[id] = { id, name: n, color: src?.color ?? nextTagColor(tagTypes), data: src?.data ?? {} };
+    tagsChanged  = true;
+    return id;
+  };
+  const _tagIds = (names) => [...new Set((names ?? []).map(_tagIdFor).filter(Boolean))];
+
+  if (sel.tags.definitions && Array.isArray(data.tagTypes)) {
+    for (const src of data.tagTypes) {
+      const id = _tagIdFor(src.name);
+      if (!id) continue;
+      // Existing definitions take the imported color/data too.
+      tagTypes[id] = { ...tagTypes[id], color: src.color ?? tagTypes[id].color, data: src.data ?? tagTypes[id].data ?? {} };
+      tagsChanged  = true;
+    }
+  }
+
   // ── Map Config ───────────────────────────────────────────────────────────────
   if (data.mapConfig) {
     const current = getMapConfig() ?? {};
@@ -2202,7 +2382,7 @@ async function _ieApplyImport(data, panel) {
     if (sel.mapConfig.hexJournalId && data.mapConfig.additionalSources !== undefined)
       merged.additionalSources = data.mapConfig.additionalSources;
     if (sel.mapConfig.tags && data.mapConfig.tags !== undefined)
-      merged.tags = data.mapConfig.tags;
+      merged.tags = _tagIds(data.mapConfig.tags);
     if (sel.mapConfig.encounters && data.mapConfig.encounters !== undefined)
       merged.encounters = data.mapConfig.encounters;
     if (sel.mapConfig.statusOptions && data.mapConfig.statusOptions !== undefined)
@@ -2244,7 +2424,7 @@ async function _ieApplyImport(data, panel) {
           movementCost:    srcT.data?.movementCost    ?? existing.data?.movementCost ?? 1,
           visionDistance:  srcT.data?.visionDistance  ?? existing.data?.visionDistance ?? 0,
           obstructionTier: srcT.data?.obstructionTier ?? existing.data?.obstructionTier ?? 0,
-          tags:            srcT.data?.tags            ?? existing.data?.tags ?? [],
+          tags:            srcT.data?.tags ? _tagIds(srcT.data.tags) : (existing.data?.tags ?? []),
         };
       }
       if (sel.terrain.encounters) {
@@ -2268,7 +2448,7 @@ async function _ieApplyImport(data, panel) {
       if (sel.region.basic) {
         existing.name  = srcR.name ?? existing.name;
         existing.color = srcR.color ?? existing.color;
-        existing.data  = { ...existing.data, tags: srcR.data?.tags ?? existing.data?.tags ?? [] };
+        existing.data  = { ...existing.data, tags: srcR.data?.tags ? _tagIds(srcR.data.tags) : (existing.data?.tags ?? []) };
       }
       if (sel.region.encounters) {
         existing.data = { ...existing.data, encounters: srcR.data?.encounters ?? [] };
@@ -2278,8 +2458,11 @@ async function _ieApplyImport(data, panel) {
     await setSceneFlag("regions", merged);
   }
 
+  if (tagsChanged) await saveTagTypes(tagTypes);
+
   renderTerrainOverlay();
   renderRegionOverlay();
+  renderTagOverlay();
   renderFogOverlay();
   _refreshAll(panel);
   ui.notifications.info("Campaign Manager | Import complete.");
@@ -2287,7 +2470,7 @@ async function _ieApplyImport(data, panel) {
 
 function _ieExport(panel) {
   const sel  = _ieGetSelections(panel);
-  const data = _ieBuildExportData(getMapConfig(), getTerrainTypes(), getRegions(), sel);
+  const data = _ieBuildExportData(getMapConfig(), getTerrainTypes(), getRegions(), sel, getTagTypes());
   const sceneName = canvas.scene?.name ?? "scene";
   const filename  = `cm-export-${sceneName.replace(/[^a-z0-9]/gi, "_").toLowerCase()}.json`;
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
@@ -2344,7 +2527,8 @@ async function _ieImportFromScene(panel) {
               scene.getFlag(MODULE_ID, "mapConfig"),
               scene.getFlag(MODULE_ID, "terrainTypes"),
               scene.getFlag(MODULE_ID, "regions"),
-              sel
+              sel,
+              scene.getFlag(MODULE_ID, "tagTypes") ?? {},
             );
             await _ieApplyImport(data, panel);
             resolve(scene);
@@ -2363,5 +2547,6 @@ export function refreshPanelLists() {
   if (!panel) return;
   _refreshTerrainList(panel);
   _refreshRegionList(panel);
+  _refreshTagList(panel);
   _refreshActiveLabel(panel);
 }
