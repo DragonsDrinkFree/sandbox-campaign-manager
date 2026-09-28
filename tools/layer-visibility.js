@@ -12,20 +12,21 @@
      Column locks   — client:  layerLockGM, layerLockPlayers
    A locked column's checkboxes are disabled in the menu (UI guard only).
 
-   Tags have no map presence yet — their checkboxes are stored
-   placeholders and are not applied to any layer.
+   Tags   — per-hex tag effect symbols (MM.tagSymbolGfx).
+   Routes — route lines of "required at destination" movement tags
+            (MM.tagRouteGfx). Settings: routeVisible / routeVisiblePlayers.
    ============================================================ */
 
 import { MODULE_ID, MM, getSceneSettings, renderFogOverlay, renderTerrainOverlay, renderRegionOverlay } from "./map-manager.js";
 import { escHtml, liftAbove } from "./utils.js";
 import { anchorRect, toPanelSpace } from "./ui-scale.js";
 
-export const LAYERS  = ["fog", "terrain", "region", "tags"];
+export const LAYERS  = ["fog", "terrain", "region", "tags", "routes"];
 export const COLUMNS = ["gm", "players"];
 
 const _KEYS = {
-  gm:      { fog: "fogVisible",        terrain: "terrainVisible",        region: "regionVisible",        tags: "tagVisible" },
-  players: { fog: "fogVisiblePlayers", terrain: "terrainVisiblePlayers", region: "regionVisiblePlayers", tags: "tagVisiblePlayers" },
+  gm:      { fog: "fogVisible",        terrain: "terrainVisible",        region: "regionVisible",        tags: "tagVisible",        routes: "routeVisible" },
+  players: { fog: "fogVisiblePlayers", terrain: "terrainVisiblePlayers", region: "regionVisiblePlayers", tags: "tagVisiblePlayers", routes: "routeVisiblePlayers" },
 };
 const _LOCK_KEYS = { gm: "layerLockGM", players: "layerLockPlayers" };
 
@@ -79,6 +80,8 @@ export function applyLayerVisibility() {
   MM.fogVisible     = getLayerVisible("gm", "fog");
   if (MM.terrainGfx) MM.terrainGfx.visible = overland && effectiveLayerVisible("terrain");
   if (MM.regionGfx)  MM.regionGfx.visible  = overland && effectiveLayerVisible("region");
+  if (MM.tagSymbolGfx) MM.tagSymbolGfx.visible = overland && effectiveLayerVisible("tags");
+  if (MM.tagRouteGfx)  MM.tagRouteGfx.visible  = overland && effectiveLayerVisible("routes");
   renderFogOverlay();
   if (!game.user?.isGM) { renderTerrainOverlay(); renderRegionOverlay(); }
   _refreshMenu();
@@ -91,8 +94,7 @@ let _menuAnchor = null;
 
 function _menuHtml() {
   const rows = LAYERS.map(layer => `
-    <div class="cm-layers-label">${escHtml(_L(layer === "tags" ? "Tags" : layer[0].toUpperCase() + layer.slice(1)))}${
-      layer === "tags" ? ` <i class="fa-solid fa-circle-info cm-layers-note" title="${escHtml(_L("TagsPlaceholder"))}"></i>` : ""}</div>
+    <div class="cm-layers-label">${escHtml(_L(layer[0].toUpperCase() + layer.slice(1)))}</div>
     ${COLUMNS.map(col => `
       <label class="cm-layers-cell">
         <input type="checkbox" data-col="${col}" data-layer="${layer}"

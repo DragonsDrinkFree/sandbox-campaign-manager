@@ -342,7 +342,12 @@ function _bindEvents(panel) {
     showInfoPopup(e.currentTarget, `
       <p><strong>Overland Map Manager</strong></p>
       <ul>
-        <li><strong>Layers</strong> (<i class="fa-solid fa-layer-group"></i> in the header, and the button just outside the map's top-left corner) — Choose which overlays (Fog, Terrain, Region, Tags) the <strong>GM</strong> and the <strong>Players</strong> see. Lock a column to stop accidental changes; the Players column starts locked. Defaults: GM — Fog, Region, Tags on; Players — Fog only. Tags are a placeholder for now.</li>
+        <li><strong>Layers</strong> (<i class="fa-solid fa-layer-group"></i> in the header, and the button just outside the map's top-left corner) — Choose which overlays (Fog, Terrain, Region, Tags, Tag: Routes) the <strong>GM</strong> and the <strong>Players</strong> see. Lock a column to stop accidental changes; the Players column starts locked. Defaults: GM — Fog, Region, Tags, Routes on; Players — Fog only.
+          <ul>
+            <li><strong>Tags</strong> — Small icons in each painted tag's colour around the inside edge of the hex (from 1 o'clock, clockwise): <i class="fa-solid fa-book-open"></i> Additional Source, <i class="fa-solid fa-shoe-prints"></i> Movement Override, <i class="fa-solid fa-dice-d20"></i> Encounter Table.</li>
+            <li><strong>Tag: Routes</strong> — Tags with a Movement Override set to <em>Required at destination</em> (roads, rivers) draw a coloured line joining adjacent hexes painted with the same tag.</li>
+          </ul>
+        </li>
         <li><strong>Map Config</strong> — Open for additional details. Configures basic settings for your hex crawl.</li>
         <li><strong>Paint Fog Status</strong> — Rapidly change the status of hexes (Hidden / Discovered / Revealed / Explored) using the hex paint brush.</li>
         <li><strong>Terrain Types</strong> — Create different terrain, and edit them to set movement costs and individual encounter tables.</li>

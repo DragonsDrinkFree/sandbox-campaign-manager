@@ -125,14 +125,18 @@
       "Terrain": "Terrain",
       "Region": "Region",
       "Tags": "Tags",
+      "Routes": "Tag: Routes",
       "Lock": "Lock column",
-      "Unlock": "Unlock column",
-      "TagsPlaceholder": "Tags have no map overlay yet \u2014 this setting is saved for when they do."
+      "Unlock": "Unlock column"
     },
     "Tags": {
       "EditTitle": "Edit Tag: {name}",
       "Mechanics": "Mechanics",
       "NoEffects": "No mechanics yet. Add an effect below.",
+      "NoMechanics": "No mechanics",
+      "FromSources": "from {from}",
+      "RequiredAtDestination": "required at destination",
+      "DefaultLabel": "default",
       "AddEffect": "Add Effect",
       "RemoveEffect": "Remove effect",
       "TabLabel": "Tab Label",

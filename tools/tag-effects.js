@@ -30,8 +30,8 @@
    ============================================================ */
 
 import { getTagTypes, getSceneSettings } from "./map-manager.js";
-import { parseMovementModifier, getMovementActionChoices } from "./movement-effects.js";
-import { makeEncounterRow, showAddEncounterDialog, readEncounterRows } from "./encounter-ui.js";
+import { parseMovementModifier, getMovementActionChoices, describeMovementEffect } from "./movement-effects.js";
+import { makeEncounterRow, showAddEncounterDialog, readEncounterRows, eventTypeLabel } from "./encounter-ui.js";
 import { escHtml, escAttr, uid, safeFromUuid } from "./utils.js";
 import {
   SOURCE_TYPES, sourceTypeControlsHtml, bindSourceTypeControls, readSourceTypeControls,
@@ -393,4 +393,47 @@ export function tagSourcesFor(tagIds) {
     out.push(src);
   }
   return out;
+}
+
+// ── Summary (hover tooltips) ──────────────────────────────────────────────────
+
+/** One-line detail for an effect, for compact summaries. */
+function _effectDetail(effect) {
+  const T = (k) => game.i18n.localize(`CM.Tags.${k}`);
+  switch (effect.type) {
+    case "source": {
+      const kind = SOURCE_TYPES[effect.sourceType]?.label ?? effect.sourceType ?? "";
+      let def = "";
+      if (effect.sourceType === "pdf" && effect.defaultPdfPages) def = `pp. ${effect.defaultPdfPages}`;
+      else if (effect.defaultPageUuid) def = safeFromUuid(effect.defaultPageUuid)?.name ?? "";
+      return [effect.label, kind, def ? `${T("DefaultLabel")}: ${def}` : ""].filter(Boolean).join(" · ");
+    }
+    case "movement":
+      return [effect.label, describeMovementEffect(effect),
+        effect.requireAtDestination ? T("RequiredAtDestination") : ""].filter(Boolean).join(" · ");
+    case "encounter": {
+      const enc = effect.encounter;
+      if (!enc) return "—";
+      return [_encLabel(enc) || "—", eventTypeLabel(enc.eventType ?? "daily")].filter(Boolean).join(" · ");
+    }
+    default:
+      return effect.label ?? "";
+  }
+}
+
+/**
+ * HTML list of a tag's effects — type icon + type name + one-line detail —
+ * or "No mechanics" when it has none. Used by the Location tab's tag hover.
+ */
+export function describeTagEffectsHtml(tag) {
+  const effects = getEffects(tag);
+  if (!effects.length) {
+    return `<div class="cm-tag-fx-empty">${escHtml(game.i18n.localize("CM.Tags.NoMechanics"))}</div>`;
+  }
+  return `<ul class="cm-tag-fx-list">${effects.map(e => {
+    const def = TAG_EFFECT_TYPES[e.type];
+    return `<li><i class="fa-solid ${def?.icon ?? "fa-circle"}" style="color:${escAttr(tag.color ?? "#888")}"></i>
+      <span class="cm-tag-fx-type">${escHtml(def?.label ?? e.type)}</span>
+      <span class="cm-tag-fx-detail">${escHtml(_effectDetail(e))}</span></li>`;
+  }).join("")}</ul>`;
 }

@@ -18,6 +18,8 @@ export const MM = {
   terrainGfx:    null,   // PIXI.Graphics — terrain hex fills
   regionGfx:     null,   // PIXI.Graphics — region border outlines
   tagGfx:        null,   // PIXI.Graphics — highlight of the selected tag's hexes
+  tagRouteGfx:   null,   // PIXI.Graphics — route lines (movement "required at destination" tags)
+  tagSymbolGfx:  null,   // PIXI.Container — per-hex tag effect icons
   hexConfigGfx:  null,   // PIXI.Container — hex config cog symbols
   fogGfx:        null,   // PIXI.Container — fog of war overlay
   cursorGfx:     null,   // PIXI.Graphics — brush preview
@@ -274,9 +276,17 @@ export function initMapGfx() {
     MM.regionGfx = new PIXI.Graphics();
     layer.addChild(MM.regionGfx);
   }
+  if (!MM.tagRouteGfx) {
+    MM.tagRouteGfx = new PIXI.Graphics();
+    layer.addChild(MM.tagRouteGfx);
+  }
   if (!MM.tagGfx) {
     MM.tagGfx = new PIXI.Graphics();
     layer.addChild(MM.tagGfx);
+  }
+  if (!MM.tagSymbolGfx) {
+    MM.tagSymbolGfx = new PIXI.Container();
+    layer.addChild(MM.tagSymbolGfx);
   }
   if (!MM.hexConfigGfx) {
     MM.hexConfigGfx = new PIXI.Container();
@@ -295,6 +305,9 @@ export function destroyMapGfx() {
   if (MM.terrainGfx)   { try { MM.terrainGfx.destroy();   } catch(e) {} MM.terrainGfx   = null; }
   if (MM.regionGfx)    { try { MM.regionGfx.destroy();    } catch(e) {} MM.regionGfx    = null; }
   if (MM.tagGfx)       { try { MM.tagGfx.destroy();       } catch(e) {} MM.tagGfx       = null; }
+  if (MM.tagRouteGfx)  { try { MM.tagRouteGfx.destroy();  } catch(e) {} MM.tagRouteGfx  = null; }
+  if (MM.tagSymbolGfx) { try { MM.tagSymbolGfx.destroy({ children: true }); } catch(e) {} MM.tagSymbolGfx = null; }
+  _clearTagIconTextures();
   if (MM.hexConfigGfx) { try { MM.hexConfigGfx.destroy(); } catch(e) {} MM.hexConfigGfx = null; }
   if (MM.fogGfx)       { try { MM.fogGfx.destroy();       } catch(e) {} MM.fogGfx       = null; }
   if (MM.cursorGfx)    { try { MM.cursorGfx.destroy();    } catch(e) {} MM.cursorGfx    = null; }
@@ -483,17 +496,224 @@ function _drawInsetEdges(gfx, edges, color, lineWidth = REGION_LINE_WIDTH_DEFAUL
 // no tag selected the layer is empty. cellsOverride → pending snapshot or null.
 
 export function renderTagOverlay(cellsOverride = null) {
-  if (!canvas.scene || !MM.tagGfx || MM.tagGfx.destroyed) return;
+  if (!canvas.scene) return;
+  const cells = cellsOverride ?? getTagCells();
+  // Effect symbols + route lines track the same painted-tag data.
+  _renderTagSymbols(cells);
+  _renderTagRoutes(cells);
+
+  if (!MM.tagGfx || MM.tagGfx.destroyed) return;
   MM.tagGfx.clear();
   const tag = MM.activeTagId ? getTagTypes()[MM.activeTagId] : null;
   if (!tag) return;
-  const cells     = cellsOverride ?? getTagCells();
   const color     = parseInt((tag.color ?? "#cc88ff").replace("#", ""), 16);
   const gridShape = canvas.grid.getShape();
   for (const [key, ids] of Object.entries(cells)) {
     if (!Array.isArray(ids) || !ids.includes(MM.activeTagId)) continue;
     const [i, j] = key.split(",").map(Number);
     _drawFilledCell(MM.tagGfx, i, j, color, gridShape, 0.3);
+  }
+}
+
+// ── Tag effect symbols ────────────────────────────────────────────────────────
+//
+// One small icon per (painted tag, effect type) on each hex, in the tag's
+// colour, around the inside edge of the hex starting at 1 o'clock and going
+// clockwise. Only hex-level (painted) tags draw — tags inherited from Map /
+// Terrain / Region configs would cover huge areas. Visibility: Layers → Tags.
+
+const TAG_ICON_ORDER = ["source", "movement", "encounter"];
+const TAG_ICON_CLASS = {               // same icons as the tag effect editor
+  source:    "fa-book-open",
+  movement:  "fa-shoe-prints",
+  encounter: "fa-dice-d20",
+};
+const TAG_ICON_MAX_SLOTS = 11;         // 1 o'clock … 11 o'clock
+
+const _tagIconTextures = new Map();    // "type|color|px" → PIXI.Texture
+let   _faGlyphs  = null;               // { family, weight, glyph: { type: char } } once resolved
+let   _faLoading = false;
+
+function _clearTagIconTextures() {
+  for (const tex of _tagIconTextures.values()) { try { tex.destroy(true); } catch (e) {} }
+  _tagIconTextures.clear();
+}
+
+/**
+ * Canvas text can only draw Font Awesome glyphs with the exact font face the
+ * page's CSS uses, loaded. Rather than guessing the family name / codepoints
+ * (they differ between Foundry versions and Free/Pro), ask the browser: render
+ * a hidden <i class="fa-solid …"> per icon and read its computed font family,
+ * weight and ::before glyph, then load that face and redraw.
+ * Returns true once ready; until then symbols are skipped (never drawn as boxes).
+ */
+function _faGlyphsReady() {
+  if (_faGlyphs) return true;
+  if (_faLoading) return false;
+  _faLoading = true;
+
+  const probe = document.createElement("i");
+  probe.style.cssText = "position:absolute;left:-9999px;top:-9999px;visibility:hidden;";
+  document.body.appendChild(probe);
+  let family = null, weight = "900";
+  const glyph = {};
+  try {
+    for (const [type, cls] of Object.entries(TAG_ICON_CLASS)) {
+      probe.className = `fa-solid ${cls}`;
+      const cs     = getComputedStyle(probe);
+      const before = getComputedStyle(probe, "::before").content ?? "";
+      family ??= cs.fontFamily;
+      weight   = cs.fontWeight || weight;
+      // content is a quoted string \u2014 and newer Font Awesome adds CSS alt text,
+      // e.g. `"<glyph>" / ""` \u2014 so keep only the first quoted string's contents.
+      const m = /^\s*(["'])((?:\\.|(?!\1).)*)\1/.exec(before);
+      glyph[type] = m ? m[2] : "";
+    }
+  } finally {
+    probe.remove();
+  }
+
+  if (!family || Object.values(glyph).some(g => !g || g === "none")) {
+    console.warn("SCM | Tag symbols: could not resolve Font Awesome glyphs; symbols disabled.");
+    return false;   // _faLoading stays true — don't retry every render
+  }
+
+  const sample = Object.values(glyph).join("");
+  Promise.resolve(document.fonts?.load?.(`${weight} 16px ${family}`, sample))
+    .catch(() => {})
+    .then(() => {
+      _faGlyphs = { family, weight, glyph };
+      _clearTagIconTextures();
+      renderTagOverlay();
+    });
+  return false;
+}
+
+function _tagIconTexture(type, color, px) {
+  const key = `${type}|${color}|${px}`;
+  let tex = _tagIconTextures.get(key);
+  if (tex && !tex.destroyed) return tex;
+  const text = new PIXI.Text(_faGlyphs.glyph[type], {
+    // Computed CSS family is already a comma-separated, quoted font list.
+    fontFamily:      _faGlyphs.family,
+    fontWeight:      String(_faGlyphs.weight),
+    fontSize:        px,
+    fill:            color,
+    stroke:          "#111111",
+    strokeThickness: Math.max(2, Math.round(px / 6)),
+  });
+  tex = canvas.app.renderer.generateTexture(text);
+  text.destroy();
+  _tagIconTextures.set(key, tex);
+  return tex;
+}
+
+function _renderTagSymbols(cells) {
+  const gfx = MM.tagSymbolGfx;
+  if (!gfx || gfx.destroyed) return;
+  for (const child of gfx.removeChildren()) child.destroy();
+  if (!_faGlyphsReady()) return;   // re-renders itself once the icon font is loaded
+
+  const types     = getTagTypes();
+  const fogFilter = _buildFogFilter();
+  const size      = Math.min(canvas.grid.sizeX ?? canvas.grid.size, canvas.grid.sizeY ?? canvas.grid.size);
+  const iconPx    = Math.max(7, Math.round(canvas.grid.size * 0.12));
+  // Hug the edge: the icon's outer edge (half its size, plus stroke) sits just
+  // inside the hex's inner radius, whatever the icon size.
+  const ringR     = Math.max(iconPx, size / 2 - iconPx * 0.7);
+
+  for (const [key, ids] of Object.entries(cells)) {
+    if (!Array.isArray(ids) || !ids.length) continue;
+    if (fogFilter && !fogFilter(key)) continue;
+    const icons = [];
+    for (const id of ids) {
+      const tag = types[id];
+      if (!tag) continue;
+      const effectTypes = new Set((tag.data?.effects ?? []).map(e => e.type));
+      for (const t of TAG_ICON_ORDER) if (effectTypes.has(t)) icons.push({ type: t, color: tag.color ?? "#cc88ff" });
+    }
+    if (!icons.length) continue;
+    const [i, j]  = key.split(",").map(Number);
+    const center  = canvas.grid.getCenterPoint({ i, j });
+    icons.slice(0, TAG_ICON_MAX_SLOTS).forEach((ic, slot) => {
+      const angle  = (-60 + slot * 30) * Math.PI / 180;   // 1 o'clock, clockwise
+      const sprite = new PIXI.Sprite(_tagIconTexture(ic.type, ic.color, iconPx));
+      sprite.anchor.set(0.5);
+      sprite.position.set(center.x + Math.cos(angle) * ringR, center.y + Math.sin(angle) * ringR);
+      gfx.addChild(sprite);
+    });
+  }
+}
+
+// ── Tag route lines ───────────────────────────────────────────────────────────
+//
+// Tags with a Movement Override "required at destination" (roads, rivers) draw
+// tag-coloured lines between adjacent painted hexes carrying the SAME tag.
+// Routes sharing an edge are offset side by side. Visibility: Layers → Routes.
+
+function _renderTagRoutes(cells) {
+  const gfx = MM.tagRouteGfx;
+  if (!gfx || gfx.destroyed) return;
+  gfx.clear();
+
+  const types    = getTagTypes();
+  const routeIds = Object.values(types)
+    .filter(t => (t.data?.effects ?? []).some(e => e.type === "movement" && e.requireAtDestination))
+    .map(t => t.id);
+  if (!routeIds.length) return;
+
+  const fogFilter = _buildFogFilter();
+  const width     = Math.max(2, canvas.grid.size * 0.06);
+
+  // Hex keys per route tag (painted only; fogged-for-player hexes skipped).
+  const hexesByTag = new Map(routeIds.map(id => [id, new Set()]));
+  for (const [key, ids] of Object.entries(cells)) {
+    if (!Array.isArray(ids)) continue;
+    if (fogFilter && !fogFilter(key)) continue;
+    for (const id of ids) hexesByTag.get(id)?.add(key);
+  }
+
+  // Undirected edges → route tags on them, so shared edges can be offset.
+  const edges    = new Map();   // "a|b" → { a, b, tags: [] }
+  const isolated = [];          // [{ key, tagId }]
+  for (const [tagId, keys] of hexesByTag) {
+    for (const key of keys) {
+      const [i, j] = key.split(",").map(Number);
+      let linked = false;
+      for (const n of canvas.grid.getAdjacentOffsets({ i, j })) {
+        const nk = cellKey(n.i, n.j);
+        if (!keys.has(nk)) continue;
+        linked = true;
+        if (key > nk) continue;   // each pair once
+        const ek = `${key}|${nk}`;
+        if (!edges.has(ek)) edges.set(ek, { a: key, b: nk, tags: [] });
+        edges.get(ek).tags.push(tagId);
+      }
+      if (!linked) isolated.push({ key, tagId });
+    }
+  }
+
+  const _color  = (id) => parseInt((types[id]?.color ?? "#cc88ff").replace("#", ""), 16);
+  const _center = (key) => { const [i, j] = key.split(",").map(Number); return canvas.grid.getCenterPoint({ i, j }); };
+
+  for (const { a, b, tags } of edges.values()) {
+    const p1 = _center(a), p2 = _center(b);
+    const dx = p2.x - p1.x, dy = p2.y - p1.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const nx = -dy / len, ny = dx / len;   // unit perpendicular
+    tags.forEach((tagId, idx) => {
+      const off = (idx - (tags.length - 1) / 2) * width * 1.3;
+      gfx.lineStyle({ width, color: _color(tagId), alpha: 0.85, cap: PIXI.LINE_CAP?.ROUND ?? "round" });
+      gfx.moveTo(p1.x + nx * off, p1.y + ny * off);
+      gfx.lineTo(p2.x + nx * off, p2.y + ny * off);
+    });
+  }
+  gfx.lineStyle(0);
+  for (const { key, tagId } of isolated) {
+    const c = _center(key);
+    gfx.beginFill(_color(tagId), 0.85);
+    gfx.drawCircle(c.x, c.y, width * 1.2);
+    gfx.endFill();
   }
 }
 

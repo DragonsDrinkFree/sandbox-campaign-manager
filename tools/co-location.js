@@ -9,10 +9,10 @@ import {
   getHexTagIds, setHexTagIds, getTagTypes,
 } from "./map-manager.js";
 import { getCurrentLevelCells, getTagIdsOverlappingLocation } from "./exploration-painter.js";
-import { tagSourcesFor } from "./tag-effects.js";
-import { escHtml, escAttr, safeFromUuid, enterToSave, parsePdfPages, pdfViewerUrl, pdfFileUrl } from "./utils.js";
+import { tagSourcesFor, describeTagEffectsHtml } from "./tag-effects.js";
+import { escHtml, escAttr, liftAbove, safeFromUuid, enterToSave, parsePdfPages, pdfViewerUrl, pdfFileUrl } from "./utils.js";
 import { renderPdfPage } from "./pdf-render.js";
-import { anchorRect } from "./ui-scale.js";
+import { anchorRect, toPanelSpace } from "./ui-scale.js";
 import { getAdditionalSources, sourcesSignature } from "./additional-sources.js";
 import { djTagBadge, attachTagAutocomplete } from "./dj-link.js";
 import { getActiveParty, getActivePartyId } from "./party-manager.js";
@@ -241,6 +241,8 @@ function _bindLocEvents(panel) {
     _locShowHexPickerDialog(CO.loc.currentHex.i, CO.loc.currentHex.j);
   });
 
+  _bindTagHover(panel.querySelector("#cm-co-lv-tags"));
+
   // Apply an existing tag (search/filter popup). Tags are created in the Map Manager.
   panel.querySelector("#cm-co-lv-add-tag-btn").addEventListener("click", (e) => {
     if (!CO.loc.currentHex) return;
@@ -319,16 +321,17 @@ function _locRefreshDisplay() {
   // Tags
   const tagsArea = panel.querySelector("#cm-co-lv-tags-area");
   tagsArea.style.display = "";
-  // One colored badge per tag; the tooltip lists where it comes from.
+  // One colored badge per tag; hovering shows its sources + effects (see _bindTagHover).
   const tagSources = new Map();
   for (const t of resolved.tagsWithSource ?? []) {
     const entry = tagSources.get(t.id) ?? { ...t, from: [] };
     entry.from.push(t.from);
     tagSources.set(t.id, entry);
   }
+  _hideTagHover();
   panel.querySelector("#cm-co-lv-tags").innerHTML = [...tagSources.values()].map(t =>
     `<span class="cm-lv-tag-badge" style="--cm-tag-color:${escAttr(t.color ?? "#888")}"
-       title="${escAttr(`${t.tag} — from ${t.from.join(", ")}`)}">${escHtml(t.tag)}</span>`
+       data-tag-id="${escAttr(t.id)}" data-from="${escAttr(t.from.join(", "))}">${escHtml(t.tag)}</span>`
   ).join("");
 
   // Terrain
@@ -1992,4 +1995,49 @@ async function _locCreateAndLinkHexPage(hexName, journal, i, j) {
 async function _locLinkHexPage(uuid, pageName, i, j) {
   await setHexData(i, j, { name: pageName, journalPageUuid: uuid });
   _locRefreshDisplay();
+}
+
+// ── Tag badge hover: sources + effects ─────────────────────────────────────────
+
+const TAG_HOVER_ID = "cm-tag-effects-tip";
+
+function _hideTagHover() {
+  document.getElementById(TAG_HOVER_ID)?.remove();
+}
+
+/** Delegated hover on the tag list: shows the tag's name, where it applies from, and its effects. */
+function _bindTagHover(listEl) {
+  if (!listEl || listEl._cmTagHover) return;
+  listEl._cmTagHover = true;
+  listEl.addEventListener("mouseover", (e) => {
+    const badge = e.target.closest(".cm-lv-tag-badge[data-tag-id]");
+    if (!badge || document.getElementById(TAG_HOVER_ID)?.dataset.tagId === badge.dataset.tagId) return;
+    const tag = getTagTypes()[badge.dataset.tagId];
+    if (!tag) return;
+    _hideTagHover();
+    const tip = document.createElement("div");
+    tip.id = TAG_HOVER_ID;
+    tip.dataset.tagId = tag.id;
+    tip.innerHTML = `
+      <div class="cm-tag-fx-head">
+        <span class="cm-tag-swatch" style="background:${escAttr(tag.color ?? "#888")}"></span>
+        <strong>${escHtml(tag.name)}</strong>
+        ${badge.dataset.from ? `<span class="cm-tag-fx-from">${escHtml(game.i18n.format("CM.Tags.FromSources", { from: badge.dataset.from }))}</span>` : ""}
+      </div>
+      ${describeTagEffectsHtml(tag)}`;
+    const r = anchorRect(badge);
+    tip.style.left = `${r.left}px`;
+    tip.style.top  = `${r.bottom + 6}px`;
+    liftAbove(tip, 10);
+    document.body.appendChild(tip);
+    // Keep it inside the viewport horizontally (badges sit at the panel's right edge).
+    const t = anchorRect(tip);
+    if (t.right > toPanelSpace(window.innerWidth) - 4) tip.style.left = `${Math.max(4, r.right - t.width)}px`;
+  });
+  listEl.addEventListener("mouseout", (e) => {
+    const from = e.target.closest(".cm-lv-tag-badge");
+    if (!from) return;
+    if (e.relatedTarget && from.contains(e.relatedTarget)) return;
+    _hideTagHover();
+  });
 }

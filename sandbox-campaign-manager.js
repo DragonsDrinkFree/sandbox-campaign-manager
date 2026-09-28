@@ -114,7 +114,7 @@ Hooks.once("init", () => {
     scope: "client", config: false, type: Boolean, default: false,
   });
   // Layer visibility — GM column (client) / Players column (world); see
-  // tools/layer-visibility.js. Tags are placeholders (no map presence yet).
+  // tools/layer-visibility.js.
   game.settings.register(MODULE_ID, "terrainVisible", {
     scope: "client", config: false, type: Boolean, default: false,
   });
@@ -137,6 +137,13 @@ Hooks.once("init", () => {
     scope: "client", config: false, type: Boolean, default: true,
   });
   game.settings.register(MODULE_ID, "tagVisiblePlayers", {
+    scope: "world", config: false, type: Boolean, default: false,
+  });
+  // Tag route lines (movement tags "required at destination" — roads, rivers).
+  game.settings.register(MODULE_ID, "routeVisible", {
+    scope: "client", config: false, type: Boolean, default: true,
+  });
+  game.settings.register(MODULE_ID, "routeVisiblePlayers", {
     scope: "world", config: false, type: Boolean, default: false,
   });
   // Layers-menu column locks (GM interface state).
