@@ -3472,3 +3472,46 @@
 /* Tag Encounter Table effect — single entry + "Set Encounter Table" button */
 .cm-fx-enc-list:empty { display: none; }
 .cm-fx-enc-list { margin-bottom: 4px; }
+
+/* ── Map corner button (test) — see tools/map-corner-button.js ──
+   Pinned at 0,0 and moved with an inline transform every frame
+   (translate to the anchor, then -100% so it hangs off its bottom-right). */
+#cm-map-corner-btn {
+  /* UI scale: see tools/ui-scale.js. */
+  zoom: var(--cm-ui-scale);
+  color-scheme: var(--cm-color-scheme);
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 1;
+  will-change: transform;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 4px 10px;
+  font-family: var(--font-primary, sans-serif);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--cm-accent-blue);
+  background: var(--cm-bg-panel);
+  border: 1px solid var(--cm-edge-3a5a7a);
+  border-radius: 4px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+  cursor: pointer;
+}
+/* Hidden instantly while the map pans / zooms; fades back in once settled. */
+#cm-map-corner-btn { transition: opacity 0.15s ease-in; }
+#cm-map-corner-btn.cm-map-corner-btn--moving {
+  opacity: 0;
+  pointer-events: none;
+  transition: none;
+}
+#cm-map-corner-btn:hover {
+  color: var(--cm-text-bright);
+  background: var(--cm-tint-blue-strong);
+}

@@ -23,6 +23,9 @@ import { getSandboxSceneSection }                        from "./tools/sandbox-s
 import { applyTheme, initThemeWatcher }                  from "./tools/theme.js";
 import { applyUiScale, toPanelSpace }                    from "./tools/ui-scale.js";
 import {
+  initMapCornerButton, destroyMapCornerButton, schedulePositionMapCornerButton,
+} from "./tools/map-corner-button.js";
+import {
   toggleExplorationManagerUI, closeExplorationManagerUI, refreshExplorationTagList,
   getResolvedExplorationConfig, getZones, getRooms,
   getExplorationMovementType,
@@ -749,6 +752,19 @@ Hooks.on("canvasReady", async () => {
   renderHexConfigOverlay();
   refreshPanelLists();
   ui.controls.render({ reset: true }); // rebuild controls so map-manager visibility reflects this scene
+  initMapCornerButton();
+});
+
+// ── Map corner button (test) ──────────────────────────────────────────────────
+// Tracks the map every frame on the canvas ticker (see map-corner-button.js).
+// Padding / size changes redraw the canvas (→ canvasReady), so only the
+// scene-enabled flag needs its own re-init here.
+Hooks.on("canvasTearDown", () => destroyMapCornerButton());
+Hooks.on("cm:uiScaleChanged", () => schedulePositionMapCornerButton());
+window.addEventListener("resize", () => schedulePositionMapCornerButton());
+Hooks.on("updateScene", (scene, changes) => {
+  if (scene.id !== canvas.scene?.id) return;
+  if (changes.flags?.[MODULE_ID]?.sceneSettings !== undefined) initMapCornerButton();
 });
 
 Hooks.on("updateScene", (scene, changes) => {
