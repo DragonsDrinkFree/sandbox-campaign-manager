@@ -40,6 +40,7 @@ import {
   tagChipHtml, tagPickerHtml, bindTagPicker, readTagPicker,
 } from "./tags.js";
 import { tagSourcesFor } from "./tag-effects.js";
+import { getLayerVisible, setLayerVisible, openLayersMenu, closeLayersMenuIfDetached } from "./layer-visibility.js";
 
 const _infoBadge = (id) =>
   `<button type="button" class="cm-info-badge" id="${id}" title="Help"><i class="fa-solid fa-circle-info"></i></button>`;
@@ -62,32 +63,26 @@ export function closeMapManagerUI() {
 function _onPanelClosed() {
   stopPainting();
   destroyHoverTooltip();
+  closeLayersMenuIfDetached();   // only a menu opened from this panel's button
   // The tag highlight is a painting aid — drop it with the panel.
   MM.activeTagId = null;
   renderTagOverlay();
 }
 
-// ── Visibility toggle helpers (also callable from keybindings) ────────────────
+// ── Visibility toggle helpers (keybindings) ───────────────────────────────────
+// GM-column toggles, routed through the shared Layers state (layer-visibility.js).
+// Explicit keybinding actions ignore the Layers-menu column lock.
 
 export function toggleTerrainVisibility() {
-  MM.terrainVisible = !MM.terrainVisible;
-  game.settings.set(MODULE_ID, "terrainVisible", MM.terrainVisible);
-  if (MM.terrainGfx) MM.terrainGfx.visible = MM.terrainVisible;
-  document.querySelector("#cm-toggle-terrain-vis")?.classList.toggle("active", MM.terrainVisible);
+  setLayerVisible("gm", "terrain", !getLayerVisible("gm", "terrain"));
 }
 
 export function toggleRegionVisibility() {
-  MM.regionVisible = !MM.regionVisible;
-  game.settings.set(MODULE_ID, "regionVisible", MM.regionVisible);
-  if (MM.regionGfx) MM.regionGfx.visible = MM.regionVisible;
-  document.querySelector("#cm-toggle-region-vis")?.classList.toggle("active", MM.regionVisible);
+  setLayerVisible("gm", "region", !getLayerVisible("gm", "region"));
 }
 
 export function toggleFogVisibility() {
-  MM.fogVisible = !MM.fogVisible;
-  game.settings.set(MODULE_ID, "fogVisible", MM.fogVisible);
-  renderFogOverlay();
-  document.querySelector("#cm-toggle-fog-vis")?.classList.toggle("active", MM.fogVisible);
+  setLayerVisible("gm", "fog", !getLayerVisible("gm", "fog"));
 }
 
 // ── Build panel ───────────────────────────────────────────────────────────────
@@ -119,18 +114,9 @@ function _panelHTML() {
   <div class="cm-panel-header">
     <span><i class="fa-solid fa-map"></i> ${game.i18n.localize("CM.MapManager.Title")}</span>
     <div class="cm-header-actions">
-      <button id="cm-toggle-terrain-vis" title="${game.i18n.localize("CM.MapManager.ToggleTerrain")}"
-        class="${MM.terrainVisible ? "active" : ""}">
-        <i class="fa-solid fa-mountain"></i>
+      <button id="cm-layers-btn" title="${game.i18n.localize("CM.Layers.Title")}">
+        <i class="fa-solid fa-layer-group"></i>
       </button>
-      <button id="cm-toggle-region-vis" title="${game.i18n.localize("CM.MapManager.ToggleRegions")}"
-        class="${MM.regionVisible ? "active" : ""}">
-        <i class="fa-solid fa-border-all"></i>
-      </button>
-      ${game.user?.isGM ? `<button id="cm-toggle-fog-vis" title="${game.i18n.localize("CM.MapManager.ToggleFog")}"
-        class="${MM.fogVisible ? "active" : ""}">
-        <i class="fa-solid fa-cloud"></i>
-      </button>` : ""}
       <button id="cm-close-mm" title="${game.i18n.localize("CM.MapManager.Close")}"><i class="fa-solid fa-xmark"></i></button>
     </div>
   </div>
@@ -145,20 +131,6 @@ function _panelHTML() {
   </div>
 
   <div class="cm-panel-tab-body" id="cm-tab-paint">
-
-  <div class="cm-player-vis-row">
-    <span>${game.i18n.localize("CM.MapManager.PlayersSee")}</span>
-    <button id="cm-toggle-terrain-players" title="${game.i18n.localize("CM.MapManager.ToggleTerrainPlayers")}"
-      class="${game.settings.get(MODULE_ID, "terrainVisiblePlayers") ? "active" : ""}"
-      data-pv="${game.settings.get(MODULE_ID, "terrainVisiblePlayers") ? "on" : "off"}">
-      <i class="fa-solid fa-mountain"></i>
-    </button>
-    <button id="cm-toggle-region-players" title="${game.i18n.localize("CM.MapManager.ToggleRegionsPlayers")}"
-      class="${game.settings.get(MODULE_ID, "regionVisiblePlayers") ? "active" : ""}"
-      data-pv="${game.settings.get(MODULE_ID, "regionVisiblePlayers") ? "on" : "off"}">
-      <i class="fa-solid fa-border-all"></i>
-    </button>
-  </div>
 
   <div class="cm-map-config-row">
     <button id="cm-map-config" class="cm-map-config-btn">
@@ -370,7 +342,7 @@ function _bindEvents(panel) {
     showInfoPopup(e.currentTarget, `
       <p><strong>Overland Map Manager</strong></p>
       <ul>
-        <li><strong>Toggles</strong> — Toggles for Terrain, Region, and Fog overlays, separately for GM and Player. Determine whether each overlay is viewable. By default Terrain/Region overlays are disabled for players; Fog is assumed on if enabled in Map Config → Fog.</li>
+        <li><strong>Layers</strong> (<i class="fa-solid fa-layer-group"></i> in the header, and the button just outside the map's top-left corner) — Choose which overlays (Fog, Terrain, Region, Tags) the <strong>GM</strong> and the <strong>Players</strong> see. Lock a column to stop accidental changes; the Players column starts locked. Defaults: GM — Fog, Region, Tags on; Players — Fog only. Tags are a placeholder for now.</li>
         <li><strong>Map Config</strong> — Open for additional details. Configures basic settings for your hex crawl.</li>
         <li><strong>Paint Fog Status</strong> — Rapidly change the status of hexes (Hidden / Discovered / Revealed / Explored) using the hex paint brush.</li>
         <li><strong>Terrain Types</strong> — Create different terrain, and edit them to set movement costs and individual encounter tables.</li>
@@ -389,25 +361,10 @@ function _bindEvents(panel) {
       </ul>`);
   });
 
-  // Visibility toggles
-  panel.querySelector("#cm-toggle-terrain-vis").addEventListener("click", () => toggleTerrainVisibility());
-  panel.querySelector("#cm-toggle-region-vis").addEventListener("click", () => toggleRegionVisibility());
-  panel.querySelector("#cm-toggle-fog-vis")?.addEventListener("click", () => toggleFogVisibility());
-
-  // Player visibility toggles
-  panel.querySelector("#cm-toggle-terrain-players").addEventListener("click", async (e) => {
-    const btn  = e.currentTarget;
-    const next = !game.settings.get(MODULE_ID, "terrainVisiblePlayers");
-    await game.settings.set(MODULE_ID, "terrainVisiblePlayers", next);
-    btn.classList.toggle("active", next);
-    btn.dataset.pv = next ? "on" : "off";
-  });
-  panel.querySelector("#cm-toggle-region-players").addEventListener("click", async (e) => {
-    const btn  = e.currentTarget;
-    const next = !game.settings.get(MODULE_ID, "regionVisiblePlayers");
-    await game.settings.set(MODULE_ID, "regionVisiblePlayers", next);
-    btn.classList.toggle("active", next);
-    btn.dataset.pv = next ? "on" : "off";
+  // Layers menu (GM / Players layer visibility)
+  panel.querySelector("#cm-layers-btn").addEventListener("click", (e) => {
+    e.stopPropagation();
+    openLayersMenu(e.currentTarget);
   });
 
   // Map Config
@@ -831,19 +788,10 @@ function _refreshActiveLabel(panel) {
   }
 }
 
+/** Painting auto-shows the GM's Terrain / Region layers (shared Layers state). */
 function _ensureVisible(panel) {
-  if (!MM.terrainVisible) {
-    MM.terrainVisible = true;
-    game.settings.set(MODULE_ID, "terrainVisible", true);
-    if (MM.terrainGfx) MM.terrainGfx.visible = true;
-    panel?.querySelector("#cm-toggle-terrain-vis")?.classList.add("active");
-  }
-  if (!MM.regionVisible) {
-    MM.regionVisible = true;
-    game.settings.set(MODULE_ID, "regionVisible", true);
-    if (MM.regionGfx) MM.regionGfx.visible = true;
-    panel?.querySelector("#cm-toggle-region-vis")?.classList.add("active");
-  }
+  if (!getLayerVisible("gm", "terrain")) setLayerVisible("gm", "terrain", true);
+  if (!getLayerVisible("gm", "region"))  setLayerVisible("gm", "region",  true);
 }
 
 // ── Edit handlers ─────────────────────────────────────────────────────────────

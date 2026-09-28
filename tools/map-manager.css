@@ -77,49 +77,6 @@
 .cm-panel-header button:hover    { background: var(--cm-bg-control); color: var(--cm-text-max); }
 .cm-panel-header button.active   { background: var(--cm-tint-green); border-color: var(--cm-edge-4a7c4e); color: var(--cm-accent-green); }
 
-/* ── Player visibility row ── */
-.cm-player-vis-row {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 12px;
-  background: var(--cm-bg-sunken);
-  border-bottom: 1px solid var(--cm-border-faint);
-  font-size: 11px;
-  color: var(--cm-text-fainter);
-}
-.cm-player-vis-row span {
-  flex: 1;
-}
-.cm-player-vis-row button {
-  background: none;
-  border: 1px solid var(--cm-border-strong);
-  border-radius: 4px;
-  color: var(--cm-text-muted);
-  cursor: pointer;
-  height: 22px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  font-size: 11px;
-  padding: 0 5px;
-  transition: background 0.15s, color 0.15s;
-  flex-shrink: 0;
-}
-.cm-player-vis-row button:hover  { background: var(--cm-bg-control); color: var(--cm-text-max); }
-.cm-player-vis-row button.active { background: var(--cm-tint-blue); border-color: var(--cm-edge-4a6a8e); color: var(--cm-accent-blue); }
-.cm-player-vis-row button::after {
-  font-family: "Font Awesome 6 Free";
-  font-weight: 900;
-  font-size: 7px;
-  opacity: 0.8;
-  content: "\f070"; /* fa-eye-slash — hidden by default */
-}
-.cm-player-vis-row button[data-pv="on"]::after {
-  content: "\f06e"; /* fa-eye — visible */
-}
-
 /* ── Map Config button ── */
 /* ── Paint sync status indicator ── */
 .cm-em-paint-status {
@@ -3473,7 +3430,7 @@
 .cm-fx-enc-list:empty { display: none; }
 .cm-fx-enc-list { margin-bottom: 4px; }
 
-/* ── Map corner button (test) — see tools/map-corner-button.js ──
+/* ── Map corner Layers button — see tools/map-corner-button.js ──
    Pinned at 0,0 and moved with an inline transform every frame
    (translate to the anchor, then -100% so it hangs off its bottom-right). */
 #cm-map-corner-btn {
@@ -3485,18 +3442,15 @@
   top: 0;
   z-index: 1;
   will-change: transform;
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 5px;
-  width: auto;
-  height: auto;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
   margin: 0;
-  padding: 4px 10px;
-  font-family: var(--font-primary, sans-serif);
-  font-size: 12px;
-  font-weight: 600;
+  padding: 0;
+  font-size: 14px;
   line-height: 1;
-  white-space: nowrap;
   color: var(--cm-accent-blue);
   background: var(--cm-bg-panel);
   border: 1px solid var(--cm-edge-3a5a7a);
@@ -3504,6 +3458,7 @@
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
   cursor: pointer;
 }
+#cm-map-corner-btn i { margin: 0; }
 /* Hidden instantly while the map pans / zooms; fades back in once settled. */
 #cm-map-corner-btn { transition: opacity 0.15s ease-in; }
 #cm-map-corner-btn.cm-map-corner-btn--moving {
@@ -3514,4 +3469,79 @@
 #cm-map-corner-btn:hover {
   color: var(--cm-text-bright);
   background: var(--cm-tint-blue-strong);
+}
+
+/* ── Layers menu (GM / Players layer visibility) — tools/layer-visibility.js ── */
+#cm-layers-menu {
+  /* UI scale: see tools/ui-scale.js. */
+  zoom: var(--cm-ui-scale);
+  color-scheme: var(--cm-color-scheme);
+  position: fixed;
+  min-width: 190px;
+  padding: 6px 10px 8px;
+  background: var(--cm-bg-panel);
+  border: 1px solid var(--cm-border-strong);
+  border-radius: 6px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.6);
+  font-family: var(--font-primary, sans-serif);
+  font-size: 12px;
+  color: var(--cm-text);
+}
+.cm-layers-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  color: var(--cm-text-muted);
+  padding-bottom: 5px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--cm-border-faint);
+}
+.cm-layers-title i { margin-right: 4px; color: var(--cm-accent-blue); }
+.cm-layers-grid {
+  display: grid;
+  grid-template-columns: 1fr 52px 52px;
+  align-items: center;
+  row-gap: 2px;
+}
+.cm-layers-colhead {
+  text-align: center;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--cm-text-fainter);
+  padding-bottom: 2px;
+}
+.cm-layers-label { padding: 2px 0; }
+.cm-layers-note { font-size: 10px; color: var(--cm-text-faint); cursor: help; }
+.cm-layers-cell {
+  display: flex;
+  justify-content: center;
+  margin: 0;
+  cursor: pointer;
+}
+.cm-layers-cell input { margin: 0; cursor: pointer; }
+.cm-layers-cell input:disabled { opacity: 0.45; cursor: not-allowed; }
+.cm-layers-lock {
+  justify-self: center;
+  width: 28px;
+  height: 22px;
+  margin-top: 5px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  background: none;
+  border: 1px solid var(--cm-border-strong);
+  border-radius: 4px;
+  color: var(--cm-text-faint);
+  cursor: pointer;
+}
+.cm-layers-lock:hover { color: var(--cm-text-strong); background: var(--cm-bg-raised); }
+.cm-layers-lock.is-locked {
+  color: var(--cm-ink-e8a040, #e8a040);
+  border-color: var(--cm-edge-7c6a2a, #7c6a2a);
+  background: rgba(232, 160, 64, 0.1);
 }

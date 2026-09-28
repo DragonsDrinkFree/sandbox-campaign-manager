@@ -7,6 +7,8 @@
 - Timers using day+ Units get loged under "long Term" Timers.
 - Tags have become paintable. 
 - Tag Effects added. Tags can now be used to add additional movement options/costs, Additional PDF/Journal Links, Encounter tables.
+- Layers button added to corner of maps to help control visible states
+
 ## Minor
 - UI Updates to handle new tag system.
 

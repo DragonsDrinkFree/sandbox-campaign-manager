@@ -7,7 +7,7 @@
 import { MODULE_ID, DEFAULT_FOG_STATES } from "./map-manager.js";
 import { migrateEncounterArray } from "./encounter-ui.js";
 
-export const CURRENT_SCHEMA_VERSION = 8;
+export const CURRENT_SCHEMA_VERSION = 9;
 
 // ── Migration functions ───────────────────────────────────────────────────────
 // Each function migrates from the previous version to the named version.
@@ -394,6 +394,23 @@ async function _migrate_v8() {
   }
 }
 
+// v8 → v9: the Layers menu (tools/layer-visibility.js) introduced a full
+// Players column (Fog / Terrain / Region / Tags). Older worlds could carry
+// terrain/region "on" for players from the previous "Players see:" toggles,
+// so reset the whole Players column once to the defaults: Fog on, the rest off.
+async function _migrate_v9() {
+  const defaults = {
+    fogVisiblePlayers:     true,
+    terrainVisiblePlayers: false,
+    regionVisiblePlayers:  false,
+    tagVisiblePlayers:     false,
+  };
+  for (const [key, value] of Object.entries(defaults)) {
+    await game.settings.set(MODULE_ID, key, value);
+  }
+  console.log("SCM | v9 migration: Players layer visibility reset to defaults (Fog on; Terrain/Region/Tags off)");
+}
+
 // ── Runner ────────────────────────────────────────────────────────────────────
 
 export async function runMigrationsIfNeeded() {
@@ -411,6 +428,7 @@ export async function runMigrationsIfNeeded() {
   if (stored < 6) await _migrate_v6();
   if (stored < 7) await _migrate_v7();
   if (stored < 8) await _migrate_v8();
+  if (stored < 9) await _migrate_v9();
 
   await game.settings.set(MODULE_ID, "schemaVersion", CURRENT_SCHEMA_VERSION);
   console.log(`SCM | Migration complete. Schema version: ${CURRENT_SCHEMA_VERSION}`);

@@ -1,0 +1,190 @@
+/* ============================================================
+   Campaign Master — Layer Visibility
+   One place for the overland layer toggles (Fog / Terrain /
+   Region / Tags) for the GM and for Players, plus the "Layers"
+   dropdown menu used by the map-corner button and the Overland
+   Map Manager header.
+
+   Settings (registered in sandbox-campaign-manager.js):
+     GM column      — client:  fogVisible, terrainVisible, regionVisible, tagVisible
+     Players column — world:   fogVisiblePlayers, terrainVisiblePlayers,
+                               regionVisiblePlayers, tagVisiblePlayers
+     Column locks   — client:  layerLockGM, layerLockPlayers
+   A locked column's checkboxes are disabled in the menu (UI guard only).
+
+   Tags have no map presence yet — their checkboxes are stored
+   placeholders and are not applied to any layer.
+   ============================================================ */
+
+import { MODULE_ID, MM, getSceneSettings, renderFogOverlay, renderTerrainOverlay, renderRegionOverlay } from "./map-manager.js";
+import { escHtml, liftAbove } from "./utils.js";
+import { anchorRect } from "./ui-scale.js";
+
+export const LAYERS  = ["fog", "terrain", "region", "tags"];
+export const COLUMNS = ["gm", "players"];
+
+const _KEYS = {
+  gm:      { fog: "fogVisible",        terrain: "terrainVisible",        region: "regionVisible",        tags: "tagVisible" },
+  players: { fog: "fogVisiblePlayers", terrain: "terrainVisiblePlayers", region: "regionVisiblePlayers", tags: "tagVisiblePlayers" },
+};
+const _LOCK_KEYS = { gm: "layerLockGM", players: "layerLockPlayers" };
+
+/** Setting keys this module owns (used to refresh on updateSetting). */
+export const LAYER_SETTING_KEYS = new Set([
+  ...Object.values(_KEYS.gm), ...Object.values(_KEYS.players), ...Object.values(_LOCK_KEYS),
+].map(k => `${MODULE_ID}.${k}`));
+
+const _L = (k) => game.i18n.localize(`CM.Layers.${k}`);
+
+// ── State ─────────────────────────────────────────────────────────────────────
+
+export function getLayerVisible(column, layer) {
+  return !!game.settings.get(MODULE_ID, _KEYS[column][layer]);
+}
+
+/** Persist a layer toggle and apply it. GM-column changes apply immediately
+ *  on this client; world (Players) changes reach players via updateSetting. */
+export async function setLayerVisible(column, layer, value) {
+  await game.settings.set(MODULE_ID, _KEYS[column][layer], !!value);
+  if (column === "gm") applyLayerVisibility();
+}
+
+export function isColumnLocked(column) {
+  return !!game.settings.get(MODULE_ID, _LOCK_KEYS[column]);
+}
+
+export async function setColumnLocked(column, locked) {
+  await game.settings.set(MODULE_ID, _LOCK_KEYS[column], !!locked);
+}
+
+function _isOverlandScene() {
+  const ss = getSceneSettings();
+  return ss.enabled === true && ss.sceneType === "overland";
+}
+
+/** Effective visibility of a layer for the current user (GM → own column, player → Players). */
+export function effectiveLayerVisible(layer) {
+  return getLayerVisible(game.user?.isGM ? "gm" : "players", layer);
+}
+
+/**
+ * Apply the current user's layer visibility to the overland overlays:
+ * terrain / region PIXI layers, and fog (re-rendered — for players the fog
+ * filter also hides terrain/region on fogged hexes, so those re-render too).
+ */
+export function applyLayerVisibility() {
+  const overland = _isOverlandScene();
+  MM.terrainVisible = getLayerVisible("gm", "terrain");
+  MM.regionVisible  = getLayerVisible("gm", "region");
+  MM.fogVisible     = getLayerVisible("gm", "fog");
+  if (MM.terrainGfx) MM.terrainGfx.visible = overland && effectiveLayerVisible("terrain");
+  if (MM.regionGfx)  MM.regionGfx.visible  = overland && effectiveLayerVisible("region");
+  renderFogOverlay();
+  if (!game.user?.isGM) { renderTerrainOverlay(); renderRegionOverlay(); }
+  _refreshMenu();
+}
+
+// ── Menu ──────────────────────────────────────────────────────────────────────
+
+const MENU_ID = "cm-layers-menu";
+let _menuAnchor = null;
+
+function _menuHtml() {
+  const rows = LAYERS.map(layer => `
+    <div class="cm-layers-label">${escHtml(_L(layer === "tags" ? "Tags" : layer[0].toUpperCase() + layer.slice(1)))}${
+      layer === "tags" ? ` <i class="fa-solid fa-circle-info cm-layers-note" title="${escHtml(_L("TagsPlaceholder"))}"></i>` : ""}</div>
+    ${COLUMNS.map(col => `
+      <label class="cm-layers-cell">
+        <input type="checkbox" data-col="${col}" data-layer="${layer}"
+          ${getLayerVisible(col, layer) ? "checked" : ""} ${isColumnLocked(col) ? "disabled" : ""}>
+      </label>`).join("")}`).join("");
+
+  const locks = COLUMNS.map(col => {
+    const locked = isColumnLocked(col);
+    return `<button type="button" class="cm-layers-lock${locked ? " is-locked" : ""}" data-col="${col}"
+      title="${escHtml(_L(locked ? "Unlock" : "Lock"))}">
+      <i class="fa-solid ${locked ? "fa-lock" : "fa-lock-open"}"></i></button>`;
+  }).join("");
+
+  return `
+    <div class="cm-layers-title"><i class="fa-solid fa-layer-group"></i> ${escHtml(_L("Title"))}</div>
+    <div class="cm-layers-grid">
+      <div></div>
+      <div class="cm-layers-colhead">${escHtml(_L("GM"))}</div>
+      <div class="cm-layers-colhead">${escHtml(_L("Players"))}</div>
+      ${rows}
+      <div></div>
+      ${locks}
+    </div>`;
+}
+
+function _refreshMenu() {
+  const menu = document.getElementById(MENU_ID);
+  if (menu) menu.innerHTML = _menuHtml();
+}
+
+function _onOutside(e) {
+  const menu = document.getElementById(MENU_ID);
+  if (!menu) return;
+  if (menu.contains(e.target) || _menuAnchor?.contains(e.target)) return;
+  closeLayersMenu();
+}
+
+function _onKey(e) {
+  if (e.key === "Escape") closeLayersMenu();
+}
+
+/** Open the Layers dropdown below `anchorEl` (toggles closed if already open for it). */
+export function openLayersMenu(anchorEl) {
+  const already = document.getElementById(MENU_ID) && _menuAnchor === anchorEl;
+  closeLayersMenu();
+  if (already) return;
+
+  const menu = document.createElement("div");
+  menu.id = MENU_ID;
+  menu.innerHTML = _menuHtml();
+  const r = anchorRect(anchorEl);
+  menu.style.left = `${r.left}px`;
+  menu.style.top  = `${r.bottom + 4}px`;
+  liftAbove(menu, 10);
+  document.body.appendChild(menu);
+  _menuAnchor = anchorEl;
+
+  // Keep canvas / panel handlers from reacting to clicks inside the menu.
+  menu.addEventListener("pointerdown", (e) => e.stopPropagation());
+  menu.addEventListener("change", (e) => {
+    const cb = e.target.closest("input[data-col]");
+    if (!cb || isColumnLocked(cb.dataset.col)) return;
+    setLayerVisible(cb.dataset.col, cb.dataset.layer, cb.checked);
+  });
+  menu.addEventListener("click", (e) => {
+    const lock = e.target.closest(".cm-layers-lock");
+    if (!lock) return;
+    setColumnLocked(lock.dataset.col, !isColumnLocked(lock.dataset.col)).then(_refreshMenu);
+  });
+
+  setTimeout(() => {
+    if (!menu.isConnected) return;
+    document.addEventListener("mousedown", _onOutside, true);
+    document.addEventListener("keydown", _onKey, true);
+  }, 0);
+}
+
+/** Close the menu. With `onlyForAnchor`, only if it was opened from that element. */
+export function closeLayersMenu(onlyForAnchor = null) {
+  if (onlyForAnchor && _menuAnchor !== onlyForAnchor) return;
+  document.getElementById(MENU_ID)?.remove();
+  document.removeEventListener("mousedown", _onOutside, true);
+  document.removeEventListener("keydown", _onKey, true);
+  _menuAnchor = null;
+}
+
+/** Close the menu if the element it was opened from has left the DOM (e.g. its panel closed). */
+export function closeLayersMenuIfDetached() {
+  if (_menuAnchor && !_menuAnchor.isConnected) closeLayersMenu();
+}
+
+/** Re-render an open menu (e.g. after a setting changed elsewhere). */
+export function refreshLayersMenu() {
+  _refreshMenu();
+}

@@ -110,6 +110,18 @@
       "ToggleRegionsPlayers": "Toggle region borders for players",
       "Close": "Close"
     },
+    "Layers": {
+      "Title": "Layers",
+      "GM": "GM",
+      "Players": "Players",
+      "Fog": "Fog",
+      "Terrain": "Terrain",
+      "Region": "Region",
+      "Tags": "Tags",
+      "Lock": "Lock column",
+      "Unlock": "Unlock column",
+      "TagsPlaceholder": "Tags have no map overlay yet \u2014 this setting is saved for when they do."
+    },
     "Tags": {
       "EditTitle": "Edit Tag: {name}",
       "Mechanics": "Mechanics",

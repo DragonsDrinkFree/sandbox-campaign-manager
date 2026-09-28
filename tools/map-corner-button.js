@@ -15,11 +15,13 @@
    element visibly trails the WebGL canvas during a pan / zoom, so the
    button hides while the map moves and fades back in once it settles.
 
-   Currently only opens a "Hello World" dialog.
+   Opens the Layers menu (GM / Players layer visibility — see
+   layer-visibility.js). Overland scenes only.
    ============================================================ */
 
 import { getSceneSettings } from "./map-manager.js";
 import { toPanelSpace } from "./ui-scale.js";
+import { openLayersMenu, closeLayersMenu } from "./layer-visibility.js";
 
 const BTN_ID = "cm-map-corner-btn";
 const GAP       = 8;     // screen px between the button and the map corner
@@ -36,22 +38,19 @@ function _btn() {
 /** Create the button (if applicable for this user/scene) and start tracking. */
 export function initMapCornerButton() {
   destroyMapCornerButton();
-  if (!game.user?.isGM || !canvas?.ready || !getSceneSettings().enabled) return;
+  const ss = getSceneSettings();
+  if (!game.user?.isGM || !canvas?.ready || !ss.enabled || ss.sceneType !== "overland") return;
 
   const btn = document.createElement("button");
   btn.id    = BTN_ID;
   btn.type  = "button";
-  btn.title = "Map corner button (test)";
-  btn.innerHTML = `<i class="fa-solid fa-wand-magic-sparkles"></i> BTN`;
+  btn.title = game.i18n.localize("CM.Layers.Title");
+  btn.innerHTML = `<i class="fa-solid fa-layer-group"></i>`;
   // Keep clicks off the canvas (no drag-select / token deselect underneath).
   btn.addEventListener("pointerdown", (e) => e.stopPropagation());
   btn.addEventListener("click", (e) => {
     e.stopPropagation();
-    foundry.applications.api.DialogV2.prompt({
-      window:  { title: "Hello World" },
-      content: "<p>Hello World</p>",
-      rejectClose: false,
-    });
+    openLayersMenu(btn);
   });
   document.body.appendChild(btn);
 
@@ -92,6 +91,7 @@ export function positionMapCornerButton() {
   // it pans / zooms, so hide it during movement and fade it back in once the
   // map has been still for SETTLE_MS.
   if (moved) {
+    closeLayersMenu(btn);   // a menu opened from this button would be left behind
     btn.classList.add("cm-map-corner-btn--moving");
     clearTimeout(_settleTimer);
     _settleTimer = setTimeout(() => _btn()?.classList.remove("cm-map-corner-btn--moving"), SETTLE_MS);
@@ -112,5 +112,6 @@ export function destroyMapCornerButton() {
   clearTimeout(_settleTimer);
   _settleTimer = null;
   _lastKey = null;
+  if (_btn()) closeLayersMenu(_btn());
   _btn()?.remove();
 }

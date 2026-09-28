@@ -25,6 +25,7 @@ import { applyUiScale, toPanelSpace }                    from "./tools/ui-scale.
 import {
   initMapCornerButton, destroyMapCornerButton, schedulePositionMapCornerButton,
 } from "./tools/map-corner-button.js";
+import { applyLayerVisibility, refreshLayersMenu, LAYER_SETTING_KEYS } from "./tools/layer-visibility.js";
 import {
   toggleExplorationManagerUI, closeExplorationManagerUI, refreshExplorationTagList,
   getResolvedExplorationConfig, getZones, getRooms,
@@ -112,8 +113,10 @@ Hooks.once("init", () => {
   game.settings.register(MODULE_ID, "trackerActive", {
     scope: "client", config: false, type: Boolean, default: false,
   });
+  // Layer visibility — GM column (client) / Players column (world); see
+  // tools/layer-visibility.js. Tags are placeholders (no map presence yet).
   game.settings.register(MODULE_ID, "terrainVisible", {
-    scope: "client", config: false, type: Boolean, default: true,
+    scope: "client", config: false, type: Boolean, default: false,
   });
   game.settings.register(MODULE_ID, "regionVisible", {
     scope: "client", config: false, type: Boolean, default: true,
@@ -126,6 +129,22 @@ Hooks.once("init", () => {
   });
   game.settings.register(MODULE_ID, "regionVisiblePlayers", {
     scope: "world", config: false, type: Boolean, default: false,
+  });
+  game.settings.register(MODULE_ID, "fogVisiblePlayers", {
+    scope: "world", config: false, type: Boolean, default: true,
+  });
+  game.settings.register(MODULE_ID, "tagVisible", {
+    scope: "client", config: false, type: Boolean, default: true,
+  });
+  game.settings.register(MODULE_ID, "tagVisiblePlayers", {
+    scope: "world", config: false, type: Boolean, default: false,
+  });
+  // Layers-menu column locks (GM interface state).
+  game.settings.register(MODULE_ID, "layerLockGM", {
+    scope: "client", config: false, type: Boolean, default: false,
+  });
+  game.settings.register(MODULE_ID, "layerLockPlayers", {
+    scope: "client", config: false, type: Boolean, default: true,
   });
   game.settings.register(MODULE_ID, "parties", {
     scope: "world", config: false, type: Object, default: {},
@@ -318,12 +337,6 @@ function _isOverlandScene() {
 function _isExplorationScene() {
   const ss = getSceneSettings();
   return ss.enabled === true && ss.sceneType === "exploration";
-}
-
-// Returns effective PIXI layer visibility for the current user:
-// GMs use their own client toggle; players use the GM-controlled world setting.
-function _effectiveVisible(gmVisible, playerSettingKey) {
-  return game.user.isGM ? gmVisible : game.settings.get(MODULE_ID, playerSettingKey);
 }
 
 // Extracted helper — avoids repeating the long dependency object everywhere.
@@ -729,11 +742,8 @@ Hooks.on("canvasReady", async () => {
 
   await migrateIfNeeded();
 
-  MM.terrainVisible = game.settings.get(MODULE_ID, "terrainVisible");
-  MM.regionVisible  = game.settings.get(MODULE_ID, "regionVisible");
   const mmEnabled = _isOverlandScene();
-  if (MM.terrainGfx)   MM.terrainGfx.visible   = mmEnabled && _effectiveVisible(MM.terrainVisible, "terrainVisiblePlayers");
-  if (MM.regionGfx)    MM.regionGfx.visible     = mmEnabled && _effectiveVisible(MM.regionVisible, "regionVisiblePlayers");
+  applyLayerVisibility();   // terrain / region / fog per GM or Players column
   if (MM.hexConfigGfx) MM.hexConfigGfx.visible  = mmEnabled;
 
   // Auto-manage tools: tracker on by default for overland, both off+hidden otherwise
@@ -791,8 +801,7 @@ Hooks.on("updateScene", (scene, changes) => {
   }
   if (changes.flags[MODULE_ID].sceneSettings !== undefined) {
     const mmEnabled = _isOverlandScene();
-    if (MM.terrainGfx)   MM.terrainGfx.visible   = mmEnabled && _effectiveVisible(MM.terrainVisible, "terrainVisiblePlayers");
-    if (MM.regionGfx)    MM.regionGfx.visible     = mmEnabled && _effectiveVisible(MM.regionVisible, "regionVisiblePlayers");
+    applyLayerVisibility();
     if (MM.hexConfigGfx) MM.hexConfigGfx.visible  = mmEnabled;
     if (mmEnabled) {
       game.settings.set(MODULE_ID, "trackerActive", true);
@@ -804,14 +813,12 @@ Hooks.on("updateScene", (scene, changes) => {
   }
 });
 
-// Re-evaluate PIXI layer visibility for players when the GM changes the world toggle.
+// Layer visibility settings changed: players re-apply the GM-controlled world
+// (Players column) toggles; GMs just refresh an open Layers menu.
 Hooks.on("updateSetting", (setting) => {
-  if (game.user.isGM) return;
-  const key = setting.key;
-  if (key !== `${MODULE_ID}.terrainVisiblePlayers` && key !== `${MODULE_ID}.regionVisiblePlayers`) return;
-  const mmEnabled = _isOverlandScene();
-  if (MM.terrainGfx) MM.terrainGfx.visible = mmEnabled && game.settings.get(MODULE_ID, "terrainVisiblePlayers");
-  if (MM.regionGfx)  MM.regionGfx.visible  = mmEnabled && game.settings.get(MODULE_ID, "regionVisiblePlayers");
+  if (!LAYER_SETTING_KEYS.has(setting.key)) return;
+  if (game.user.isGM) refreshLayersMenu();
+  else applyLayerVisibility();
 });
 
 // When the active party changes: swap party tokens on the scene (overland only),

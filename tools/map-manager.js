@@ -301,6 +301,11 @@ export function destroyMapGfx() {
 }
 
 // ── Fog visibility filter ─────────────────────────────────────────────────────
+
+/** Players column Fog toggle (world setting; see tools/layer-visibility.js). */
+function _playerFogVisible() {
+  try { return game.settings.get(MODULE_ID, "fogVisiblePlayers") !== false; } catch { return true; }
+}
 //
 // Returns null (no restriction) for GM or when fog is disabled.
 // For players, returns a function (key) => boolean — true means the hex is
@@ -310,6 +315,8 @@ function _buildFogFilter() {
   const cfg = getMapConfig();
   if (!cfg.fogEnabled) return null;
   if (game.user?.isGM) return null;
+  // GM switched Player Fog off (Layers menu) — players see the whole map.
+  if (!_playerFogVisible()) return null;
 
   const partyId        = _activePartyId();
   const statusOptions  = getMapStatusOptions();
@@ -1107,6 +1114,7 @@ export function renderFogOverlay(hexConfigsOverride = null) {
 
   const isGM = game.user?.isGM ?? false;
   if (isGM && !MM.fogVisible) return;
+  if (!isGM && !_playerFogVisible()) return;   // Layers menu → Players → Fog
   // GM Opacity only ever dims the GM's own view; each Fog State's own
   // opacity (below) still determines the relative difference between hexes
   // for both the GM and players.
