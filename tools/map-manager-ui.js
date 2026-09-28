@@ -375,7 +375,7 @@ function _bindEvents(panel) {
         <li><strong>Paint Fog Status</strong> — Rapidly change the status of hexes (Hidden / Discovered / Revealed / Explored) using the hex paint brush.</li>
         <li><strong>Terrain Types</strong> — Create different terrain, and edit them to set movement costs and individual encounter tables.</li>
         <li><strong>Regions</strong> — Create different regions, and edit them to set movement costs. Regions are designed as informational borders.</li>
-        <li><strong>Tags</strong> — Create tags and paint them onto hexes. A hex can carry any number of tags. Selecting a tag highlights the hexes that carry it; hover a hex (with nothing selected) to list its tags. Tags can also be applied through Map, Terrain and Region configs, or per hex from Configure. Edit a tag (pen icon) to give it mechanics — e.g. an <em>Additional Source</em> effect adds a Journal/PDF tab to the Campaign Overview Location tab on every hex that carries the tag.</li>
+        <li><strong>Tags</strong> — Create tags and paint them onto hexes. A hex can carry any number of tags. Selecting a tag highlights the hexes that carry it; hover a hex (with nothing selected) to list its tags. Tags can also be applied through Map, Terrain and Region configs, or per hex from Configure. Edit a tag (pen icon) to give it mechanics — e.g. an <em>Additional Source</em> effect adds a Journal/PDF tab to the Campaign Overview Location tab on every hex that carries the tag; a <em>Movement Override</em> effect (e.g. Road, River) offers movers a cheaper route alongside standard terrain.</li>
         <li><strong>Brush Size</strong> — How many hexes you paint with a selected Status, Terrain, or Region.</li>
         <li><strong>Mode</strong>
           <ul>

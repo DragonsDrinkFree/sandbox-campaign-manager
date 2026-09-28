@@ -45,7 +45,7 @@ const _INFO_PANEL = {
       </li>
       <li><strong>Zones</strong> — High-level organizational structures that cover multiple sub-locations (e.g. <em>"Floor 1"</em>, <em>"The Basement"</em>). Areas that have multiple rooms grouped into an overarching theme or sharing an encounter table.</li>
       <li><strong>Locations</strong> — Your adventure's main points of interest: rooms in a dungeon, areas on the surface — the places that get individual descriptions as players move through them.</li>
-      <li><strong>Tags</strong> — Freeform fields you paint over any part of the map (e.g. <em>"Darkness"</em>, <em>"Flooded"</em>). Unlike zones and locations, tags can overlap each other — one spot can carry several tags.</li>
+      <li><strong>Tags</strong> — Freeform fields you paint over any part of the map (e.g. <em>"Darkness"</em>, <em>"Flooded"</em>). Unlike zones and locations, tags can overlap each other — one spot can carry several tags. Give a tag a <em>Movement Override</em> effect (edit it) to make its field cost more or less movement for chosen movement types; where two such fields overlap, the GM picks which applies.</li>
       <li><strong>Paint Tools</strong> — Paint different shapes on the map using a Zone, Location or Tag as the selected "color".
         <ul>
           <li>By default different zones, and different locations, share a color — same color does <em>not</em> mean same entity.</li>

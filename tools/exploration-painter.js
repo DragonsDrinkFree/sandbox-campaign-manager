@@ -773,6 +773,22 @@ export function getEntityAtPoint(x, y) {
 
 
 /**
+ * Returns a `(x, y) => tagIds[]` lookup over the current level's painted tag
+ * cells. The flag is parsed once per call to this factory, so path sampling
+ * (movement costs) can query many points cheaply.
+ */
+export function makeTagCellLookup() {
+  const tagMap = getCurrentLevelCells("explorationTagCells");
+  return (x, y) => {
+    const ids = tagMap[_cellKey(_cellSnap(x), _cellSnap(y))];
+    return Array.isArray(ids) ? ids : [];
+  };
+}
+
+/** Paint cell size in canvas pixels (for callers sampling paths against cells). */
+export const PAINT_CELL_SIZE = CELL;
+
+/**
  * Unique tag ids whose painted field overlaps any cell of `locationId` on the
  * currently active level (tag mechanics apply to a location this way).
  */

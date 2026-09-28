@@ -4,7 +4,7 @@
    ============================================================ */
 
 import { refreshCampaignOverview, rerenderCampaignOverview, toggleCampaignOverview, closeCampaignOverview, CampaignConfigApp, PartyConfigApp, ResetCampaignOverviewPositionApp } from "./tools/campaign-overview.js";
-import { bringToFront, PANEL_SELECTORS } from "./tools/utils.js";
+import { bringToFront, PANEL_SELECTORS, escHtml } from "./tools/utils.js";
 import { addSessionNote, getActiveSession } from "./tools/co-sessions.js";
 import { startTracker, stopTracker }                     from "./tools/token-tracker.js";
 import { toggleMapManagerUI, refreshPanelLists, closeMapManagerUI,
@@ -13,6 +13,10 @@ import { getActiveParty, getActivePartyId, getParties, saveParties, getPartyConf
 import { startEncounterWatcher }                          from "./tools/encounter-manager.js";
 import { toggleEncountersPopup, closeEncountersPopup }   from "./tools/encounters-popup.js";
 import { runMigrationsIfNeeded }                          from "./tools/migrations.js";
+import {
+  hexPathBetween, overlandPathCost, overlandRouteOptions,
+  explorationPathCost, getMoveAction, promptMovementChoice, roundCost,
+} from "./tools/movement-effects.js";
 import { maybePromptMovementMigration }                  from "./tools/movement-config-migration.js";
 import { showSetupWizard, SetupWizardApp }               from "./tools/setup-wizard.js";
 import { getSandboxSceneSection }                        from "./tools/sandbox-scene-tab.js";
@@ -542,15 +546,29 @@ Hooks.on("refreshToken", (token) => {
   // Read the drag context's foundPath — Foundry's own computed path including all
   // Ctrl+drag waypoints and pathfinding intermediate steps.
   let dist = 0;
+  let pathPoints = [from, { x: toCX, y: toCY }];
   try {
     const context = canvas.tokens._draggedToken
       ?.mouseInteractionManager?.interactionData?.contexts?.[original.document.id];
     if (context?.foundPath?.length >= 2) {
       dist = original.measureMovementPath(context.foundPath).distance;
+      // Waypoints are top-left positions — sample tag fields at token centres.
+      pathPoints = context.foundPath.map(p => ({ x: p.x + w / 2, y: p.y + h / 2 }));
     } else {
       dist = canvas.grid.measurePath([from, { x: toCX, y: toCY }])?.distance ?? 0;
     }
   } catch { dist = 0; }
+
+  // Out of combat, Movement Override tag fields change the cost: scale the
+  // measured distance by the path's cost/distance ratio. Overlapping fields
+  // (resolved by the GM on commit) preview at their costliest and show "?".
+  let needsChoice = false;
+  if (!isInCombatMode() && dist > 0) {
+    const action = token.document.movementAction ?? original.document.movementAction;
+    const mv     = explorationPathCost(pathPoints, action);
+    if (mv.distance > 0) dist *= mv.cost / mv.distance;
+    needsChoice = mv.overlaps.length > 0;
+  }
 
   let budgetMax, budgetRemaining, wouldExceed;
   if (isInCombatMode()) {
@@ -591,9 +609,9 @@ Hooks.on("refreshToken", (token) => {
     const afterRemaining = isInCombatMode()
       ? (budgetMax - dist)
       : budgetRemaining;
-    hud.textContent = `(${Math.round(afterRemaining)}/${fmtExplDist(budgetMax)})`;
+    hud.textContent = `(${Math.round(afterRemaining)}/${fmtExplDist(budgetMax)})${needsChoice ? " ?" : ""}`;
   } else {
-    hud.textContent = `−${fmtExplDist(dist)} ft`;
+    hud.textContent = `−${fmtExplDist(dist)} ft${needsChoice ? " ?" : ""}`;
   }
 
   // Draw drag line
@@ -1050,28 +1068,85 @@ function _canvasToScreen(x, y) {
   return { x: t.a * x + t.c * y + t.tx, y: t.b * x + t.d * y + t.ty };
 }
 
-function _measureExplDist(tokenDoc, changes) {
+/**
+ * Exploration movement cost of a pending update (tokenDoc still at its old
+ * position): distance, modified by any Movement Override tag fields crossed
+ * (see movement-effects.js). `chosen` resolves overlapping fields.
+ */
+function _explMoveCost(tokenDoc, changes, options, chosen = null) {
   const gs   = canvas.grid.size;
   const from = { x: tokenDoc.x + tokenDoc.width  * gs / 2, y: tokenDoc.y + tokenDoc.height * gs / 2 };
   const to   = { x: (changes.x ?? tokenDoc.x) + tokenDoc.width  * gs / 2, y: (changes.y ?? tokenDoc.y) + tokenDoc.height * gs / 2 };
-  try { return canvas.grid.measurePath([from, to])?.distance ?? 0; } catch { return 0; }
+  return explorationPathCost([from, to], getMoveAction(tokenDoc, changes, options), chosen);
 }
 
-
-// Sample pixel positions along the move line and convert to unique grid offsets.
-// Fine enough sampling (every 40% of a cell) ensures no hex is skipped.
-function _getHexesBetween(x0, y0, x1, y1) {
-  const dx = x1 - x0, dy = y1 - y0;
-  const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) / (canvas.grid.size * 0.4)));
-  const seen = new Set(), result = [];
-  for (let s = 0; s <= steps; s++) {
-    const t = s / steps;
-    const offset = canvas.grid.getOffset({ x: x0 + dx * t, y: y0 + dy * t });
-    const key = `${offset.i},${offset.j}`;
-    if (!seen.has(key)) { seen.add(key); result.push(offset); }
+/**
+ * Overlapping Movement Override fields on an exploration move: the GM picks
+ * which one governs the overlap. A GM mover gets a dialog; a player's move is
+ * held and the GM is whispered a card with one button per option. The choice
+ * travels in the re-issued update's options (cmMoveEffect) so every client's
+ * deduction agrees.
+ */
+async function _requestExplOverlapChoice(tokenDoc, changes, options, move) {
+  const xy   = { x: changes.x ?? tokenDoc.x, y: changes.y ?? tokenDoc.y };
+  const opts = move.overlaps.map(id => ({
+    id, label: move.effects[id] ?? id,
+    cost: _explMoveCost(tokenDoc, changes, options, id).cost,
+  }));
+  if (game.user.isGM) {
+    const choice = await promptMovementChoice({
+      title:   game.i18n.format("CM.Movement.OverlapTitle", { name: tokenDoc.name }),
+      hint:    game.i18n.localize("CM.Movement.OverlapHint"),
+      options: opts,
+      fmt:     fmtExplDist,
+    });
+    if (choice) await tokenDoc.update(xy, { cmMoveEffect: choice });
+    return;
   }
-  return result;
+  ui.notifications.info(game.i18n.localize("CM.Movement.WaitingForGm"));
+  const btns = opts.map(o => `<button data-cm-move-effect="${o.id}" data-scene="${tokenDoc.parent.id}"
+      data-token="${tokenDoc.id}" data-x="${xy.x}" data-y="${xy.y}"
+      style="padding:2px 10px;background:#1a2a3a;border:1px solid #3a5a7a;color:#8bb0d7;border-radius:3px;cursor:pointer;">
+      ${escHtml(o.label)} — ${fmtExplDist(o.cost)}</button>`).join("");
+  ChatMessage.create({
+    content: `<div style="border:1px solid #3a5a7a;border-radius:6px;padding:6px 10px;background:#0f1620;font-size:12px;line-height:1.8;color:#aaa;">
+      <b style="color:#7ab0dd;">${game.i18n.format("CM.Movement.OverlapTitle", { name: escHtml(tokenDoc.name) })}</b>
+      <div>${game.i18n.localize("CM.Movement.OverlapHint")}</div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:5px;">${btns}</div>
+    </div>`,
+    whisper: ChatMessage.getWhisperRecipients("GM"),
+    speaker: { alias: game.i18n.localize("CM.TokenTracker.Speaker") },
+  });
 }
+
+/**
+ * Overland route choice for a tracked party move: standard terrain or any
+ * qualifying Movement Override route (Road / River). The chosen route rides
+ * in the re-issued update's options (cmMoveRoute) to the GM's deduction.
+ */
+async function _promptOverlandRoute(tokenDoc, changes, routes) {
+  const choice = await promptMovementChoice({
+    title:   game.i18n.format("CM.Movement.RouteTitle", { name: tokenDoc.name }),
+    hint:    game.i18n.localize("CM.Movement.RouteHint"),
+    options: routes,
+  });
+  if (!choice) return;
+  if (choice !== "standard") {
+    const route = routes.find(r => r.id === choice);
+    ChatMessage.create({
+      content: `<div style="font-size:12px;">${game.i18n.format("CM.Movement.TravelsVia", {
+        name: escHtml(tokenDoc.name), label: escHtml(route?.label ?? ""),
+        cost: roundCost(route?.cost ?? 0), standard: roundCost(routes[0].cost),
+      })}</div>`,
+      speaker: ChatMessage.getSpeaker({ token: tokenDoc }),
+    });
+  }
+  await tokenDoc.update({ x: changes.x ?? tokenDoc.x, y: changes.y ?? tokenDoc.y }, { cmMoveRoute: choice });
+}
+
+
+// Unique grid offsets along the move line (shared with movement-effects.js).
+const _getHexesBetween = hexPathBetween;
 
 // Store token centers just before each move so we can compute the full path.
 const _tokenPreMoveCenter = new Map();
@@ -1084,7 +1159,7 @@ function _resolveTrackedParty(actor) {
   return tracked ? party : null;
 }
 
-Hooks.on("preUpdateToken", (tokenDoc, changes) => {
+Hooks.on("preUpdateToken", (tokenDoc, changes, options = {}) => {
   if (changes.x === undefined && changes.y === undefined) return;
 
   // Undo return trips bypass everything
@@ -1111,7 +1186,14 @@ Hooks.on("preUpdateToken", (tokenDoc, changes) => {
 
       if (_explMoveAllowed.has(tokenDoc.id)) { _explMoveAllowed.delete(tokenDoc.id); return; }
 
-      const dist = _measureExplDist(tokenDoc, changes);
+      // Movement cost = distance modified by any Movement Override tag fields
+      // crossed. Overlapping fields need the GM to pick one first.
+      const move = _explMoveCost(tokenDoc, changes, options, options.cmMoveEffect ?? null);
+      if (move.overlaps.length && !options.cmMoveEffect) {
+        _requestExplOverlapChoice(tokenDoc, changes, options, move);
+        return false;
+      }
+      const dist = move.cost;
       if (dist > 0) {
         const entry   = resolveExplMax(actor.id);
         const newUsed = entry.used + dist;
@@ -1137,7 +1219,7 @@ Hooks.on("preUpdateToken", (tokenDoc, changes) => {
               ? game.i18n.format("CM.ExplorationMovement.PartyTokenLimitedBy", { name: budget.limiting })
               : tokenDoc.name;
             const key       = foundry.utils.randomID(8);
-            _explPendingMoves.set(key, { tokenId: tokenDoc.id, changes: { x: changes.x, y: changes.y } });
+            _explPendingMoves.set(key, { tokenId: tokenDoc.id, changes: { x: changes.x, y: changes.y }, moveEffect: options.cmMoveEffect ?? null });
             ChatMessage.create({
               content: `<div style="border:1px solid #a06020;border-radius:6px;padding:6px 10px;background:#1a1000;font-size:12px;line-height:1.8;color:#aaa;">
                 <b style="color:#e8a040;">${label}</b>
@@ -1192,6 +1274,25 @@ Hooks.on("preUpdateToken", (tokenDoc, changes) => {
     y: tokenDoc.y + tokenDoc.height * gs / 2,
   });
 
+  // ── Overland route prompt (initiating client — players included) ──────────
+  // Tracked party moves that qualify for a Movement Override route (Road /
+  // River) are held while the mover picks standard terrain or the route.
+  if ((getMapConfig()?.movementType ?? "untracked") === "overland"
+      && options.cmMoveRoute === undefined
+      && !_moveAllowed.has(tokenDoc.id)
+      && _resolveTrackedParty(tokenDoc.actor)) {
+    const routePath = _getHexesBetween(
+      tokenDoc.x + tokenDoc.width * gs / 2, tokenDoc.y + tokenDoc.height * gs / 2,
+      (changes.x ?? tokenDoc.x) + tokenDoc.width * gs / 2, (changes.y ?? tokenDoc.y) + tokenDoc.height * gs / 2);
+    if (routePath.length > 1) {
+      const routes = overlandRouteOptions(routePath);
+      if (routes.length > 1) {
+        _promptOverlandRoute(tokenDoc, changes, routes);
+        return false;
+      }
+    }
+  }
+
   // ── Overland movement limit check (GM only) ───────────────────────────────
   if (!game.user.isGM) return;
   if ((getMapConfig()?.movementType ?? "untracked") !== "overland") return;
@@ -1216,23 +1317,17 @@ Hooks.on("preUpdateToken", (tokenDoc, changes) => {
   const oldCY = tokenDoc.y + tokenDoc.height * gs / 2;
   const newCX = (changes.x ?? tokenDoc.x) + tokenDoc.width  * gs / 2;
   const newCY = (changes.y ?? tokenDoc.y) + tokenDoc.height * gs / 2;
-  const enteredHexes = _getHexesBetween(oldCX, oldCY, newCX, newCY).slice(1);
-  if (!enteredHexes.length) return;
+  const limitPath = _getHexesBetween(oldCX, oldCY, newCX, newCY);
+  if (limitPath.length < 2) return;
 
-  let totalCost = 0;
-  for (const { i, j } of enteredHexes) {
-    const center  = canvas.grid.getCenterPoint({ i, j });
-    const terrain = getTerrainAtPoint(center.x, center.y);
-    const cost    = terrain ? Number(terrain.data?.movementCost ?? 1) : 1;
-    if (cost > 0) totalCost += cost;
-  }
+  const totalCost = overlandPathCost(limitPath, options.cmMoveRoute ?? null).total;
   if (totalCost <= 0 || totalCost <= storedRemaining) return;
 
   // ── Exceeds limit: cancel move and send GM prompt ─────────────────────────
   const cfg   = getPartyConfig();
   const label = cfg.derivedFields?.find(f => f.id === "overland")?.label ?? "Overland Movement";
   const key   = foundry.utils.randomID(8);
-  _pendingMoves.set(key, { tokenId: tokenDoc.id, changes: { x: changes.x, y: changes.y }, totalCost, partyId: party.id });
+  _pendingMoves.set(key, { tokenId: tokenDoc.id, changes: { x: changes.x, y: changes.y }, totalCost, partyId: party.id, route: options.cmMoveRoute ?? null });
 
   ChatMessage.create({
     content: `<div style="border:1px solid #a06020;border-radius:6px;padding:6px 10px;background:#1a1000;font-size:12px;line-height:1.8;color:#aaa;">
@@ -1253,7 +1348,7 @@ Hooks.on("preUpdateToken", (tokenDoc, changes) => {
   return false; // cancel the token update
 });
 
-Hooks.on("updateToken", async (tokenDoc, changes) => {
+Hooks.on("updateToken", async (tokenDoc, changes, options = {}) => {
   // Undo return trips bypass all movement logic
   if (_moveBypass.has(tokenDoc.id)) { _moveBypass.delete(tokenDoc.id); return; }
   if (changes.x === undefined && changes.y === undefined) return;
@@ -1275,8 +1370,11 @@ Hooks.on("updateToken", async (tokenDoc, changes) => {
     if (storedDist !== undefined) {
       dist = storedDist;
     } else {
+      // Same cost maths as the initiating client (Movement Override fields +
+      // the GM's overlap choice from options), so every client's cache agrees.
       const old = _tokenPreMoveCenter.get(tokenDoc.id) ?? { x: newCX, y: newCY };
-      try { dist = canvas.grid.measurePath([old, { x: newCX, y: newCY }])?.distance ?? 0; } catch { dist = 0; }
+      dist = explorationPathCost([old, { x: newCX, y: newCY }],
+        getMoveAction(tokenDoc, changes, options), options.cmMoveEffect ?? null).cost;
     }
     // Always advance the stored position so the next non-initiating-client move
     // computes the correct delta — this must happen even during combat (checked
@@ -1334,21 +1432,11 @@ Hooks.on("updateToken", async (tokenDoc, changes) => {
   const enteredHexes  = path.slice(1);
   if (!enteredHexes.length) return;
 
-  // Sum movement costs for each entered hex.
-  // Unpainted hexes cost 1 (base); terrain types can override that cost.
-  let totalCost = 0;
-  const terrainCounts = {};
-  for (const { i, j } of enteredHexes) {
-    const center  = canvas.grid.getCenterPoint({ i, j });
-    const terrain = getTerrainAtPoint(center.x, center.y);
-    const cost    = terrain ? Number(terrain.data?.movementCost ?? 1) : 1;
-    if (cost <= 0) continue;
-    totalCost += cost;
-    if (terrain) {
-      if (!terrainCounts[terrain.name]) terrainCounts[terrain.name] = { cost, count: 0 };
-      terrainCounts[terrain.name].count++;
-    }
-  }
+  // Sum movement costs for each entered hex (terrain cost; unpainted = 1),
+  // using the Movement Override route chosen at the prompt, if any.
+  const pathCost      = overlandPathCost(path, options.cmMoveRoute ?? null);
+  const totalCost     = pathCost.total;
+  const terrainCounts = pathCost.counts;
   if (totalCost <= 0) return;
 
   // Init cache from party's stored remaining — bail if not yet set (Rest initialises it)
@@ -1380,7 +1468,7 @@ Hooks.on("updateToken", async (tokenDoc, changes) => {
 
   // ── Merged movement card: hex/region/terrain, distance, cost, Undo ─────────
   const breakdown = Object.entries(terrainCounts)
-    .map(([name, { cost, count }]) => `${name} ×${count} (${cost * count})`)
+    .map(([name, { cost, count }]) => `${name} ×${count} (${roundCost(cost * count)})`)
     .join(", ");
 
   const destOffset  = canvas.grid.getOffset({ x: newCX, y: newCY });
@@ -1409,7 +1497,8 @@ Hooks.on("updateToken", async (tokenDoc, changes) => {
   const distanceStr = `${travelDistance} ${canvas.grid.units} (${enteredHexes.length} ${hexUnit})`;
 
   const movementLine = `<div><span style="color:#666;">${game.i18n.localize("CM.TokenTracker.Movement")}</span> `
-    + `<b style="color:#ccc;">${totalCost} (${remaining} ${game.i18n.localize("CM.TokenTracker.RemainingLabel")})</b>`
+    + `<b style="color:#ccc;">${totalCost} (${roundCost(remaining)} ${game.i18n.localize("CM.TokenTracker.RemainingLabel")})</b>`
+    + (pathCost.routeLabel ? ` <span style="color:#7ab0dd;">${game.i18n.format("CM.Movement.ViaRoute", { label: pathCost.routeLabel })}</span>` : "")
     + (breakdown ? `<br><span style="font-size:11px;color:#5a7a80;">${breakdown}</span>` : "")
     + `</div>`;
 
@@ -1452,7 +1541,8 @@ Hooks.on("renderChatMessageHTML", (_message, html) => {
       root.querySelectorAll("[data-cm-expl-allow], [data-cm-expl-cancel]")
         .forEach(b => { b.disabled = true; b.style.opacity = "0.4"; });
       _explMoveAllowed.add(pending.tokenId);
-      await canvas.scene?.tokens.get(pending.tokenId)?.update(pending.changes);
+      await canvas.scene?.tokens.get(pending.tokenId)?.update(pending.changes,
+        pending.moveEffect ? { cmMoveEffect: pending.moveEffect } : {});
     });
   }
 
@@ -1479,7 +1569,8 @@ Hooks.on("renderChatMessageHTML", (_message, html) => {
       root.querySelectorAll("button[data-cm-allow], button[data-cm-cancel]")
         .forEach(b => { b.disabled = true; b.style.opacity = "0.4"; });
       _moveAllowed.add(pending.tokenId);
-      await canvas.scene?.tokens.get(pending.tokenId)?.update(pending.changes);
+      await canvas.scene?.tokens.get(pending.tokenId)?.update(pending.changes,
+        pending.route ? { cmMoveRoute: pending.route } : {});
     });
   }
 
@@ -1493,6 +1584,20 @@ Hooks.on("renderChatMessageHTML", (_message, html) => {
         .forEach(b => { b.disabled = true; b.style.opacity = "0.4"; });
     });
   }
+
+  // ── Overlapping movement fields: GM picks which effect governs the overlap ──
+  const moveEffectBtns = root.querySelectorAll("[data-cm-move-effect]");
+  moveEffectBtns.forEach(btn => {
+    if (!game.user.isGM) { btn.disabled = true; btn.style.opacity = "0.4"; return; }
+    btn.addEventListener("click", async () => {
+      if (btn.disabled) return;
+      moveEffectBtns.forEach(b => { b.disabled = true; b.style.opacity = "0.4"; });
+      const tokenDoc = game.scenes.get(btn.dataset.scene)?.tokens.get(btn.dataset.token);
+      if (!tokenDoc) return;
+      await tokenDoc.update({ x: Number(btn.dataset.x), y: Number(btn.dataset.y) },
+        { cmMoveEffect: btn.dataset.cmMoveEffect });
+    });
+  });
 
   // ── Undo: return token to pre-move position and refund movement ────────────
   const undoBtn = root.querySelector("[data-cm-undo]");

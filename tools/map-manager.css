@@ -2023,6 +2023,50 @@
 }
 .cm-fx-add-row select { flex: 0 0 auto; width: auto; }
 
+.cm-fx-hint {
+  font-size: 11px;
+  font-style: italic;
+  color: var(--cm-text-fainter);
+  margin: 2px 0 6px;
+}
+
+/* Movement Override effect card */
+.cm-fx-mv-mode { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; }
+.cm-fx-mv-mode select { flex: 0 0 auto; width: auto; }
+.cm-fx-mv-cost { width: 70px; flex: 0 0 70px; }
+.cm-fx-mv-mod-wrap { display: inline-flex; align-items: center; gap: 4px; flex: 1; min-width: 0; }
+.cm-fx-mv-mod-prefix { font-family: monospace; font-size: 11px; color: var(--cm-text-faint); }
+.cm-fx-mv-mod { flex: 1; min-width: 0; font-family: monospace; }
+.cm-fx-mv-mod.cm-fx-invalid { border-color: var(--cm-accent-red); }
+.cm-fx-mv-actions-title {
+  font-size: 11px;
+  color: var(--cm-text-muted);
+  margin: 4px 0 2px;
+}
+.cm-fx-mv-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  gap: 2px 8px;
+}
+.cm-fx-mv-action {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--cm-text);
+  width: auto;
+}
+.cm-fx-mv-action input { flex: 0 0 auto; margin: 0; }
+
+/* Route / overlap choice dialog — one stacked button per option */
+.cm-move-choice-hint { font-size: 12px; color: var(--cm-text-muted); margin: 4px 0 8px; }
+.cm-move-choice-dialog .form-footer,
+.cm-move-choice-dialog footer {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+
 .cm-tag-remove {
   background: none;
   border: none;

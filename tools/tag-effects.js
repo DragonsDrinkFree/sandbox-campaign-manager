@@ -15,13 +15,18 @@
 
    Types
    ─────
-   source — adds an Additional Source (Journal / PDF) tab to the
-            Campaign Overview Location tab wherever the tag applies.
-            Holds default content (journal page / PDF pages) that a
-            hex or location can override via entity.sources[effectId].
+   source   — adds an Additional Source (Journal / PDF) tab to the
+              Campaign Overview Location tab wherever the tag applies.
+              Holds default content (journal page / PDF pages) that a
+              hex or location can override via entity.sources[effectId].
+   movement — movement cost override / modifier. Overland: an optional
+              route the mover is prompted for (Road / River). Exploration:
+              an enforced zone for chosen movement types (Ice / Grease).
+              Cost maths lives in movement-effects.js.
    ============================================================ */
 
-import { getTagTypes } from "./map-manager.js";
+import { getTagTypes, getSceneSettings } from "./map-manager.js";
+import { parseMovementModifier, getMovementActionChoices } from "./movement-effects.js";
 import { escHtml, escAttr, uid, safeFromUuid } from "./utils.js";
 import {
   SOURCE_TYPES, sourceTypeControlsHtml, bindSourceTypeControls, readSourceTypeControls,
@@ -123,10 +128,109 @@ const SOURCE_EFFECT = {
   },
 };
 
+// ── Movement effect ───────────────────────────────────────────────────────────
+// One effect type for both map types; the overland-only and exploration-only
+// sections are shown for the current scene's type but always saved.
+
+const _L = (k) => game.i18n.localize(`CM.Tags.${k}`);
+
+const MOVEMENT_EFFECT = {
+  label: "Movement Override",
+  icon:  "fa-shoe-prints",
+
+  create() {
+    return {
+      label: "", mode: "cost", cost: 1, modifier: "",
+      requireAtDestination: false,
+      actions: getMovementActionChoices().filter(a => !a.teleport).map(a => a.key),
+    };
+  },
+
+  html(effect) {
+    const sceneType = getSceneSettings().sceneType;
+    const isCost    = effect.mode !== "modifier";
+    const actions   = Array.isArray(effect.actions) ? effect.actions : [];
+    const actionBoxes = getMovementActionChoices().map(a => `
+      <label class="cm-fx-mv-action">
+        <input type="checkbox" class="cm-fx-mv-act" value="${escAttr(a.key)}" ${!actions.length || actions.includes(a.key) ? "checked" : ""}>
+        ${escHtml(a.label)}
+      </label>`).join("");
+    return `
+      <div class="cm-config-row">
+        <label>${_L("MovementLabel")}</label>
+        <input class="cm-fx-label" type="text" placeholder="${escAttr(_L("MovementLabelPlaceholder"))}"
+          value="${escAttr(effect.label ?? "")}">
+      </div>
+      <div class="cm-config-row">
+        <label>${_L("MovementMode")}</label>
+        <div class="cm-fx-mv-mode">
+          <select class="cm-fx-mv-mode-sel">
+            <option value="cost" ${isCost ? "selected" : ""}>${_L("MovementModeCost")}</option>
+            <option value="modifier" ${!isCost ? "selected" : ""}>${_L("MovementModeModifier")}</option>
+          </select>
+          <input class="cm-fx-mv-cost" type="number" min="0" step="0.5" value="${Number(effect.cost ?? 1)}"
+            ${isCost ? "" : 'style="display:none"'}>
+          <span class="cm-fx-mv-mod-wrap" ${isCost ? 'style="display:none"' : ""}>
+            <span class="cm-fx-mv-mod-prefix">{cost}</span>
+            <input class="cm-fx-mv-mod" type="text" placeholder="+4, *2, /2" value="${escAttr(effect.modifier ?? "")}">
+          </span>
+        </div>
+      </div>
+      <div class="cm-fx-hint">${_L(sceneType === "exploration" ? "MovementHintExploration" : "MovementHintOverland")}</div>
+
+      <div class="cm-fx-mv-section" data-scene="overland" ${sceneType === "exploration" ? 'style="display:none"' : ""}>
+        <div class="cm-config-row">
+          <label>${_L("RequireAtDestination")}</label>
+          <input type="checkbox" class="cm-fx-mv-require" ${effect.requireAtDestination ? "checked" : ""}
+            title="${escAttr(_L("RequireAtDestinationHint"))}">
+        </div>
+      </div>
+
+      <div class="cm-fx-mv-section" data-scene="exploration" ${sceneType === "exploration" ? "" : 'style="display:none"'}>
+        <div class="cm-fx-mv-actions-title">${_L("MovementTypes")}</div>
+        <div class="cm-fx-mv-actions">${actionBoxes}</div>
+      </div>`;
+  },
+
+  bind(body) {
+    const sel  = body.querySelector(".cm-fx-mv-mode-sel");
+    const cost = body.querySelector(".cm-fx-mv-cost");
+    const mod  = body.querySelector(".cm-fx-mv-mod-wrap");
+    sel?.addEventListener("change", () => {
+      const isCost = sel.value === "cost";
+      cost.style.display = isCost ? "" : "none";
+      mod.style.display  = isCost ? "none" : "";
+    });
+    const modInp = body.querySelector(".cm-fx-mv-mod");
+    modInp?.addEventListener("input", () => {
+      modInp.classList.toggle("cm-fx-invalid", !!modInp.value.trim() && !parseMovementModifier(modInp.value));
+    });
+  },
+
+  read(body) {
+    const mode     = body.querySelector(".cm-fx-mv-mode-sel")?.value === "modifier" ? "modifier" : "cost";
+    const modifier = body.querySelector(".cm-fx-mv-mod")?.value.trim() ?? "";
+    const label    = body.querySelector(".cm-fx-label")?.value.trim() ?? "";
+    if (mode === "modifier" && !parseMovementModifier(modifier)) {
+      ui.notifications.warn(game.i18n.format("CM.Tags.MovementModifierInvalid", { label: label || "Movement Override" }));
+    }
+    const checked = [...body.querySelectorAll(".cm-fx-mv-act")];
+    return {
+      label, mode,
+      cost:     Math.max(0, parseFloat(body.querySelector(".cm-fx-mv-cost")?.value) || 0),
+      modifier,
+      requireAtDestination: !!body.querySelector(".cm-fx-mv-require")?.checked,
+      // Every box checked is stored as [] ("all actions") so actions added later are covered too.
+      actions: checked.every(c => c.checked) ? [] : checked.filter(c => c.checked).map(c => c.value),
+    };
+  },
+};
+
 // ── Registry ──────────────────────────────────────────────────────────────────
 
 export const TAG_EFFECT_TYPES = {
-  source: SOURCE_EFFECT,
+  source:   SOURCE_EFFECT,
+  movement: MOVEMENT_EFFECT,
 };
 
 export function newTagEffect(type) {
