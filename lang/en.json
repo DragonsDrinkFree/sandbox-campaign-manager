@@ -120,6 +120,7 @@
       "TabLabelPlaceholder": "Defaults to the tag name",
       "DefaultPage": "Default Page",
       "DefaultPages": "Default Pages",
+      "SetEncounter": "Set Encounter Table",
       "MovementLabel": "Label",
       "MovementLabelPlaceholder": "e.g. Road, River, Ice",
       "MovementMode": "Cost",
@@ -189,6 +190,7 @@
       "TriggerLabel": "Trigger",
       "InheritedFrom": "Primary from {from}",
       "NoInheritedPrimary": "No inherited primary",
+      "PrimaryDisabledTag": "Tag encounter tables are always secondary.",
       "OnlyOnePrimary": "Only one Primary encounter entry is allowed per level.",
       "TerrainInheritanceUncertain": "Terrain inheritance uncertain in configuration",
       "HexJournal": "Hex Journal",
@@ -272,6 +274,7 @@
         "SectionMap": "Map",
         "SectionZones": "Zones",
         "SectionLocations": "Locations",
+        "SectionTags": "Tags",
         "Filter": "Filter…",
         "NoMatches": "No matching encounters."
       }

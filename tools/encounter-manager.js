@@ -364,8 +364,8 @@ function _resolveForToken(tokenDoc, x, y, deps) {
   if (sceneType === "exploration") {
     if (!deps.getEntityAtPoint || !deps.getResolvedExplorationConfig) return null;
     const c = _tokenCenter(tokenDoc, x, y);
-    const { zoneId, roomId } = deps.getEntityAtPoint(c.x, c.y);
-    const resolved = deps.getResolvedExplorationConfig(zoneId, roomId);
+    const { zoneId, roomId, tagIds } = deps.getEntityAtPoint(c.x, c.y);
+    const resolved = deps.getResolvedExplorationConfig(zoneId, roomId, tagIds ?? []);
     const zones = deps.getZones?.() ?? {};
     const rooms = deps.getRooms?.() ?? {};
     const roomName = roomId ? (rooms[roomId]?.name ?? null) : null;

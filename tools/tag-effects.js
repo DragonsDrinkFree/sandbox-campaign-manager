@@ -24,10 +24,14 @@
               route the mover is prompted for (Road / River). Exploration:
               an enforced zone for chosen movement types (Ice / Grease).
               Cost maths lives in movement-effects.js.
+   encounter — one secondary encounter-table entry (never primary),
+              added to the encounters wherever the tag applies. Resolved by
+              getTagEncounters() in map-manager.js.
    ============================================================ */
 
 import { getTagTypes, getSceneSettings } from "./map-manager.js";
 import { parseMovementModifier, getMovementActionChoices } from "./movement-effects.js";
+import { makeEncounterRow, showAddEncounterDialog, readEncounterRows } from "./encounter-ui.js";
 import { escHtml, escAttr, uid, safeFromUuid } from "./utils.js";
 import {
   SOURCE_TYPES, sourceTypeControlsHtml, bindSourceTypeControls, readSourceTypeControls,
@@ -255,11 +259,83 @@ const MOVEMENT_EFFECT = {
   },
 };
 
+// ── Encounter Table effect ────────────────────────────────────────────────────
+// Holds exactly one encounter entry, edited with the shared encounter dialog in
+// secondary-only mode. Add more Encounter Table effects for more tables.
+
+function _encounterDocName(enc) {
+  const uuid = enc?.uuid || enc?.uuids?.[0];
+  if (!uuid) return "";
+  return (fromUuidSync?.(uuid) ?? game.tables?.get(uuid) ?? game.macros?.get(uuid))?.name ?? "";
+}
+
+const ENCOUNTER_EFFECT = {
+  label: "Encounter Table",
+  icon:  "fa-dice-d20",
+  help: `
+    <p><strong>Encounter Table</strong></p>
+    <p>Adds one secondary encounter table wherever this tag applies. Add several Encounter Table effects to attach more tables.</p>
+    <ul>
+      <li><strong>Secondary only</strong> — Tag tables never replace the primary table; they fire <em>alongside</em> the Map / Terrain / Region / Hex (or Map / Zone / Location) encounters.</li>
+      <li><strong>Event types</strong> — Manual, Daily, Enter, Leave and Sub Table work as elsewhere. <em>Per Turn</em> is available on exploration maps.</li>
+      <li><strong>Sub Table</strong> — Rolled when any table result matches its keyword.</li>
+    </ul>
+    <p><em>Where it applies:</em> Overland — any hex the tag reaches (painted, or via Map / Terrain / Region). Exploration — while the party token stands inside the tag's field.</p>`,
+
+  create() {
+    return { label: "", encounter: null };
+  },
+
+  html(effect) {
+    return `
+      <div class="cm-enc-list cm-fx-enc-list" data-enc="${escHtml(effect.encounter ? JSON.stringify(effect.encounter) : "")}"></div>
+      <button type="button" class="cm-enc-add-btn cm-fx-enc-set">
+        <i class="fa-solid fa-plus"></i> ${game.i18n.localize("CM.Tags.SetEncounter")}
+      </button>`;
+  },
+
+  bind(body) {
+    const listEl = body.querySelector(".cm-fx-enc-list");
+    const setBtn = body.querySelector(".cm-fx-enc-set");
+    // Only one entry per effect — the Set button shows while the list is empty.
+    const sync = () => {
+      const has = !!listEl.querySelector(".cm-enc-row");
+      setBtn.style.display = has ? "none" : "";
+      const sum = body.closest(".cm-fx-card")?.querySelector(".cm-fx-summary");
+      if (sum) sum.textContent = has ? _encLabel(readEncounterRows(listEl)[0]) : "";
+    };
+    const opts = {
+      listEl,
+      isMapLevel:    true,
+      secondaryOnly: true,
+      allowPerTurn:  getSceneSettings().sceneType === "exploration",
+      onChanged:     sync,
+    };
+    if (listEl.dataset.enc) {
+      try { listEl.appendChild(makeEncounterRow(JSON.parse(listEl.dataset.enc), opts)); } catch { /* bad blob */ }
+    }
+    setBtn.addEventListener("click", () => showAddEncounterDialog(opts));
+    sync();
+  },
+
+  read(body) {
+    const enc = readEncounterRows(body.querySelector(".cm-fx-enc-list"))[0] ?? null;
+    if (!enc) return { label: "", encounter: null };
+    const { override, ...rest } = enc;
+    return { label: _encLabel(enc), encounter: { ...rest, primary: false } };
+  },
+};
+
+function _encLabel(enc) {
+  return enc?.name || _encounterDocName(enc) || "";
+}
+
 // ── Registry ──────────────────────────────────────────────────────────────────
 
 export const TAG_EFFECT_TYPES = {
-  source:   SOURCE_EFFECT,
-  movement: MOVEMENT_EFFECT,
+  source:    SOURCE_EFFECT,
+  movement:  MOVEMENT_EFFECT,
+  encounter: ENCOUNTER_EFFECT,
 };
 
 export function newTagEffect(type) {

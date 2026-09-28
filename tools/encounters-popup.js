@@ -7,7 +7,7 @@
      - Roll a specific table directly (skips the die).
    ============================================================ */
 
-import { MODULE_ID, getSceneSettings, getResolvedConfig } from "./map-manager.js";
+import { MODULE_ID, getSceneSettings, getResolvedConfig, getTagTypes, getTagEncounters } from "./map-manager.js";
 import {
   getResolvedExplorationConfig, getZones, getRooms, getExplorationConfig,
 } from "./exploration-manager.js";
@@ -88,8 +88,8 @@ function _tokenCenter(doc) {
 function _resolveScopedContextForToken(tokenDoc, sceneType) {
   if (sceneType === "exploration") {
     const c = _tokenCenter(tokenDoc);
-    const { zoneId, roomId } = getEntityAtPoint(c.x, c.y) ?? {};
-    const resolved = getResolvedExplorationConfig(zoneId, roomId);
+    const { zoneId, roomId, tagIds } = getEntityAtPoint(c.x, c.y) ?? {};
+    const resolved = getResolvedExplorationConfig(zoneId, roomId, tagIds ?? []);
     const zones = getZones() ?? {};
     const rooms = getRooms() ?? {};
     const roomName = roomId ? (rooms[roomId]?.name ?? null) : null;
@@ -233,10 +233,20 @@ function _buildRawContext() {
   })).filter(r => r.entries.length)
      .sort((a, b) => a.label.localeCompare(b.label));
 
+  // Tag Encounter Table effects — one subgroup per tag that has any.
+  const tagTypes   = getTagTypes();
+  const tagEncs    = Object.values(tagTypes).map(t => ({ t, encs: getTagEncounters([t.id], tagTypes) }));
+  const tagEntries = tagEncs.map(({ t, encs }) => ({
+    id: t.id, label: t.name,
+    entries: encs.filter(e => e.eventType !== "subtable").sort(_manualFirst),
+  })).filter(t => t.entries.length)
+     .sort((a, b) => a.label.localeCompare(b.label));
+
   const subtables = [
     ...subtablesFrom(mapCfg, "Map"),
     ...Object.values(zones).flatMap(z => subtablesFrom(z, z.name ?? "Zone")),
     ...Object.values(rooms).flatMap(r => subtablesFrom(r, r.name ?? "Location")),
+    ...tagEncs.flatMap(({ encs }) => encs.filter(e => e.eventType === "subtable")),
   ];
 
   const sections = [
@@ -246,6 +256,8 @@ function _buildRawContext() {
       subgroups: zoneEntries },
     { id: "locations", label: game.i18n.localize("CM.Encounter.Popup.SectionLocations"),
       subgroups: roomEntries },
+    { id: "tags",      label: game.i18n.localize("CM.Encounter.Popup.SectionTags"),
+      subgroups: tagEntries },
   ].filter(s => (s.entries?.length ?? 0) > 0 || (s.subgroups?.length ?? 0) > 0);
 
   // Flat array for stable indexing — preserves the existing _rowHtml/_onListClick
@@ -254,6 +266,7 @@ function _buildRawContext() {
     ...mapEntries,
     ...zoneEntries.flatMap(z => z.entries),
     ...roomEntries.flatMap(r => r.entries),
+    ...tagEntries.flatMap(t => t.entries),
   ];
 
   return {

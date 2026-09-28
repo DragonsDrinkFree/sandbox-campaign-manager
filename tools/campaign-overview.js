@@ -7,7 +7,7 @@
    Party selector: synced with Party Manager
    ============================================================ */
 
-import { MODULE_ID } from "./map-manager.js";
+import { MODULE_ID, getTagEncounters } from "./map-manager.js";
 import { escHtml, escAttr, makeDraggable, makeResizable, bringToFront, liftAbove, PANEL_SELECTORS } from "./utils.js";
 import { anchorRect, panelViewport } from "./ui-scale.js";
 import {
@@ -31,7 +31,7 @@ import {
   purgeExpiredFromPreviousDays, processPendingExpirations, processTimerExpirations,
   getTimers, remainingUnits,
 } from "./co-timers.js";
-import { getCurrentLevelCells } from "./exploration-painter.js";
+import { getCurrentLevelCells, getTagIdsOverlappingLocation } from "./exploration-painter.js";
 import { migrateEncounterEntry } from "./encounter-ui.js";
 
 // Single source of truth for the panel's default position/size — used both as
@@ -428,6 +428,8 @@ function _getTrackerTurnEncounters() {
     ...(cfg.encounters ?? []),
     ...(zone ? (zones[zone.id]?.encounters ?? []) : []),
     ...(loc?.encounters ?? []),
+    // Tag Encounter Table effects of tags overlapping this location (as the Location tab uses).
+    ...getTagEncounters(getTagIdsOverlappingLocation(locId)),
   ].map(migrateEncounterEntry).filter(e => e.eventType === "turn");
 
   // Dedupe by content signature — the encounter override/inheritance system can

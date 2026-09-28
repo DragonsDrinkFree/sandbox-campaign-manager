@@ -3468,3 +3468,7 @@
   font-size: 11px;
 }
 .cm-src-delete:hover { color: var(--cm-accent-red); border-color: var(--cm-edge-6a3a3a); }
+
+/* Tag Encounter Table effect — single entry + "Set Encounter Table" button */
+.cm-fx-enc-list:empty { display: none; }
+.cm-fx-enc-list { margin-bottom: 4px; }

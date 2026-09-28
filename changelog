@@ -6,7 +6,7 @@
 - Timers now have a unit dropdown for Turns, Minutes, hours, days, Months.
 - Timers using day+ Units get loged under "long Term" Timers.
 - Tags have become paintable. 
-- Tag Effects added. Tags can now be used to add additional movement options/costs, Additional PDF/Journal Links.
+- Tag Effects added. Tags can now be used to add additional movement options/costs, Additional PDF/Journal Links, Encounter tables.
 ## Minor
 - UI Updates to handle new tag system.
 

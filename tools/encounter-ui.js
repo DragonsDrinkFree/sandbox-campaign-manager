@@ -186,6 +186,8 @@ export function makeEncounterRow(enc, opts = {}) {
 //   isMapLevel   — true at map-config level; primary rows here don't get override
 //   allowPerTurn — include "Per Turn" in eventType dropdown
 //   onChanged    — called after successful add
+//   secondaryOnly — Primary checkbox disabled; entry always saved as secondary
+//                   (tag Encounter Table effects)
 
 export function showAddEncounterDialog(opts = {}) {
   const {
@@ -196,6 +198,7 @@ export function showAddEncounterDialog(opts = {}) {
     isMapLevel = false,
     allowPerTurn = false,
     onChanged  = null,
+    secondaryOnly = false,
   } = opts;
 
   const editMode = !!enc;
@@ -206,10 +209,12 @@ export function showAddEncounterDialog(opts = {}) {
       .filter(r => r !== excludeRow)
       .some(r => r.dataset.primary === "true");
 
-  const initIsPrimary = initEnc.primary === true;
-  const primBlocked   = !initIsPrimary && hasPrimary();
+  const initIsPrimary = !secondaryOnly && initEnc.primary === true;
+  const primBlocked   = secondaryOnly || (!initIsPrimary && hasPrimary());
   const primDisabled  = primBlocked ? "disabled" : "";
-  const primTitle     = primBlocked ? ` title="${game.i18n.localize("CM.Config.OnlyOnePrimary")}"` : "";
+  const primTitle     = primBlocked
+    ? ` title="${game.i18n.localize(secondaryOnly ? "CM.Config.PrimaryDisabledTag" : "CM.Config.OnlyOnePrimary")}"`
+    : "";
   const primChecked   = initIsPrimary ? "checked" : "";
 
   const initEv  = initEnc.eventType ?? "daily";
@@ -344,7 +349,7 @@ export function showAddEncounterDialog(opts = {}) {
         label: game.i18n.localize("CM.Config.Save"),
         callback: (html) => {
           const el          = html[0] ?? html;
-          const wantPrimary = el.querySelector("#cm-add-enc-primary")?.checked   ?? false;
+          const wantPrimary = !secondaryOnly && (el.querySelector("#cm-add-enc-primary")?.checked ?? false);
           const tableType   = el.querySelector("#cm-add-enc-tabletype")?.value   ?? "single";
           const eventType   = el.querySelector("#cm-add-enc-eventtype")?.value   ?? "daily";
 

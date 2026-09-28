@@ -6,7 +6,7 @@
    Syncs with linked Journal: Zones category → Zones, Locations category → Locations.
    ============================================================ */
 
-import { MODULE_ID, getSceneSettings, getTagTypes } from "./map-manager.js";
+import { MODULE_ID, getSceneSettings, getTagTypes, getTagEncounters } from "./map-manager.js";
 import { createTag, deleteTag, editTag, findTagByName, nextTagColor } from "./tags.js";
 import { escHtml, makeDraggable, bindCollapsibleSections, safeFromUuid, uid, showInfoPopup, bringToFront, liftAbove, PANEL_SELECTORS } from "./utils.js";
 import { anchorRect } from "./ui-scale.js";
@@ -175,8 +175,10 @@ export function getRoomInheritedPrimary(zoneId, roomId) {
 /**
  * Returns the fully resolved encounter config for a given zone+location pair.
  * Precedence: Location primary → Zone primary → Map primary.
+ * `tagIds` (tags painted at the token's position) add their Encounter Table
+ * effects as secondaries / sub-tables.
  */
-export function getResolvedExplorationConfig(zoneId, roomId) {
+export function getResolvedExplorationConfig(zoneId, roomId, tagIds = []) {
   const mapCfg = getExplorationConfig();
   const zone   = zoneId ? getZones()[zoneId] : null;
   const room   = roomId ? getRooms()[roomId] : null;
@@ -192,8 +194,9 @@ export function getResolvedExplorationConfig(zoneId, roomId) {
   const isSubtable  = e => e.eventType === "subtable";
   const isSecondary = e => e.primary !== true && e.eventType !== "subtable";
 
-  const secondaries = [...mapEncs, ...zoneEncs, ...roomEncs].filter(isSecondary);
-  const subtables   = [...mapEncs, ...zoneEncs, ...roomEncs].filter(isSubtable);
+  const tagEncs     = getTagEncounters(tagIds);
+  const secondaries = [...mapEncs, ...zoneEncs, ...roomEncs, ...tagEncs].filter(isSecondary);
+  const subtables   = [...mapEncs, ...zoneEncs, ...roomEncs, ...tagEncs].filter(isSubtable);
 
   return { primary, secondaries, subtables };
 }

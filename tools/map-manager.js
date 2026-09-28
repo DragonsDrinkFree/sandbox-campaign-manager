@@ -490,6 +490,26 @@ export function renderTagOverlay(cellsOverride = null) {
   }
 }
 
+/**
+ * Encounter entries contributed by the "encounter" effects of `tagIds` —
+ * always secondary (or sub-table), labelled "Tag: <name>". Reads tag
+ * definitions directly (no import of tag-effects.js, which imports this file).
+ */
+export function getTagEncounters(tagIds, types = getTagTypes()) {
+  const out  = [];
+  const seen = new Set();
+  for (const id of new Set(tagIds ?? [])) {
+    const tag = types[id];
+    for (const effect of (Array.isArray(tag?.data?.effects) ? tag.data.effects : [])) {
+      if (effect.type !== "encounter" || !effect.encounter || seen.has(effect.id)) continue;
+      seen.add(effect.id);
+      const { override, ...enc } = effect.encounter;
+      out.push({ ...enc, primary: false, inheritedFrom: `Tag: ${tag.name}` });
+    }
+  }
+  return out;
+}
+
 /** Tag definitions for the given ids, in order, skipping unknown ids. */
 export function resolveTags(ids) {
   const types = getTagTypes();
@@ -607,6 +627,13 @@ export function getResolvedConfig(i, j) {
         if (enc.uuid || enc.die) secondaries.push({ ...enc, inheritedFrom: from });
       }
     }
+  }
+
+  // Tag Encounter Table effects — secondary / sub-table only, from every tag
+  // reaching this hex (Map / Terrain / Region / painted).
+  for (const enc of getTagEncounters(tagsWithSource.map(t => t.id), tagTypes)) {
+    if (enc.eventType === "subtable") { if (enc.uuid && enc.keyword) subtables.push(enc); }
+    else if (enc.uuid || enc.uuids?.length || enc.die || enc.name) secondaries.push(enc);
   }
 
   return {
