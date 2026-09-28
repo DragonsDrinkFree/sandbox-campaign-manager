@@ -20,7 +20,7 @@ import {
   getTagTypes, getTagCells, getMapConfig, getTerrainTypes, getRegions,
   setSceneFlag,
 } from "./map-manager.js";
-import { escHtml, escAttr, uid } from "./utils.js";
+import { escHtml, escAttr, uid, showInfoPopup } from "./utils.js";
 import { TAG_EFFECT_TYPES, newTagEffect, getEffects } from "./tag-effects.js";
 
 // Cycled through when a tag is created without an explicit color
@@ -198,6 +198,20 @@ export function readTagPicker(root) {
 
 // ── Edit window ───────────────────────────────────────────────────────────────
 
+/** Overview for the Mechanics section's info badge — lists every effect type. */
+function _mechanicsHelpHtml() {
+  const items = Object.values(TAG_EFFECT_TYPES).map(d => {
+    // First paragraph after the title is the one-line summary of each type.
+    const summary = (d.help ?? "").match(/<\/p>\s*<p>([\s\S]*?)<\/p>/)?.[1] ?? "";
+    return `<li><i class="fa-solid ${d.icon}"></i> <strong>${escHtml(d.label)}</strong> — ${summary}</li>`;
+  }).join("");
+  return `
+    <p><strong>Tag Mechanics</strong></p>
+    <p>A tag is a collection of optional <em>effects</em>. Add as many as you like — including several of the same type (e.g. two Additional Sources). Every effect applies wherever the tag reaches: painted hexes / fields, or through Map, Terrain and Region configs.</p>
+    <ul>${items}</ul>
+    <p>Use each effect's <i class="fa-solid fa-circle-info"></i> badge for its options.</p>`;
+}
+
 /** One collapsible effect card: header (type, summary, delete) + the type's body. */
 function _effectCardHtml(effect) {
   const def = TAG_EFFECT_TYPES[effect.type];
@@ -209,6 +223,7 @@ function _effectCardHtml(effect) {
         <i class="fa-solid ${def.icon} cm-fx-icon"></i>
         <span class="cm-fx-type">${escHtml(def.label)}</span>
         <span class="cm-fx-summary">${escHtml(effect.label ?? "")}</span>
+        ${def.help ? `<button type="button" class="cm-info-badge cm-fx-info" title="Help"><i class="fa-solid fa-circle-info"></i></button>` : ""}
         <button type="button" class="cm-fx-delete" title="${escAttr(game.i18n.localize("CM.Tags.RemoveEffect"))}">
           <i class="fa-solid fa-trash"></i>
         </button>
@@ -221,6 +236,11 @@ function _bindEffectCard(card) {
   const def  = TAG_EFFECT_TYPES[card.dataset.effectType];
   const body = card.querySelector(".cm-fx-card-body");
   card.querySelector(".cm-fx-card-head")?.addEventListener("click", (e) => {
+    if (e.target.closest(".cm-fx-info")) {
+      e.stopPropagation();
+      showInfoPopup(e.target.closest(".cm-fx-info"), def?.help ?? "");
+      return;
+    }
     if (e.target.closest(".cm-fx-delete")) { card.remove(); return; }
     card.classList.toggle("cm-collapsed");
   });
@@ -259,7 +279,10 @@ export function showTagEditDialog(tag) {
         <label>${game.i18n.localize("CM.Config.Color")}</label>
         <input id="dlg-tag-color" type="color" value="${escAttr(tag.color ?? "#cc88ff")}">
       </div>
-      <div class="cm-config-section-title">${game.i18n.localize("CM.Tags.Mechanics")}</div>
+      <div class="cm-config-section-title">
+        ${game.i18n.localize("CM.Tags.Mechanics")}
+        <button type="button" class="cm-info-badge" id="dlg-tag-mechanics-info" title="Help"><i class="fa-solid fa-circle-info"></i></button>
+      </div>
       <div class="cm-fx-list">${getEffects(tag).map(_effectCardHtml).join("")}</div>
       <div class="cm-fx-empty">${game.i18n.localize("CM.Tags.NoEffects")}</div>
       <div class="cm-fx-add-row">
@@ -301,6 +324,10 @@ export function showTagEditDialog(tag) {
     render: (event, dialog) => {
       const el   = dialog.element;
       const list = el.querySelector(".cm-fx-list");
+      el.querySelector("#dlg-tag-mechanics-info")?.addEventListener("click", (e) => {
+        e.stopPropagation();
+        showInfoPopup(e.currentTarget, _mechanicsHelpHtml());
+      });
       list.querySelectorAll(".cm-fx-card").forEach(_bindEffectCard);
       el.querySelector(".cm-fx-add")?.addEventListener("click", () => {
         const effect = newTagEffect(el.querySelector(".cm-fx-add-type")?.value);

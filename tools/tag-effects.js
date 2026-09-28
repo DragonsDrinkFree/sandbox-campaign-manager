@@ -8,6 +8,7 @@
 
    Effect types register in TAG_EFFECT_TYPES with:
      label, icon          — shown in the edit window
+     help                 — HTML for the card header's info badge
      create()             — options for a newly added effect
      html(effect)         — card body markup for the edit window
      bind(bodyEl)         — wire the card body's controls
@@ -85,6 +86,17 @@ function _bindSourceControls(body) {
 const SOURCE_EFFECT = {
   label: "Additional Source",
   icon:  "fa-book-open",
+  help: `
+    <p><strong>Additional Source</strong></p>
+    <p>Adds a Journal or PDF tab to the Campaign Overview <em>Location</em> tab wherever this tag applies — works like Map Config → Additional Sources, but only for tagged places.</p>
+    <ul>
+      <li><strong>Tab Label</strong> — Name of the tab. Defaults to the tag name.</li>
+      <li><strong>Type</strong> — Journal or PDF.</li>
+      <li><strong>Journal</strong> — The journal the tab reads from, plus a <strong>Default Page</strong> shown on every tagged hex / location.</li>
+      <li><strong>PDF</strong> — The PDF file (and optional page offset), plus <strong>Default Pages</strong> (e.g. <code>55-56</code>).</li>
+    </ul>
+    <p><em>Overrides:</em> an individual hex (Configure Hex, or the Location tab's link / Pages buttons) or exploration location can show different content. Clearing the override falls back to the tag default.</p>
+    <p><em>Where it applies:</em> Overland — any hex the tag reaches (painted, or via Map / Terrain / Region). Exploration — any location whose painted area overlaps the tag's field.</p>`,
 
   create() {
     return { label: "", sourceType: "journal", journalId: "", defaultPageUuid: "" };
@@ -137,6 +149,23 @@ const _L = (k) => game.i18n.localize(`CM.Tags.${k}`);
 const MOVEMENT_EFFECT = {
   label: "Movement Override",
   icon:  "fa-shoe-prints",
+  help: `
+    <p><strong>Movement Override</strong></p>
+    <p>Changes the movement cost wherever this tag applies. Only affects tracked movement.</p>
+    <ul>
+      <li><strong>Label</strong> — Shown in prompts and chat (e.g. <em>Road</em>, <em>River</em>, <em>Ice</em>).</li>
+      <li><strong>Cost (replace)</strong> — Replaces the base cost with this number.</li>
+      <li><strong>Modifier</strong> — Adjusts the base cost: <code>{cost}+4</code>, <code>{cost}-1</code>, <code>{cost}*2</code>, <code>{cost}/2</code>.</li>
+    </ul>
+    <p><strong>Overland</strong> — an optional <em>route</em>. Base cost is each tagged hex's terrain cost. When a party move qualifies, the mover chooses standard terrain or this route (each with its cost), and a chat message announces the choice.</p>
+    <ul>
+      <li><strong>Required at destination</strong> — Only offered when the tag is on both the starting and destination hex (travelling along a road or river). Unchecked: offered when any hex entered has the tag.</li>
+    </ul>
+    <p><strong>Exploration</strong> — an enforced <em>zone</em> (ice, grease, mud). Base cost is 1 per unit of distance, applied automatically to the part of a move inside the tag's field.</p>
+    <ul>
+      <li><strong>Movement types affected</strong> — Only moves using a ticked type (Walk, Fly, Swim…) are affected.</li>
+      <li>Where two movement tags overlap, the GM picks which applies.</li>
+    </ul>`,
 
   create() {
     return {
