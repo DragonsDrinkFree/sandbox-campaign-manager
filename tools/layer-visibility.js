@@ -18,7 +18,7 @@
 
 import { MODULE_ID, MM, getSceneSettings, renderFogOverlay, renderTerrainOverlay, renderRegionOverlay } from "./map-manager.js";
 import { escHtml, liftAbove } from "./utils.js";
-import { anchorRect } from "./ui-scale.js";
+import { anchorRect, toPanelSpace } from "./ui-scale.js";
 
 export const LAYERS  = ["fog", "terrain", "region", "tags"];
 export const COLUMNS = ["gm", "players"];
@@ -149,6 +149,15 @@ export function openLayersMenu(anchorEl) {
   liftAbove(menu, 10);
   document.body.appendChild(menu);
   _menuAnchor = anchorEl;
+
+  // Keep it on-screen (panel space): flip above the anchor when it would run
+  // off the bottom (bottom-corner button), and right-align it to the anchor
+  // when it would run off the right edge (right-corner button).
+  const m  = anchorRect(menu);
+  const vw = toPanelSpace(window.innerWidth);
+  const vh = toPanelSpace(window.innerHeight);
+  if (r.bottom + 4 + m.height > vh - 4) menu.style.top  = `${Math.max(4, r.top - m.height - 4)}px`;
+  if (r.left + m.width > vw - 4)        menu.style.left = `${Math.max(4, r.right - m.width)}px`;
 
   // Keep canvas / panel handlers from reacting to clicks inside the menu.
   menu.addEventListener("pointerdown", (e) => e.stopPropagation());

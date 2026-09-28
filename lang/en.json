@@ -58,7 +58,14 @@
       "SceneTypeExploration": "Exploration",
       "MovementLimits": "Movement Limits",
       "MovementLimitsUntracked": "Untracked",
-      "MovementLimitsTracked": "Tracked"
+      "MovementLimitsTracked": "Tracked",
+      "LayersButtonLocation": "Map Layers Button Location",
+      "LayersButtonLocationHint": "Where the GM's Layers button sits, just outside this corner of the map. Hidden removes it (the Map Manager's Layers button still works).",
+      "LayersButtonTopLeft": "Top Left",
+      "LayersButtonTopRight": "Top Right",
+      "LayersButtonBottomLeft": "Bottom Left",
+      "LayersButtonBottomRight": "Bottom Right",
+      "LayersButtonHidden": "Hidden"
     },
     "MapManager": {
       "Title": "Overland Map Manager",

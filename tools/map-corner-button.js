@@ -35,11 +35,30 @@ function _btn() {
   return document.getElementById(BTN_ID);
 }
 
+/**
+ * Which map corner the button hangs off, from the scene setting
+ * sceneSettings.layersButtonLocation (Scene Config → Sandbox). For each corner:
+ *   right / bottom — whether the anchor is the map's right / bottom edge;
+ *   the button is pushed GAP px away from the map on both axes and offset by
+ *   -100% on an axis where it must extend left / up from the anchor.
+ */
+const _CORNERS = {
+  "top-left":     { right: false, bottom: false },
+  "top-right":    { right: true,  bottom: false },
+  "bottom-left":  { right: false, bottom: true  },
+  "bottom-right": { right: true,  bottom: true  },
+};
+
+let _corner = _CORNERS["top-left"];
+
 /** Create the button (if applicable for this user/scene) and start tracking. */
 export function initMapCornerButton() {
   destroyMapCornerButton();
   const ss = getSceneSettings();
   if (!game.user?.isGM || !canvas?.ready || !ss.enabled || ss.sceneType !== "overland") return;
+  const location = ss.layersButtonLocation ?? "top-left";
+  if (location === "hidden") return;
+  _corner = _CORNERS[location] ?? _CORNERS["top-left"];
 
   const btn = document.createElement("button");
   btn.id    = BTN_ID;
@@ -61,7 +80,7 @@ export function initMapCornerButton() {
 }
 
 /**
- * Place the button's bottom-right GAP px up-left of the map's top-left corner.
+ * Place the button GAP px diagonally outside the chosen corner of the map.
  * World → screen from the stage's live transform components:
  *   screen = (world − pivot) × scale + position
  * then into the button's own zoomed space (ui-scale). Hidden while the corner
@@ -73,19 +92,25 @@ export function positionMapCornerButton() {
   const stage = canvas?.stage;
   if (!btn || !rect || !stage) return;
 
-  const sx = (rect.x - stage.pivot.x) * stage.scale.x + stage.position.x;
-  const sy = (rect.y - stage.pivot.y) * stage.scale.y + stage.position.y;
+  const wx = _corner.right  ? rect.x + rect.width  : rect.x;
+  const wy = _corner.bottom ? rect.y + rect.height : rect.y;
+  const sx = (wx - stage.pivot.x) * stage.scale.x + stage.position.x;
+  const sy = (wy - stage.pivot.y) * stage.scale.y + stage.position.y;
 
   const onScreen = sx >= 0 && sy >= 0 && sx <= window.innerWidth && sy <= window.innerHeight;
-  const x = Math.round(toPanelSpace(sx - GAP));
-  const y = Math.round(toPanelSpace(sy - GAP));
+  const x = Math.round(toPanelSpace(sx + (_corner.right  ? GAP : -GAP)));
+  const y = Math.round(toPanelSpace(sy + (_corner.bottom ? GAP : -GAP)));
   const key = onScreen ? `${x},${y}` : "hidden";
   if (key === _lastKey) return;   // unchanged — skip the DOM write
   const moved = _lastKey !== null;  // null = first placement / forced reposition
   _lastKey = key;
 
   btn.style.display = onScreen ? "" : "none";
-  if (onScreen) btn.style.transform = `translate(${x}px, ${y}px) translate(-100%, -100%)`;
+  if (onScreen) {
+    const ox = _corner.right  ? "0" : "-100%";
+    const oy = _corner.bottom ? "0" : "-100%";
+    btn.style.transform = `translate(${x}px, ${y}px) translate(${ox}, ${oy})`;
+  }
 
   // An HTML element can't stay perfectly in step with the WebGL canvas while
   // it pans / zooms, so hide it during movement and fade it back in once the

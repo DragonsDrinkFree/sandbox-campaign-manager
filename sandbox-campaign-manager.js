@@ -903,6 +903,9 @@ Hooks.on("renderSceneConfig", (app, html) => {
   const sType     = ss.sceneType                ?? "overland";
   const movLims   = ss.movementLimits           ?? "untracked";
   const exMovLims = ss.explorationMovementLimits ?? "untracked";
+  const btnLoc    = ss.layersButtonLocation      ?? "top-left";
+  const btnLocOpt = (v, key) =>
+    `<option value="${v}" ${btnLoc === v ? "selected" : ""}>${game.i18n.localize(`CM.SceneConfig.${key}`)}</option>`;
 
   // Inputs are named flags.<moduleId>.sceneSettings.<key> so DocumentSheetV2
   // persists them straight into the scene's flags on submit — no custom save
@@ -936,6 +939,19 @@ Hooks.on("renderSceneConfig", (app, html) => {
               <option value="tracked"   ${movLims === "tracked"   ? "selected" : ""}>${game.i18n.localize("CM.SceneConfig.MovementLimitsTracked")}</option>
             </select>
           </div>
+        </div>
+        <div class="form-group">
+          <label>${game.i18n.localize("CM.SceneConfig.LayersButtonLocation")}</label>
+          <div class="form-fields">
+            <select name="${F}.layersButtonLocation">
+              ${btnLocOpt("top-left",     "LayersButtonTopLeft")}
+              ${btnLocOpt("top-right",    "LayersButtonTopRight")}
+              ${btnLocOpt("bottom-left",  "LayersButtonBottomLeft")}
+              ${btnLocOpt("bottom-right", "LayersButtonBottomRight")}
+              ${btnLocOpt("hidden",       "LayersButtonHidden")}
+            </select>
+          </div>
+          <p class="hint">${game.i18n.localize("CM.SceneConfig.LayersButtonLocationHint")}</p>
         </div>
       </div>
       <div class="cm-ss-exploration" ${sType !== "exploration" ? 'style="display:none"' : ""}>
