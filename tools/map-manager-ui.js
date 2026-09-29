@@ -346,6 +346,7 @@ function _bindEvents(panel) {
           <ul>
             <li><strong>Tags</strong> — Small icons in each painted tag's colour around the inside edge of the hex (from 1 o'clock, clockwise): <i class="fa-solid fa-book-open"></i> Additional Source, <i class="fa-solid fa-shoe-prints"></i> Movement Override, <i class="fa-solid fa-dice-d20"></i> Encounter Table.</li>
             <li><strong>Tag: Routes</strong> — Tags with a Movement Override set to <em>Required at destination</em> (roads, rivers) draw a coloured line joining adjacent hexes painted with the same tag.</li>
+            <li><strong>Tiles</strong> — Foundry tiles normally sit under our fog until their hex is revealed. Ticked, tiles show above the fog; tiles hidden in Foundry stay hidden. Off by default.</li>
           </ul>
         </li>
         <li><strong>Map Config</strong> — Open for additional details. Configures basic settings for your hex crawl.</li>

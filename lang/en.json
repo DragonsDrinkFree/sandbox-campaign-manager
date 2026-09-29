@@ -126,6 +126,8 @@
       "Region": "Region",
       "Tags": "Tags",
       "Routes": "Tag: Routes",
+      "Tiles": "Tiles",
+      "TilesInfo": "Tiles are Foundry's own map images, each with its own hidden / revealed state. Normally our fog covers them until their hex is revealed. Tick this to show tiles above the fog instead \u2014 tiles you've hidden in Foundry stay hidden.",
       "Lock": "Lock column",
       "Unlock": "Unlock column"
     },

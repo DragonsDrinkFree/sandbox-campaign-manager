@@ -22,6 +22,7 @@ export const MM = {
   tagSymbolGfx:  null,   // PIXI.Container — per-hex tag effect icons
   hexConfigGfx:  null,   // PIXI.Container — hex config cog symbols
   fogGfx:        null,   // PIXI.Container — fog of war overlay
+  tileMirrorGfx: null,   // PIXI.Container — copies of Foundry tiles drawn above the fog (Layers → Tiles)
   cursorGfx:     null,   // PIXI.Graphics — brush preview
 
   terrainVisible: true,
@@ -268,6 +269,11 @@ export function initMapGfx() {
     MM.fogGfx = new PIXI.Container();
     layer.addChildAt(MM.fogGfx, 0);
   }
+  // Directly above the fog, below terrain / region / tags (Layers → Tiles).
+  if (!MM.tileMirrorGfx) {
+    MM.tileMirrorGfx = new PIXI.Container();
+    layer.addChildAt(MM.tileMirrorGfx, layer.getChildIndex(MM.fogGfx) + 1);
+  }
   if (!MM.terrainGfx) {
     MM.terrainGfx = new PIXI.Graphics();
     layer.addChild(MM.terrainGfx);
@@ -310,6 +316,7 @@ export function destroyMapGfx() {
   _clearTagIconTextures();
   if (MM.hexConfigGfx) { try { MM.hexConfigGfx.destroy(); } catch(e) {} MM.hexConfigGfx = null; }
   if (MM.fogGfx)       { try { MM.fogGfx.destroy();       } catch(e) {} MM.fogGfx       = null; }
+  if (MM.tileMirrorGfx) { _clearTileMirror(); try { MM.tileMirrorGfx.destroy(); } catch(e) {} MM.tileMirrorGfx = null; }
   if (MM.cursorGfx)    { try { MM.cursorGfx.destroy();    } catch(e) {} MM.cursorGfx    = null; }
 }
 
@@ -1325,6 +1332,12 @@ function _getStripeTexture() {
 }
 
 export function renderFogOverlay(hexConfigsOverride = null) {
+  _renderFog(hexConfigsOverride);
+  // Tiles-above-fog copies depend on whether fog is showing — keep them in step.
+  renderTileMirror();
+}
+
+function _renderFog(hexConfigsOverride = null) {
   if (!canvas.scene || !MM.fogGfx || MM.fogGfx.destroyed) return;
   MM.fogGfx.removeChildren();
   MM.fogGfx.alpha = 1;
@@ -1460,6 +1473,71 @@ export function renderFogOverlay(hexConfigsOverride = null) {
     gfx.alpha = (state.color.opacity ?? 0) / 100;
     MM.fogGfx.addChild(gfx);
   }
+}
+
+// ── Tiles above fog (Layers → Tiles) ──────────────────────────────────────────
+//
+// Foundry tiles render in canvas.primary, which sits below canvas.interface
+// where our fog is drawn — so the fog hides every tile until its hex is
+// cleared. With the current user's Tiles layer on, draw copies of the tiles
+// directly above the fog. Each copy shares the tile's own texture (video tiles
+// keep playing) and copies its mesh transform; canvas.primary and
+// canvas.interface share the stage's coordinate space. Tiles Foundry marks as
+// hidden are skipped for players and drawn at Foundry's faded alpha for the GM.
+
+function _tilesLayerOn() {
+  try {
+    return !!game.settings.get(MODULE_ID, game.user?.isGM ? "tileVisible" : "tileVisiblePlayers");
+  } catch (e) { return false; }
+}
+
+function _clearTileMirror() {
+  const gfx = MM.tileMirrorGfx;
+  if (!gfx || gfx.destroyed) return;
+  // The textures belong to the tiles — never destroy them with the copies.
+  for (const child of gfx.removeChildren()) {
+    try { child.destroy({ children: true, texture: false, baseTexture: false }); } catch (e) {}
+  }
+}
+
+export function renderTileMirror() {
+  const gfx = MM.tileMirrorGfx;
+  if (!gfx || gfx.destroyed) return;
+  _clearTileMirror();
+  if (!canvas.scene || !canvas.tiles) return;
+
+  const ss = getSceneSettings();
+  if (!(ss.enabled && ss.sceneType === "overland")) return;
+  if (!getMapConfig().fogEnabled) return;      // no fog → tiles already visible
+  if (!_tilesLayerOn()) return;
+  const isGM = !!game.user?.isGM;
+  if (isGM ? !MM.fogVisible : !_playerFogVisible()) return;
+
+  for (const tile of canvas.tiles.placeables ?? []) {
+    const mesh = tile.mesh;
+    const tex  = mesh?.texture;
+    if (!mesh || mesh.destroyed || !tex || tex === PIXI.Texture.EMPTY) continue;
+    if (tile.document.hidden && !isGM) continue;       // respect Foundry's hidden state
+    if (tile.isVisible === false || mesh.visible === false) continue;
+
+    const sprite = new PIXI.Sprite(tex);
+    sprite.anchor.copyFrom(mesh.anchor);
+    sprite.position.copyFrom(mesh.position);
+    sprite.scale.copyFrom(mesh.scale);
+    sprite.rotation  = mesh.rotation;
+    sprite.alpha     = mesh.alpha;                     // includes the GM's hidden-tile fade
+    sprite.tint      = mesh.tint ?? 0xffffff;
+    sprite.blendMode = mesh.blendMode ?? PIXI.BLEND_MODES.NORMAL;
+    gfx.addChild(sprite);
+  }
+}
+
+let _tileMirrorRaf = false;
+/** Rebuild the tile copies at most once per animation frame (tile drags refresh every frame). */
+export function scheduleTileMirror() {
+  if (_tileMirrorRaf) return;
+  _tileMirrorRaf = true;
+  requestAnimationFrame(() => { _tileMirrorRaf = false; renderTileMirror(); });
 }
 
 /** Draws a hex path (no fill/line setup) into an active PIXI.Graphics context. */

@@ -53,6 +53,7 @@ import {
   initMapGfx, destroyMapGfx,
   migrateIfNeeded,
   renderTerrainOverlay, renderRegionOverlay, renderTagOverlay, renderHexConfigOverlay, renderFogOverlay,
+  scheduleTileMirror,
   getTerrainAtPoint, getTerrainAtOffset,
   getRegionAtPoint, getRegionAtOffset,
   getResolvedConfig,
@@ -144,6 +145,13 @@ Hooks.once("init", () => {
     scope: "client", config: false, type: Boolean, default: true,
   });
   game.settings.register(MODULE_ID, "routeVisiblePlayers", {
+    scope: "world", config: false, type: Boolean, default: false,
+  });
+  // Tiles above the fog (Foundry tiles are otherwise hidden under our fog).
+  game.settings.register(MODULE_ID, "tileVisible", {
+    scope: "client", config: false, type: Boolean, default: false,
+  });
+  game.settings.register(MODULE_ID, "tileVisiblePlayers", {
     scope: "world", config: false, type: Boolean, default: false,
   });
   // Layers-menu column locks (GM interface state).
@@ -771,6 +779,12 @@ Hooks.on("canvasReady", async () => {
   ui.controls.render({ reset: true }); // rebuild controls so map-manager visibility reflects this scene
   initMapCornerButton();
 });
+
+// ── Tiles above fog (Layers → Tiles) ──────────────────────────────────────────
+// Keep the tile copies drawn above the fog in step with the real tiles.
+for (const hook of ["createTile", "updateTile", "deleteTile", "refreshTile"]) {
+  Hooks.on(hook, () => scheduleTileMirror());
+}
 
 // ── Map corner button (test) ──────────────────────────────────────────────────
 // Tracks the map every frame on the canvas ticker (see map-corner-button.js).

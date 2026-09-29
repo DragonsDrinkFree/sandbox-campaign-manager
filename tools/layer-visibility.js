@@ -15,18 +15,21 @@
    Tags   — per-hex tag effect symbols (MM.tagSymbolGfx).
    Routes — route lines of "required at destination" movement tags
             (MM.tagRouteGfx). Settings: routeVisible / routeVisiblePlayers.
+   Tiles  — draw Foundry tiles above our fog instead of under it
+            (MM.tileMirrorGfx, renderTileMirror in map-manager.js; redrawn
+            with every fog render). Settings: tileVisible / tileVisiblePlayers.
    ============================================================ */
 
 import { MODULE_ID, MM, getSceneSettings, renderFogOverlay, renderTerrainOverlay, renderRegionOverlay } from "./map-manager.js";
 import { escHtml, liftAbove } from "./utils.js";
 import { anchorRect, toPanelSpace } from "./ui-scale.js";
 
-export const LAYERS  = ["fog", "terrain", "region", "tags", "routes"];
+export const LAYERS  = ["fog", "terrain", "region", "tags", "routes", "tiles"];
 export const COLUMNS = ["gm", "players"];
 
 const _KEYS = {
-  gm:      { fog: "fogVisible",        terrain: "terrainVisible",        region: "regionVisible",        tags: "tagVisible",        routes: "routeVisible" },
-  players: { fog: "fogVisiblePlayers", terrain: "terrainVisiblePlayers", region: "regionVisiblePlayers", tags: "tagVisiblePlayers", routes: "routeVisiblePlayers" },
+  gm:      { fog: "fogVisible",        terrain: "terrainVisible",        region: "regionVisible",        tags: "tagVisible",        routes: "routeVisible",        tiles: "tileVisible" },
+  players: { fog: "fogVisiblePlayers", terrain: "terrainVisiblePlayers", region: "regionVisiblePlayers", tags: "tagVisiblePlayers", routes: "routeVisiblePlayers", tiles: "tileVisiblePlayers" },
 };
 const _LOCK_KEYS = { gm: "layerLockGM", players: "layerLockPlayers" };
 
@@ -94,7 +97,8 @@ let _menuAnchor = null;
 
 function _menuHtml() {
   const rows = LAYERS.map(layer => `
-    <div class="cm-layers-label">${escHtml(_L(layer[0].toUpperCase() + layer.slice(1)))}</div>
+    <div class="cm-layers-label">${escHtml(_L(layer[0].toUpperCase() + layer.slice(1)))}${
+      layer === "tiles" ? ` <i class="fa-solid fa-circle-info cm-layers-note" title="${escHtml(_L("TilesInfo"))}"></i>` : ""}</div>
     ${COLUMNS.map(col => `
       <label class="cm-layers-cell">
         <input type="checkbox" data-col="${col}" data-layer="${layer}"
