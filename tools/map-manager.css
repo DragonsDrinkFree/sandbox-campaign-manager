@@ -385,9 +385,11 @@
 .cm-mode-btn.active { background: var(--cm-tint-green); border-color: var(--cm-edge-4a7c4e); color: var(--cm-accent-green); }
 
 /* ── Erase checkboxes ── */
+/* Two columns: Terrain | Region, then Tags | Hex Config (DOM order). */
 .cm-erase-options {
-  display: flex;
-  gap: 16px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 16px;
   padding: 6px 16px 8px;
   border-bottom: 1px solid var(--cm-border-faint);
   align-items: center;

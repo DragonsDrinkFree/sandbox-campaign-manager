@@ -76,6 +76,10 @@ export async function deleteTag(id) {
   if (!scene) return;
   const F      = `flags.${MODULE_ID}`;
   const update = { [`${F}.tagTypes.-=${id}`]: null };
+  // Painted path links of this tag ("Create Path" movement effect).
+  if (scene.getFlag(MODULE_ID, "tagPaths")?.[id]) update[`${F}.tagPaths.-=${id}`] = null;
+  if (MM._pendingPaths?.[id]) delete MM._pendingPaths[id];
+  if (MM._sentPaths?.[id])    { MM._sentPaths = { ...MM._sentPaths }; delete MM._sentPaths[id]; }
   const strip  = (ids) => (Array.isArray(ids) ? ids.filter(x => x !== id) : ids);
 
   // Overland paint

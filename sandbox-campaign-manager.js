@@ -140,7 +140,7 @@ Hooks.once("init", () => {
   game.settings.register(MODULE_ID, "tagVisiblePlayers", {
     scope: "world", config: false, type: Boolean, default: false,
   });
-  // Tag route lines (movement tags "required at destination" — roads, rivers).
+  // Tag route lines (movement tags with "Create Path" — roads, rivers).
   game.settings.register(MODULE_ID, "routeVisible", {
     scope: "client", config: false, type: Boolean, default: true,
   });

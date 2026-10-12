@@ -7,7 +7,7 @@
 import { MODULE_ID, DEFAULT_FOG_STATES } from "./map-manager.js";
 import { migrateEncounterArray } from "./encounter-ui.js";
 
-export const CURRENT_SCHEMA_VERSION = 9;
+export const CURRENT_SCHEMA_VERSION = 10;
 
 // ── Migration functions ───────────────────────────────────────────────────────
 // Each function migrates from the previous version to the named version.
@@ -411,6 +411,30 @@ async function _migrate_v9() {
   console.log("SCM | v9 migration: Players layer visibility reset to defaults (Fog on; Terrain/Region/Tags off)");
 }
 
+// v9 → v10: the Movement Override effect's "Required at destination" became
+// "Create Path" — routes now follow path links recorded while painting
+// (tagPaths flag) instead of joining every adjacent same-tag hex. Rename the
+// field on every tag effect; paths start empty (repaint roads along their route).
+async function _migrate_v10() {
+  for (const scene of game.scenes) {
+    const tagTypes = scene.getFlag(MODULE_ID, "tagTypes");
+    if (!tagTypes) continue;
+    const update = {};
+    for (const [id, tag] of Object.entries(tagTypes)) {
+      const effects = tag?.data?.effects;
+      if (!Array.isArray(effects) || !effects.some(e => "requireAtDestination" in (e ?? {}))) continue;
+      update[`flags.${MODULE_ID}.tagTypes.${id}.data.effects`] = effects.map(e => {
+        if (!e || !("requireAtDestination" in e)) return e;
+        const { requireAtDestination, ...rest } = e;
+        return { ...rest, createPath: !!requireAtDestination };
+      });
+    }
+    if (!Object.keys(update).length) continue;
+    await scene.update(update);
+    console.log(`SCM | v10 migration: "Required at destination" → "Create Path" on scene "${scene.name}"`);
+  }
+}
+
 // ── Runner ────────────────────────────────────────────────────────────────────
 
 export async function runMigrationsIfNeeded() {
@@ -429,6 +453,7 @@ export async function runMigrationsIfNeeded() {
   if (stored < 7) await _migrate_v7();
   if (stored < 8) await _migrate_v8();
   if (stored < 9) await _migrate_v9();
+  if (stored < 10) await _migrate_v10();
 
   await game.settings.set(MODULE_ID, "schemaVersion", CURRENT_SCHEMA_VERSION);
   console.log(`SCM | Migration complete. Schema version: ${CURRENT_SCHEMA_VERSION}`);

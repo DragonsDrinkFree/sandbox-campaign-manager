@@ -348,7 +348,7 @@ function _bindEvents(panel) {
         <li><strong>Layers</strong> (<i class="fa-solid fa-layer-group"></i> in the header, and the button just outside the map's top-left corner) — Choose which overlays (Fog, Terrain, Region, Tags, Tag: Routes) the <strong>GM</strong> and the <strong>Players</strong> see. Lock a column to stop accidental changes; the Players column starts locked. Defaults: GM — Fog, Region, Tags, Routes on; Players — Fog only.
           <ul>
             <li><strong>Tags</strong> — Small icons in each painted tag's colour around the inside edge of the hex (from 1 o'clock, clockwise): <i class="fa-solid fa-book-open"></i> Additional Source, <i class="fa-solid fa-shoe-prints"></i> Movement Override, <i class="fa-solid fa-dice-d20"></i> Encounter Table.</li>
-            <li><strong>Tag: Routes</strong> — Tags with a Movement Override set to <em>Required at destination</em> (roads, rivers) draw a coloured line joining adjacent hexes painted with the same tag.</li>
+            <li><strong>Tag: Routes</strong> — Tags with a Movement Override set to <em>Create Path</em> (roads, rivers) draw a coloured line along the path painted with the brush (hex → hex → hex). Drag the eraser along a path to cut a link; click a hex with the eraser to remove the tag there.</li>
             <li><strong>Tiles</strong> — Foundry tiles normally sit under our fog until their hex is revealed. Ticked, tiles show above the fog; tiles hidden in Foundry stay hidden. Off by default.</li>
           </ul>
         </li>
@@ -484,9 +484,11 @@ function _bindEvents(panel) {
   // Erase checkboxes
   panel.querySelector("#cm-erase-terrain").addEventListener("change", (e) => {
     MM.eraseTerrain = e.target.checked;
+    _refreshActiveLabel(panel);
   });
   panel.querySelector("#cm-erase-region").addEventListener("change", (e) => {
     MM.eraseRegion = e.target.checked;
+    _refreshActiveLabel(panel);
   });
   panel.querySelector("#cm-erase-tags").addEventListener("change", (e) => {
     MM.eraseTags = e.target.checked;
@@ -494,6 +496,7 @@ function _bindEvents(panel) {
   });
   panel.querySelector("#cm-erase-hexconfig").addEventListener("change", (e) => {
     MM.eraseHexConfig = e.target.checked;
+    _refreshActiveLabel(panel);
   });
 
   // Hard borders
@@ -613,13 +616,13 @@ function _bindEvents(panel) {
     MM._pendingHexConfig = null;
     if (confirmed.terrain)   MM._sentTerrain   = {};
     if (confirmed.region)    MM._sentRegion    = {};
-    if (confirmed.tags)      MM._sentTags      = {};
+    if (confirmed.tags)      { MM._sentTags = {}; MM._sentPaths = {}; MM._pendingPaths = null; }
     if (confirmed.hexConfig) MM._sentHexConfig = {};
     MM._isPainting = false;
     const clears = [];
     if (confirmed.terrain)   { clears.push(setSceneFlag("terrainCells", {})); renderTerrainOverlay({}); }
     if (confirmed.region)    { clears.push(setSceneFlag("regionCells",  {})); renderRegionOverlay({});  }
-    if (confirmed.tags)      { clears.push(setSceneFlag("tagCells",     {})); renderTagOverlay({});     }
+    if (confirmed.tags)      { clears.push(setSceneFlag("tagCells", {}), setSceneFlag("tagPaths", {})); renderTagOverlay({}); }
     if (confirmed.hexConfig) { clears.push(setSceneFlag("hexConfigs",   {})); renderHexConfigOverlay({}); }
     await Promise.all(clears);
   });
@@ -764,7 +767,7 @@ function _refreshModeButtons(panel) {
   panel.querySelector("#cm-paint-btn").classList.toggle("active", inPaintMode);
   panel.querySelector("#cm-erase-btn").classList.toggle("active", MM.erasing);
   panel.querySelector("#cm-configure-btn").classList.toggle("active", MM.configureMode);
-  panel.querySelector("#cm-erase-options").style.display = MM.erasing ? "flex" : "none";
+  panel.querySelector("#cm-erase-options").style.display = MM.erasing ? "grid" : "none";
 }
 
 function _refreshActiveLabel(panel) {

@@ -163,7 +163,7 @@ const MOVEMENT_EFFECT = {
     </ul>
     <p><strong>Overland</strong> — an optional <em>route</em>. Base cost is each tagged hex's terrain cost. When a party move qualifies, the mover chooses standard terrain or this route (each with its cost), and a chat message announces the choice.</p>
     <ul>
-      <li><strong>Required at destination</strong> — Only offered when the tag is on both the starting and destination hex (travelling along a road or river). Unchecked: offered when any hex entered has the tag.</li>
+      <li><strong>Create Path</strong> — For roads and rivers. While painting this tag, the brush records the path you draw (hex → hex → hex), and the route is only offered when the move's start and destination are joined along that path; it's costed along the path. Separate roads that merely touch stay unconnected. Drag the eraser along a path to cut links (the tag stays); click a hex with the eraser to remove the tag. Unchecked: offered when any hex entered has the tag.</li>
     </ul>
     <p><strong>Exploration</strong> — an enforced <em>zone</em> (ice, grease, mud). Base cost is 1 per unit of distance, applied automatically to the part of a move inside the tag's field.</p>
     <ul>
@@ -174,7 +174,7 @@ const MOVEMENT_EFFECT = {
   create() {
     return {
       label: "", mode: "cost", cost: 1, modifier: "",
-      requireAtDestination: false,
+      createPath: false,
       actions: getMovementActionChoices().filter(a => !a.teleport).map(a => a.key),
     };
   },
@@ -213,9 +213,9 @@ const MOVEMENT_EFFECT = {
 
       <div class="cm-fx-mv-section" data-scene="overland" ${sceneType === "exploration" ? 'style="display:none"' : ""}>
         <div class="cm-config-row">
-          <label>${_L("RequireAtDestination")}</label>
-          <input type="checkbox" class="cm-fx-mv-require" ${effect.requireAtDestination ? "checked" : ""}
-            title="${escAttr(_L("RequireAtDestinationHint"))}">
+          <label>${_L("CreatePath")}</label>
+          <input type="checkbox" class="cm-fx-mv-path" ${effect.createPath ? "checked" : ""}
+            title="${escAttr(_L("CreatePathHint"))}">
         </div>
       </div>
 
@@ -252,7 +252,7 @@ const MOVEMENT_EFFECT = {
       label, mode,
       cost:     Math.max(0, parseFloat(body.querySelector(".cm-fx-mv-cost")?.value) || 0),
       modifier,
-      requireAtDestination: !!body.querySelector(".cm-fx-mv-require")?.checked,
+      createPath: !!body.querySelector(".cm-fx-mv-path")?.checked,
       // Every box checked is stored as [] ("all actions") so actions added later are covered too.
       actions: checked.every(c => c.checked) ? [] : checked.filter(c => c.checked).map(c => c.value),
     };
@@ -410,7 +410,7 @@ function _effectDetail(effect) {
     }
     case "movement":
       return [effect.label, describeMovementEffect(effect),
-        effect.requireAtDestination ? T("RequiredAtDestination") : ""].filter(Boolean).join(" · ");
+        effect.createPath ? T("PathLabel") : ""].filter(Boolean).join(" · ");
     case "encounter": {
       const enc = effect.encounter;
       if (!enc) return "—";

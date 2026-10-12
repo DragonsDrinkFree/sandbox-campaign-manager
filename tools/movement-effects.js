@@ -5,7 +5,7 @@
 
    Effect options:
      { label, mode: "cost" | "modifier", cost, modifier,
-       requireAtDestination,   // overland only
+       createPath,             // overland only — route follows painted path links
        actions: [actionKey…] } // exploration only ([] = all actions)
 
    Base cost the effect acts on:
@@ -18,7 +18,12 @@
    several meet, the GM chooses which one governs the overlap.
    ============================================================ */
 
-import { getTagTypes, getTerrainAtOffset, getResolvedConfig } from "./map-manager.js";
+import {
+  getTagTypes, getTerrainAtOffset, getResolvedConfig, hexPathBetween, pathTagRoute,
+} from "./map-manager.js";
+
+// Re-exported for existing callers (the movement hooks in the main module).
+export { hexPathBetween };
 import { makeTagCellLookup, PAINT_CELL_SIZE } from "./exploration-painter.js";
 import { escHtml } from "./utils.js";
 
@@ -119,23 +124,6 @@ function _affectsAction(effect, action) {
 
 // ── Overland ──────────────────────────────────────────────────────────────────
 
-/**
- * Unique grid offsets crossed by the straight line (x0,y0)→(x1,y1), in order.
- * Samples every 40% of a cell so no hex is skipped. Index 0 is the start hex.
- */
-export function hexPathBetween(x0, y0, x1, y1) {
-  const dx = x1 - x0, dy = y1 - y0;
-  const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) / (canvas.grid.size * 0.4)));
-  const seen = new Set(), result = [];
-  for (let s = 0; s <= steps; s++) {
-    const t = s / steps;
-    const offset = canvas.grid.getOffset({ x: x0 + dx * t, y: y0 + dy * t });
-    const key = `${offset.i},${offset.j}`;
-    if (!seen.has(key)) { seen.add(key); result.push(offset); }
-  }
-  return result;
-}
-
 /** Terrain cost to enter a hex (1 when unpainted). Zero/negative = free. */
 export function overlandHexBaseCost(i, j) {
   const terrain = getTerrainAtOffset(i, j);
@@ -149,14 +137,18 @@ export function overlandHexBaseCost(i, j) {
  * Returns { total, counts: { [terrainName]: { cost, count } }, routeHexes, routeLabel }.
  */
 export function overlandPathCost(path, routeId = null, tagCache = new Map()) {
+  const route = routeId && routeId !== "standard" ? _findOverlandRoute(path, routeId, tagCache) : null;
+  // "Create Path" routes travel along the painted path links (which may bend
+  // away from the straight line), every hex on it at the modified cost.
+  const along = route?.effect.createPath ? _pathRouteHexes(route.tag.id, path) : null;
+  if (along) path = along;
   const entered = path.slice(1);
-  const route   = routeId && routeId !== "standard" ? _findOverlandRoute(path, routeId, tagCache) : null;
   let total = 0, routeHexes = 0;
   const counts = {};
   for (const { i, j } of entered) {
     const base = overlandHexBaseCost(i, j);
     let cost   = base;
-    const onRoute = !!route && _hexHasTag(i, j, route.tag.id, tagCache);
+    const onRoute = !!route && (along ? true : _hexHasTag(i, j, route.tag.id, tagCache));
     if (onRoute) {
       cost = applyMovementEffect(base, route.effect);
       routeHexes++;
@@ -190,6 +182,13 @@ function _hexHasTag(i, j, tagId, cache) {
   return _hexTagIds(i, j, cache).includes(tagId);
 }
 
+/** Hexes ({i,j}) along a path tag's links from the move's start to its destination, or null. */
+function _pathRouteHexes(tagId, path) {
+  const key   = ({ i, j }) => `${i},${j}`;
+  const route = pathTagRoute(tagId, key(path[0]), key(path.at(-1)));
+  return route ? route.map(k => { const [i, j] = k.split(",").map(Number); return { i, j }; }) : null;
+}
+
 function _findOverlandRoute(path, effectId, cache) {
   const tagIds = [...new Set(path.flatMap(({ i, j }) => _hexTagIds(i, j, cache)))];
   return movementEffectsForTags(tagIds).find(r => r.effect.id === effectId) ?? null;
@@ -198,8 +197,9 @@ function _findOverlandRoute(path, effectId, cache) {
 /**
  * Route choices for a move: "standard" first, then every movement effect that
  * qualifies for this path —
- *   requireAtDestination → the tag is on both the start and destination hex;
- *   otherwise            → the tag is on at least one entered hex.
+ *   createPath → start and destination are joined by that tag's painted path
+ *                links (a → b → c); merely touching tagged hexes don't count;
+ *   otherwise  → the tag is on at least one entered hex.
  * Each: { id, label, cost, tagName? }.
  */
 export function overlandRouteOptions(path) {
@@ -208,14 +208,12 @@ export function overlandRouteOptions(path) {
   const options  = [{ id: "standard", label: game.i18n.localize("CM.Movement.StandardTerrain"), cost: standard.total }];
   if (path.length < 2) return options;
 
-  const start   = path[0];
-  const dest    = path.at(-1);
   const entered = path.slice(1);
   const tagIds  = [...new Set(path.flatMap(({ i, j }) => _hexTagIds(i, j, cache)))];
 
   for (const { tag, effect } of movementEffectsForTags(tagIds)) {
-    const valid = effect.requireAtDestination
-      ? _hexHasTag(start.i, start.j, tag.id, cache) && _hexHasTag(dest.i, dest.j, tag.id, cache)
+    const valid = effect.createPath
+      ? !!_pathRouteHexes(tag.id, path)
       : entered.some(({ i, j }) => _hexHasTag(i, j, tag.id, cache));
     if (!valid) continue;
     options.push({

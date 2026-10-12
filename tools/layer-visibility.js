@@ -13,7 +13,7 @@
    A locked column's checkboxes are disabled in the menu (UI guard only).
 
    Tags   — per-hex tag effect symbols (MM.tagSymbolGfx).
-   Routes — route lines of "required at destination" movement tags
+   Routes — painted path links of "Create Path" movement tags
             (MM.tagRouteGfx). Settings: routeVisible / routeVisiblePlayers.
    Tiles  — draw Foundry tiles above our fog instead of under it
             (MM.tileMirrorGfx, renderTileMirror in map-manager.js; redrawn

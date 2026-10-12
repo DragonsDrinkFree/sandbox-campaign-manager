@@ -18,7 +18,7 @@ export const MM = {
   terrainGfx:    null,   // PIXI.Graphics — terrain hex fills
   regionGfx:     null,   // PIXI.Graphics — region border outlines
   tagGfx:        null,   // PIXI.Graphics — highlight of the selected tag's hexes
-  tagRouteGfx:   null,   // PIXI.Graphics — route lines (movement "required at destination" tags)
+  tagRouteGfx:   null,   // PIXI.Graphics — route lines (painted links of "Create Path" movement tags)
   tagSymbolGfx:  null,   // PIXI.Container — per-hex tag effect icons
   hexConfigGfx:  null,   // PIXI.Container — hex config cog symbols
   fogGfx:        null,   // PIXI.Container — fog of war overlay
@@ -53,10 +53,13 @@ export const MM = {
   _pendingTerrain:   null,
   _pendingRegion:    null,
   _pendingTags:      null,
+  _pendingPaths:     null,   // tagPaths buffer for the current stroke (path tags)
   _pendingHexConfig: null,
   _sentTerrain:      null,
   _sentRegion:       null,
   _sentTags:         null,
+  _sentPaths:        null,
+  _stroke:           null,   // { lastKey, moved, startOffsets } — path tracking for one stroke
   _sentHexConfig:    null,
   _paintHandlers:    null,
 };
@@ -119,6 +122,88 @@ export function getHexConfigs()    { return getSceneFlag("hexConfigs",     {}); 
 // this painted layer IS the hex-level tag set (the Configure Hex dialog edits it).
 export function getTagTypes()      { return getSceneFlag("tagTypes",       {}); }
 export function getTagCells()      { return getSceneFlag("tagCells",       {}); }
+// Path links painted for "Create Path" movement tags (roads / rivers):
+// { [tagId]: ["i,j|i,j", …] } — undirected links between adjacent hexes, in the
+// order the brush moved, so separate roads that merely touch stay separate.
+export function getTagPaths()      { return getSceneFlag("tagPaths",       {}); }
+
+/** Canonical undirected link key between two hex keys. */
+export function pathEdgeKey(a, b) { return a < b ? `${a}|${b}` : `${b}|${a}`; }
+
+/** True when the tag has a Movement Override effect with "Create Path". */
+export function isPathTag(tag) {
+  return (tag?.data?.effects ?? []).some(e => e.type === "movement" && e.createPath);
+}
+
+/**
+ * Valid links of a path tag: recorded links whose two hexes still carry the
+ * tag in `cells` (erasing a hex's tag silently drops its links).
+ */
+export function pathTagEdges(tagId, cells = getTagCells(), paths = getTagPaths()) {
+  const has = (k) => Array.isArray(cells[k]) && cells[k].includes(tagId);
+  return (paths[tagId] ?? []).filter(e => { const [a, b] = e.split("|"); return has(a) && has(b); });
+}
+
+/**
+ * Shortest chain of hex keys from `startKey` to `destKey` along a path tag's
+ * links (BFS), or null when they aren't connected by that path.
+ */
+export function pathTagRoute(tagId, startKey, destKey, cells = getTagCells(), paths = getTagPaths()) {
+  if (startKey === destKey) return [startKey];
+  const adj = new Map();
+  for (const e of pathTagEdges(tagId, cells, paths)) {
+    const [a, b] = e.split("|");
+    (adj.get(a) ?? adj.set(a, []).get(a)).push(b);
+    (adj.get(b) ?? adj.set(b, []).get(b)).push(a);
+  }
+  if (!adj.has(startKey) || !adj.has(destKey)) return null;
+  const prev = new Map([[startKey, null]]);
+  const queue = [startKey];
+  while (queue.length) {
+    const k = queue.shift();
+    if (k === destKey) break;
+    for (const n of adj.get(k) ?? []) {
+      if (prev.has(n)) continue;
+      prev.set(n, k);
+      queue.push(n);
+    }
+  }
+  if (!prev.has(destKey)) return null;
+  const route = [];
+  for (let k = destKey; k !== null; k = prev.get(k)) route.unshift(k);
+  return route;
+}
+
+/** Drop links whose hexes no longer carry the tag, and links of deleted / non-path tags. */
+function _prunePaths(paths, cells, types = getTagTypes()) {
+  const out = {};
+  let changed = false;
+  for (const [tagId, edges] of Object.entries(paths ?? {})) {
+    if (!isPathTag(types[tagId])) { changed = true; continue; }
+    const kept = pathTagEdges(tagId, cells, paths);
+    if (kept.length !== edges.length) changed = true;
+    if (kept.length) out[tagId] = kept.length === edges.length ? edges : kept;
+    else if (edges.length) changed = true;
+  }
+  return changed ? out : paths;
+}
+
+/**
+ * Unique grid offsets crossed by the straight line (x0,y0)→(x1,y1), in order.
+ * Samples every 40% of a cell so no hex is skipped. Index 0 is the start hex.
+ */
+export function hexPathBetween(x0, y0, x1, y1) {
+  const dx = x1 - x0, dy = y1 - y0;
+  const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) / (canvas.grid.size * 0.4)));
+  const seen = new Set(), result = [];
+  for (let st = 0; st <= steps; st++) {
+    const t = st / steps;
+    const offset = canvas.grid.getOffset({ x: x0 + dx * t, y: y0 + dy * t });
+    const key = `${offset.i},${offset.j}`;
+    if (!seen.has(key)) { seen.add(key); result.push(offset); }
+  }
+  return result;
+}
 export function getSceneSettings() { return getSceneFlag("sceneSettings",  {}); }
 export function cellKey(i, j)      { return `${i},${j}`; }
 
@@ -507,7 +592,7 @@ export function renderTagOverlay(cellsOverride = null) {
   const cells = cellsOverride ?? getTagCells();
   // Effect symbols + route lines track the same painted-tag data.
   _renderTagSymbols(cells);
-  _renderTagRoutes(cells);
+  _renderTagRoutes(cells, cellsOverride ? (MM._pendingPaths ?? MM._sentPaths) : null);
 
   if (!MM.tagGfx || MM.tagGfx.destroyed) return;
   MM.tagGfx.clear();
@@ -654,49 +739,38 @@ function _renderTagSymbols(cells) {
 
 // ── Tag route lines ───────────────────────────────────────────────────────────
 //
-// Tags with a Movement Override "required at destination" (roads, rivers) draw
-// tag-coloured lines between adjacent painted hexes carrying the SAME tag.
-// Routes sharing an edge are offset side by side. Visibility: Layers → Routes.
+// Tags with a Movement Override "Create Path" (roads, rivers) draw tag-coloured
+// lines along the links recorded while painting (a → b → c), so separate roads
+// that merely share a border stay unconnected. Routes sharing a link are offset
+// side by side; a path hex with no links gets a dot. Visibility: Layers → Routes.
 
-function _renderTagRoutes(cells) {
+function _renderTagRoutes(cells, pathsOverride = null) {
   const gfx = MM.tagRouteGfx;
   if (!gfx || gfx.destroyed) return;
   gfx.clear();
 
   const types    = getTagTypes();
-  const routeIds = Object.values(types)
-    .filter(t => (t.data?.effects ?? []).some(e => e.type === "movement" && e.requireAtDestination))
-    .map(t => t.id);
+  const routeIds = Object.values(types).filter(isPathTag).map(t => t.id);
   if (!routeIds.length) return;
 
+  const paths     = pathsOverride ?? getTagPaths();
   const fogFilter = _buildFogFilter();
   const width     = Math.max(2, canvas.grid.size * 0.06);
+  const visible   = (k) => !fogFilter || fogFilter(k);
 
-  // Hex keys per route tag (painted only; fogged-for-player hexes skipped).
-  const hexesByTag = new Map(routeIds.map(id => [id, new Set()]));
-  for (const [key, ids] of Object.entries(cells)) {
-    if (!Array.isArray(ids)) continue;
-    if (fogFilter && !fogFilter(key)) continue;
-    for (const id of ids) hexesByTag.get(id)?.add(key);
-  }
-
-  // Undirected edges → route tags on them, so shared edges can be offset.
-  const edges    = new Map();   // "a|b" → { a, b, tags: [] }
+  const edges    = new Map();   // link key → { a, b, tags: [] }
   const isolated = [];          // [{ key, tagId }]
-  for (const [tagId, keys] of hexesByTag) {
-    for (const key of keys) {
-      const [i, j] = key.split(",").map(Number);
-      let linked = false;
-      for (const n of canvas.grid.getAdjacentOffsets({ i, j })) {
-        const nk = cellKey(n.i, n.j);
-        if (!keys.has(nk)) continue;
-        linked = true;
-        if (key > nk) continue;   // each pair once
-        const ek = `${key}|${nk}`;
-        if (!edges.has(ek)) edges.set(ek, { a: key, b: nk, tags: [] });
-        edges.get(ek).tags.push(tagId);
-      }
-      if (!linked) isolated.push({ key, tagId });
+  for (const tagId of routeIds) {
+    const linked = new Set();
+    for (const e of pathTagEdges(tagId, cells, paths)) {
+      const [a, b] = e.split("|");
+      linked.add(a); linked.add(b);
+      if (!visible(a) || !visible(b)) continue;
+      if (!edges.has(e)) edges.set(e, { a, b, tags: [] });
+      edges.get(e).tags.push(tagId);
+    }
+    for (const [key, ids] of Object.entries(cells)) {
+      if (Array.isArray(ids) && ids.includes(tagId) && !linked.has(key) && visible(key)) isolated.push({ key, tagId });
     }
   }
 
@@ -770,6 +844,10 @@ export async function setHexTagIds(i, j, ids) {
     if (clean.length) MM._pendingTags[key] = clean; else delete MM._pendingTags[key];
   }
   await setSceneFlag("tagCells", cells, getTagCells());
+  // A tag removed from this hex drops its path links there.
+  const paths  = getTagPaths();
+  const pruned = _prunePaths(paths, cells);
+  if (pruned !== paths) await setSceneFlag("tagPaths", pruned, paths);
   renderTagOverlay();
 }
 
@@ -1074,6 +1152,13 @@ export function startPainting() {
     if (!_hasActiveBrush()) return;
     MM.isDragging = true;
     _initPendingCells();
+    // Path tracking for "Create Path" tags: the brush centre's hex sequence.
+    const startOff = canvas.grid.getOffset({ x: pos.x, y: pos.y });
+    MM._stroke = {
+      lastKey:      cellKey(startOff.i, startOff.j),
+      moved:        false,
+      startOffsets: getBrushOffsets(startOff.i, startOff.j),
+    };
     _applyBrush(pos);
   };
 
@@ -1098,6 +1183,8 @@ export function startPainting() {
   const onUp = async () => {
     if (!MM.isDragging) return;
     MM.isDragging = false;
+    _finishPathStroke();
+    MM._stroke = null;
     await flushPaint();
     clearCursorPreview();
   };
@@ -1132,24 +1219,29 @@ export function stopPainting() {
     MM._paintHandlers = null;
   }
 
+  MM._stroke = null;
   if (MM._pendingTerrain !== null || MM._pendingRegion !== null || MM._pendingTags !== null || MM._pendingHexConfig !== null) {
     clearTimeout(_paintDebounce);
     const terrain   = MM._pendingTerrain;
     const region    = MM._pendingRegion;
     const tags      = MM._pendingTags;
     const hexConfig = MM._pendingHexConfig;
+    const paths     = MM._pendingPaths !== null ? _prunePaths(MM._pendingPaths, tags ?? MM._sentTags ?? getTagCells()) : null;
     MM._pendingTerrain   = null;
     MM._pendingRegion    = null;
     MM._pendingTags      = null;
+    MM._pendingPaths     = null;
     MM._pendingHexConfig = null;
     const prevTerrain   = MM._sentTerrain;
     const prevRegion    = MM._sentRegion;
     const prevTags      = MM._sentTags;
+    const prevPaths     = MM._sentPaths;
     const prevHexConfig = MM._sentHexConfig;
     const saves = [];
     if (terrain   !== null) saves.push(setSceneFlag("terrainCells", terrain,   prevTerrain   ?? getTerrainCells()));
     if (region    !== null) saves.push(setSceneFlag("regionCells",  region,    prevRegion    ?? getRegionCells()));
     if (tags      !== null) saves.push(setSceneFlag("tagCells",     tags,      prevTags      ?? getTagCells()));
+    if (paths     !== null) saves.push(setSceneFlag("tagPaths",     paths,     prevPaths     ?? getTagPaths()));
     if (hexConfig !== null) saves.push(setSceneFlag("hexConfigs",   hexConfig, prevHexConfig ?? getHexConfigs()));
     Promise.all(saves).finally(() => { MM._isPainting = false; });
   } else {
@@ -1158,6 +1250,7 @@ export function stopPainting() {
   MM._sentTerrain   = null;
   MM._sentRegion    = null;
   MM._sentTags      = null;
+  MM._sentPaths     = null;
   MM._sentHexConfig = null;
 }
 
@@ -1169,7 +1262,96 @@ function _initPendingCells() {
   if (MM._pendingTerrain   === null) MM._pendingTerrain   = { ...(MM._sentTerrain   ?? getTerrainCells()) };
   if (MM._pendingRegion    === null) MM._pendingRegion    = { ...(MM._sentRegion    ?? getRegionCells()) };
   if (MM._pendingTags      === null) MM._pendingTags      = { ...(MM._sentTags      ?? getTagCells()) };
+  if (MM._pendingPaths     === null) MM._pendingPaths     = { ...(MM._sentPaths     ?? getTagPaths()) };
   if (MM._pendingHexConfig === null) MM._pendingHexConfig = { ...(MM._sentHexConfig ?? getHexConfigs()) };
+}
+
+/** The selected tag, if it's a "Create Path" tag. */
+function _activePathTagId() {
+  return MM.activeTagId && isPathTag(getTagTypes()[MM.activeTagId]) ? MM.activeTagId : null;
+}
+
+/** Hex keys from `fromKey` to `toKey` along the straight line between their centres. */
+function _hexChain(fromKey, toKey) {
+  const [ai, aj] = fromKey.split(",").map(Number);
+  const [bi, bj] = toKey.split(",").map(Number);
+  const a = canvas.grid.getCenterPoint({ i: ai, j: aj });
+  const b = canvas.grid.getCenterPoint({ i: bi, j: bj });
+  return hexPathBetween(a.x, a.y, b.x, b.y).map(o => cellKey(o.i, o.j));
+}
+
+function _areAdjacent(aKey, bKey) {
+  const [i, j] = aKey.split(",").map(Number);
+  return canvas.grid.getAdjacentOffsets({ i, j }).some(n => cellKey(n.i, n.j) === bKey);
+}
+
+/** Add / remove a path link in the pending buffer (arrays replaced immutably). */
+function _setPathLink(tagId, aKey, bKey, on) {
+  const ek   = pathEdgeKey(aKey, bKey);
+  const list = MM._pendingPaths[tagId] ?? [];
+  const has  = list.includes(ek);
+  if (on === has) return false;
+  const next = on ? [...list, ek] : list.filter(e => e !== ek);
+  if (next.length) MM._pendingPaths[tagId] = next; else delete MM._pendingPaths[tagId];
+  return true;
+}
+
+function _addTagToCell(key, tagId) {
+  const existing = MM._pendingTags[key];
+  if (Array.isArray(existing) && existing.includes(tagId)) return false;
+  MM._pendingTags[key] = [...(Array.isArray(existing) ? existing : []), tagId];
+  return true;
+}
+
+/**
+ * Follow the brush centre for a "Create Path" tag: each step a → b links the
+ * two hexes (painting) or cuts that link (erasing). Skipped hexes in a fast
+ * drag are filled in along the straight line between centres.
+ */
+function _trackPath(centerKey) {
+  const tagId = _activePathTagId();
+  const st    = MM._stroke;
+  if (!tagId || !st) return false;
+  if (st.lastKey === centerKey) return false;
+  let changed = false;
+  const chain = _hexChain(st.lastKey, centerKey);
+  for (let n = 1; n < chain.length; n++) {
+    const a = chain[n - 1], b = chain[n];
+    if (!_areAdjacent(a, b)) continue;
+    if (MM.erasing) {
+      if (MM.eraseTags && _setPathLink(tagId, a, b, false)) changed = true;
+    } else {
+      if (_addTagToCell(a, tagId)) changed = true;
+      if (_addTagToCell(b, tagId)) changed = true;
+      if (_setPathLink(tagId, a, b, true)) changed = true;
+    }
+  }
+  st.lastKey = centerKey;
+  st.moved   = true;
+  return changed;
+}
+
+/**
+ * End of a stroke. Erasing a "Create Path" tag with a click (no drag) removes
+ * the tag from the clicked hexes — a drag only cuts links (see _trackPath).
+ */
+function _finishPathStroke() {
+  const tagId = _activePathTagId();
+  const st    = MM._stroke;
+  if (!tagId || !st || !MM.erasing || !MM.eraseTags || st.moved || MM._pendingTags === null) return;
+  let changed = false;
+  for (const { i, j } of st.startOffsets) {
+    const key  = cellKey(i, j);
+    const ids  = MM._pendingTags[key];
+    if (!Array.isArray(ids) || !ids.includes(tagId)) continue;
+    const kept = ids.filter(id => id !== tagId);
+    if (kept.length) MM._pendingTags[key] = kept; else delete MM._pendingTags[key];
+    changed = true;
+  }
+  if (changed) {
+    MM._isPainting = true;
+    renderTagOverlay(MM._pendingTags);
+  }
 }
 
 function _applyBrush(pos) {
@@ -1177,7 +1359,10 @@ function _applyBrush(pos) {
   const offsets = getBrushOffsets(center.i, center.j);
   _initPendingCells();
 
-  let changed = false;
+  // A "Create Path" tag being erased is cut by dragging, removed by clicking
+  // (_finishPathStroke) — so the per-cell tag erase below skips it.
+  const pathEraseTag = MM.erasing && MM.eraseTags ? _activePathTagId() : null;
+  let changed = _trackPath(cellKey(center.i, center.j));
 
   for (const { i, j } of offsets) {
     const key = cellKey(i, j);
@@ -1186,7 +1371,7 @@ function _applyBrush(pos) {
       if (MM.eraseTerrain   && key in MM._pendingTerrain)   { delete MM._pendingTerrain[key];   changed = true; }
       if (MM.eraseRegion    && key in MM._pendingRegion)    { delete MM._pendingRegion[key];    changed = true; }
       if (MM.eraseHexConfig && key in MM._pendingHexConfig) { delete MM._pendingHexConfig[key]; changed = true; }
-      if (MM.eraseTags && Array.isArray(MM._pendingTags[key])) {
+      if (MM.eraseTags && !pathEraseTag && Array.isArray(MM._pendingTags[key])) {
         // With a tag selected only that tag is erased; otherwise every tag goes.
         const kept = MM.activeTagId ? MM._pendingTags[key].filter(id => id !== MM.activeTagId) : [];
         if (kept.length !== MM._pendingTags[key].length) {
@@ -1257,18 +1442,23 @@ export async function flushPaint() {
   const region    = MM._pendingRegion;
   const tags      = MM._pendingTags;
   const hexConfig = MM._pendingHexConfig;
+  // Links whose hexes lost the tag (any erase) are dropped before saving.
+  const paths     = MM._pendingPaths !== null ? _prunePaths(MM._pendingPaths, tags ?? MM._sentTags ?? getTagCells()) : null;
   MM._pendingTerrain   = null;
   MM._pendingRegion    = null;
   MM._pendingTags      = null;
+  MM._pendingPaths     = null;
   MM._pendingHexConfig = null;
 
   const prevTerrain   = MM._sentTerrain;
   const prevRegion    = MM._sentRegion;
   const prevTags      = MM._sentTags;
+  const prevPaths     = MM._sentPaths;
   const prevHexConfig = MM._sentHexConfig;
   if (terrain   !== null) MM._sentTerrain   = terrain;
   if (region    !== null) MM._sentRegion    = region;
   if (tags      !== null) MM._sentTags      = tags;
+  if (paths     !== null) MM._sentPaths     = paths;
   if (hexConfig !== null) MM._sentHexConfig = hexConfig;
 
   if (terrain   !== null) renderTerrainOverlay(terrain);
@@ -1280,6 +1470,7 @@ export async function flushPaint() {
     terrain   !== null ? setSceneFlag("terrainCells", terrain,   prevTerrain   ?? getTerrainCells()) : Promise.resolve(),
     region    !== null ? setSceneFlag("regionCells",  region,    prevRegion    ?? getRegionCells())  : Promise.resolve(),
     tags      !== null ? setSceneFlag("tagCells",     tags,      prevTags      ?? getTagCells())     : Promise.resolve(),
+    paths     !== null ? setSceneFlag("tagPaths",     paths,     prevPaths     ?? getTagPaths())     : Promise.resolve(),
     hexConfig !== null ? setSceneFlag("hexConfigs",   hexConfig, prevHexConfig ?? getHexConfigs())   : Promise.resolve(),
   ]);
   MM._isPainting = false;
