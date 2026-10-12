@@ -3545,3 +3545,20 @@
   border-color: var(--cm-edge-7c6a2a, #7c6a2a);
   background: rgba(232, 160, 64, 0.1);
 }
+
+/* ── Journal picker: compendium groups (additional-sources.js openJournalEntryPicker) ── */
+.cm-picker-group {
+  padding: 5px 10px 3px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--cm-text-fainter);
+  border-top: 1px solid var(--cm-border-faint);
+}
+.cm-picker-group--top {
+  margin-top: 4px;
+  color: var(--cm-text-muted);
+  background: var(--cm-bg-sunken);
+}
+.cm-picker-lock { font-size: 9px; margin-left: 4px; opacity: 0.6; }

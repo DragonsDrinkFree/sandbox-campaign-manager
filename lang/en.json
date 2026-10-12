@@ -117,6 +117,12 @@
       "ToggleRegionsPlayers": "Toggle region borders for players",
       "Close": "Close"
     },
+    "Journal": {
+      "Compendium": "compendium",
+      "Compendiums": "Compendiums",
+      "LockedCompendium": "Locked compendium \u2014 pages can be linked but not created",
+      "CreateLocked": "This journal is in a locked compendium \u2014 unlock the compendium to create pages."
+    },
     "Layers": {
       "Title": "Layers",
       "GM": "GM",

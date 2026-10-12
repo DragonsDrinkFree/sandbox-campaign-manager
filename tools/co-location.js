@@ -10,7 +10,10 @@ import {
 } from "./map-manager.js";
 import { getCurrentLevelCells, getTagIdsOverlappingLocation } from "./exploration-painter.js";
 import { tagSourcesFor, describeTagEffectsHtml } from "./tag-effects.js";
-import { escHtml, escAttr, liftAbove, safeFromUuid, enterToSave, parsePdfPages, pdfViewerUrl, pdfFileUrl } from "./utils.js";
+import {
+  escHtml, escAttr, liftAbove, safeFromUuid, enterToSave, parsePdfPages, pdfViewerUrl, pdfFileUrl,
+  loadJournalDoc, isRefLocked,
+} from "./utils.js";
 import { renderPdfPage } from "./pdf-render.js";
 import { anchorRect, toPanelSpace } from "./ui-scale.js";
 import { getAdditionalSources, sourcesSignature } from "./additional-sources.js";
@@ -256,7 +259,7 @@ function _bindLocEvents(panel) {
     if (!CO.loc.currentHex) return;
     const uuid = getHexData(CO.loc.currentHex.i, CO.loc.currentHex.j).journalPageUuid;
     if (!uuid) return;
-    fromUuidSync(uuid)?.sheet?.render(true);
+    loadJournalDoc(uuid).then(doc => doc?.sheet?.render(true));   // compendium pages load on demand
   });
 
   // Journal unlink
@@ -370,6 +373,9 @@ function _locRefreshDisplay() {
 // Re-export for shell
 export { _locRefreshDisplay as locRefreshDisplay };
 
+// Compendium journals finished loading (scene preload) — redraw journal / source tabs.
+Hooks.on("cm:journalsLoaded", () => _locRefreshDisplay());
+
 function _locShowEmpty() {
   const panel = _locPanel();
   if (!panel) return;
@@ -440,7 +446,11 @@ async function _locRenderJournal(panel, uuid, isEmpty = false, opts = {}) {
     return;
   }
 
-  const doc = fromUuidSync(uuid);
+  // Compendium journals load on demand; a newer render for this panel may have
+  // started meanwhile, so drop stale results.
+  const token = (body._cmJournalToken = (body._cmJournalToken ?? 0) + 1);
+  const doc = await loadJournalDoc(uuid);
+  if (body._cmJournalToken !== token) return;
   if (!doc) {
     nameEl.textContent    = "Journal not found";
     nameEl.style.color    = "#e07070";
@@ -491,8 +501,9 @@ function _bindContentLinks(el) {
   el.querySelectorAll(".content-link").forEach(a => {
     a.addEventListener("click", (e) => {
       e.preventDefault();
-      const doc = fromUuidSync(a.dataset.uuid);
-      if (doc?.sheet) doc.sheet.render(true);
+      loadJournalDoc(a.dataset.uuid)
+        .then(doc => doc ?? fromUuid(a.dataset.uuid))
+        .then(doc => doc?.sheet?.render(true));
     });
   });
 }
@@ -1164,14 +1175,14 @@ async function _locRenderSourceJournal(el, src, entities) {
 
   // Enrichment is async — drop the result if a newer render started meanwhile.
   const token = (el._cmRenderToken = (el._cmRenderToken ?? 0) + 1);
-  const journal  = safeFromUuid(src.journalId);
+  const journal  = await loadJournalDoc(src.journalId);
   const sections = [];
   for (const ent of entities) {
     // Tag sources fall back to the tag's default page when the entity has no override.
     const override  = ent.sources?.[src.id]?.pageUuid ?? null;
     const uuid      = override ?? src.defaultPageUuid ?? null;
     const isDefault = !override && !!uuid;
-    const doc       = uuid ? safeFromUuid(uuid) : null;
+    const doc       = uuid ? await loadJournalDoc(uuid) : null;
     let nameHtml, content = "";
     if (!uuid)     nameHtml = `<span class="cm-lv-src-unlinked">No page linked</span>`;
     else if (!doc) nameHtml = `<span class="cm-lv-error">Page not found</span>`;
@@ -1329,7 +1340,7 @@ function _bindSourceEvents(panel) {
       if (cls.contains("cm-src-link")) {
         if (ent) _locShowSourcePagePicker(src, ent, btn);
       } else if (cls.contains("cm-src-open")) {
-        safeFromUuid(ent?.sources?.[src.id]?.pageUuid)?.sheet?.render(true);
+        loadJournalDoc(ent?.sources?.[src.id]?.pageUuid ?? src.defaultPageUuid).then(doc => doc?.sheet?.render(true));
       } else if (cls.contains("cm-src-unlink")) {
         if (ent) await _locSaveEntitySource(ent, src.id, { pageUuid: null });
       } else if (cls.contains("cm-src-pdf-pages")) {
@@ -1405,8 +1416,8 @@ function _locShowSourcePdfPagesPopup(src, entities) {
   dlg.render({ force: true });
 }
 
-function _locShowSourcePagePicker(src, ent, anchorEl) {
-  const journal = safeFromUuid(src.journalId);
+async function _locShowSourcePagePicker(src, ent, anchorEl) {
+  const journal = await loadJournalDoc(src.journalId);
   if (!journal || journal.documentName !== "JournalEntry") {
     ui.notifications?.warn(`${src.label}: source journal not found. Set it in Map Config.`);
     return;
@@ -1416,6 +1427,7 @@ function _locShowSourcePagePicker(src, ent, anchorEl) {
     searchPlaceholder: `Search ${src.label} pages…`,
     createPlaceholder: "Page Name",
     createDefault:     ent.name ?? "",
+    locked:            isRefLocked(src.journalId),
     onPick: (uuid) => _locSaveEntitySource(ent, src.id, { pageUuid: uuid }),
     onCreate: async (name) => {
       const created = await journal.createEmbeddedDocuments("JournalEntryPage", [{
@@ -1764,7 +1776,7 @@ export function locCloseHexPicker() {
   popup?.remove();
 }
 
-function _locShowHexPickerDialog(i, j) {
+async function _locShowHexPickerDialog(i, j) {
   locCloseHexPicker();
 
   const cfg       = getMapConfig();
@@ -1774,7 +1786,7 @@ function _locShowHexPickerDialog(i, j) {
     return;
   }
 
-  const journal = safeFromUuid(journalId);
+  const journal = await loadJournalDoc(journalId);   // compendium journals load on demand
   if (!journal || journal.documentName !== "JournalEntry") {
     ui.notifications?.warn("Map Config Journal not found.");
     return;
@@ -1782,6 +1794,7 @@ function _locShowHexPickerDialog(i, j) {
 
   _locShowPagePicker({
     journal,
+    locked:            isRefLocked(journalId),
     anchorEl:          _locPanel()?.querySelector("#cm-co-lv-hexlink"),
     searchPlaceholder: "Search hex pages…",
     createPlaceholder: "Hex Name",
@@ -1800,6 +1813,7 @@ function _locShowPagePicker({
   journal, anchorEl, onPick, onCreate,
   searchPlaceholder = "Search pages…", createPlaceholder = "Page Name",
   createTitle = "Create new page", createDefault = "", requiredMsg = "Page Name is required.",
+  locked = false,   // locked compendium — pages can't be created
 }) {
   locCloseHexPicker();
   const pages = journal.pages?.contents ?? [];
@@ -1821,7 +1835,8 @@ function _locShowPagePicker({
     <div class="cm-lv-picker-search-row">
       <i class="fa-solid fa-magnifying-glass cm-lv-picker-search-icon"></i>
       <input class="cm-lv-picker-search" placeholder="${escAttr(searchPlaceholder)}" type="text" autocomplete="off">
-      <button class="cm-lv-picker-new-btn" id="cm-co-lv-picker-new-btn" title="${escAttr(createTitle)}">
+      <button class="cm-lv-picker-new-btn" id="cm-co-lv-picker-new-btn"
+        title="${escAttr(locked ? game.i18n.localize("CM.Journal.CreateLocked") : createTitle)}" ${locked ? "disabled" : ""}>
         <i class="fa-solid fa-plus"></i>
       </button>
     </div>
@@ -1869,6 +1884,7 @@ function _locShowPagePicker({
   const confirmBtn = popup.querySelector("#cm-co-lv-picker-new-confirm");
 
   newBtn.addEventListener("click", () => {
+    if (newBtn.disabled) return;
     const open = createRow.style.display !== "none";
     createRow.style.display = open ? "none" : "";
     newBtn.classList.toggle("cm-lv-picker-new-btn-active", !open);

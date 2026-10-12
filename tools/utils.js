@@ -71,15 +71,95 @@ export function uid() {
 /**
  * Attempt to resolve a document by ID or UUID without throwing.
  * Tries game.journal.get() first (fast, world-only), then fromUuidSync().
- * Returns null on any failure.
+ * Compendium journals / pages resolve from the loaded-journal cache below
+ * (call loadJournalDoc first); an unloaded compendium ref returns null rather
+ * than a bare index entry. Returns null on any failure.
  */
 export function safeFromUuid(id) {
   if (!id) return null;
   try {
+    if (isCompendiumRef(id)) return _cachedCompendiumDoc(id);
     return game.journal?.get(id) ?? fromUuidSync?.(id) ?? null;
   } catch {
     return null;
   }
+}
+
+// ── Compendium journals ──────────────────────────────────────────────────────
+// Compendium documents aren't available synchronously until fetched. Journals
+// used by the hex journal / journal sources are loaded once (loadJournalDoc)
+// and held here — a strong reference, so the pack's own cache eviction can't
+// drop them — letting the many synchronous lookups (safeFromUuid) keep working.
+
+const _compendiumJournals = new Map();   // journal UUID → JournalEntry
+
+export function isCompendiumRef(ref) {
+  return typeof ref === "string" && ref.startsWith("Compendium.");
+}
+
+/** Split a compendium journal / page UUID → { journalUuid, pageId|null }, or null. */
+function _splitCompendiumUuid(uuid) {
+  const parts = uuid.split(".");
+  const idx   = parts.indexOf("JournalEntry");
+  if (idx < 0 || !parts[idx + 1]) return null;
+  return {
+    journalUuid: parts.slice(0, idx + 2).join("."),
+    pageId:      parts[idx + 2] === "JournalEntryPage" ? (parts[idx + 3] ?? null) : null,
+  };
+}
+
+function _cachedCompendiumDoc(uuid) {
+  const split = _splitCompendiumUuid(uuid);
+  if (!split) {
+    const doc = fromUuidSync?.(uuid);
+    return doc instanceof foundry.abstract.Document ? doc : null;
+  }
+  let journal = _compendiumJournals.get(split.journalUuid);
+  if (!journal) {
+    // The pack may already hold it loaded (e.g. opened elsewhere) — adopt it.
+    const doc = fromUuidSync?.(split.journalUuid);
+    if (doc instanceof foundry.abstract.Document) { journal = doc; _compendiumJournals.set(split.journalUuid, doc); }
+  }
+  if (!journal) return null;
+  return split.pageId ? (journal.pages?.get(split.pageId) ?? null) : journal;
+}
+
+/**
+ * Resolve a journal / page ref (world id or UUID, or compendium UUID),
+ * loading compendium journals on demand. Always prefer this in async code.
+ */
+export async function loadJournalDoc(ref) {
+  if (!ref) return null;
+  if (!isCompendiumRef(ref)) return safeFromUuid(ref);
+  const cached = _cachedCompendiumDoc(ref);
+  if (cached) return cached;
+  const split = _splitCompendiumUuid(ref);
+  try {
+    if (split) {
+      const journal = await fromUuid(split.journalUuid);
+      if (journal) _compendiumJournals.set(split.journalUuid, journal);
+      return split.pageId ? (journal?.pages?.get(split.pageId) ?? null) : journal;
+    }
+    return await fromUuid(ref);
+  } catch (e) {
+    console.warn("SCM | Could not load compendium journal", ref, e);
+    return null;
+  }
+}
+
+/** Display name for a journal ref — works for not-yet-loaded compendium journals (index entry). */
+export function journalRefName(ref) {
+  if (!ref) return null;
+  const doc = safeFromUuid(ref);
+  if (doc?.name) return doc.name;
+  try { return fromUuidSync?.(ref)?.name ?? null; } catch { return null; }
+}
+
+/** True when the ref points into a locked compendium (no new pages can be created). */
+export function isRefLocked(ref) {
+  if (!isCompendiumRef(ref)) return false;
+  const parts = ref.split(".");
+  return !!game.packs?.get(`${parts[1]}.${parts[2]}`)?.locked;
 }
 
 // ── Window stacking ───────────────────────────────────────────────────────────

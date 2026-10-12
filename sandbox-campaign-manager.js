@@ -4,7 +4,7 @@
    ============================================================ */
 
 import { refreshCampaignOverview, rerenderCampaignOverview, toggleCampaignOverview, closeCampaignOverview, CampaignConfigApp, PartyConfigApp, ResetCampaignOverviewPositionApp } from "./tools/campaign-overview.js";
-import { bringToFront, PANEL_SELECTORS, escHtml } from "./tools/utils.js";
+import { bringToFront, PANEL_SELECTORS, escHtml, isCompendiumRef, loadJournalDoc } from "./tools/utils.js";
 import { addSessionNote, getActiveSession } from "./tools/co-sessions.js";
 import { startTracker, stopTracker }                     from "./tools/token-tracker.js";
 import { toggleMapManagerUI, refreshPanelLists, closeMapManagerUI,
@@ -778,7 +778,35 @@ Hooks.on("canvasReady", async () => {
   refreshPanelLists();
   ui.controls.render({ reset: true }); // rebuild controls so map-manager visibility reflects this scene
   initMapCornerButton();
+  preloadSceneJournals();
 });
+
+/**
+ * Load every compendium journal this scene links (hex journal, journal-type
+ * Additional Sources, tag Additional Source effects) so the synchronous
+ * lookups — page lists, Configure Hex, tag editor — can see them. World
+ * journals need nothing. Fires "cm:journalsLoaded" so open views re-render.
+ */
+async function preloadSceneJournals() {
+  const scene = canvas.scene;
+  if (!scene) return;
+  const refs = new Set();
+  const mapCfg  = scene.getFlag(MODULE_ID, "mapConfig") ?? {};
+  const explCfg = scene.getFlag(MODULE_ID, "explorationConfig") ?? {};
+  refs.add(mapCfg.hexJournalId);
+  for (const cfg of [mapCfg, explCfg]) {
+    for (const src of cfg.additionalSources ?? []) if (src?.type === "journal") refs.add(src.journalId);
+  }
+  for (const tag of Object.values(scene.getFlag(MODULE_ID, "tagTypes") ?? {})) {
+    for (const fx of tag?.data?.effects ?? []) {
+      if (fx?.type === "source" && fx.sourceType !== "pdf") { refs.add(fx.journalId); refs.add(fx.defaultPageUuid); }
+    }
+  }
+  const compendium = [...refs].filter(isCompendiumRef);
+  if (!compendium.length) return;
+  await Promise.all(compendium.map(ref => loadJournalDoc(ref)));
+  Hooks.callAll("cm:journalsLoaded");
+}
 
 // ── Tiles above fog (Layers → Tiles) ──────────────────────────────────────────
 // Keep the tile copies drawn above the fog in step with the real tiles.
@@ -796,6 +824,9 @@ window.addEventListener("resize", () => schedulePositionMapCornerButton());
 Hooks.on("updateScene", (scene, changes) => {
   if (scene.id !== canvas.scene?.id) return;
   if (changes.flags?.[MODULE_ID]?.sceneSettings !== undefined) initMapCornerButton();
+  // Newly linked compendium journals (Map Config / Exploration Config / tag effects).
+  const mf = changes.flags?.[MODULE_ID] ?? {};
+  if (mf.mapConfig !== undefined || mf.explorationConfig !== undefined || mf.tagTypes !== undefined) preloadSceneJournals();
 });
 
 Hooks.on("updateScene", (scene, changes) => {

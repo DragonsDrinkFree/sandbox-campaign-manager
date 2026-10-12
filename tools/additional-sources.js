@@ -11,7 +11,10 @@
    Entity shape:  entity.sources = { [srcId]: { pageUuid?, pdfPages? } }
    ============================================================ */
 
-import { escHtml, escAttr, uid, safeFromUuid, liftAbove, pdfViewerUrl } from "./utils.js";
+import {
+  escHtml, escAttr, uid, safeFromUuid, liftAbove, pdfViewerUrl,
+  isCompendiumRef, loadJournalDoc, journalRefName,
+} from "./utils.js";
 import { anchorRect } from "./ui-scale.js";
 
 export const SOURCE_TYPES = {
@@ -30,7 +33,11 @@ export function sourcesSignature(sources) {
 
 // ── Journal picker (body-mounted popup) ───────────────────────────────────────
 
-/** Popup listing all world JournalEntries; calls onSelect(journal). Toggles if already open. */
+/**
+ * Popup listing world JournalEntries, then compendium journals grouped by pack.
+ * Calls onSelect({ ref, name }) — `ref` is the world journal's id or the
+ * compendium journal's UUID (what config fields store). Toggles if already open.
+ */
 export function openJournalEntryPicker(anchorEl, onSelect) {
   const PICKER_ID = "cm-mm-journal-picker";
   const existing  = document.getElementById(PICKER_ID);
@@ -44,7 +51,27 @@ export function openJournalEntryPicker(anchorEl, onSelect) {
   picker.style.top     = `${rect.bottom + 4}px`;
   liftAbove(picker, 10);
 
+  const row = (ref, name, icon, locked = false) => `
+    <div class="cm-em-picker-row" data-ref="${escAttr(ref)}" data-name="${escHtml(name)}">
+      <span class="cm-em-picker-name">
+        <i class="fa-solid ${icon}" style="margin-right:5px;opacity:0.5;"></i>${escHtml(name)}${
+          locked ? ` <i class="fa-solid fa-lock cm-picker-lock" title="${escAttr(game.i18n.localize("CM.Journal.LockedCompendium"))}"></i>` : ""}
+      </span>
+      <button class="cm-em-picker-link-btn" title="Select"><i class="fa-solid fa-link"></i></button>
+    </div>`;
+
   const journals = [...game.journal.contents].sort((a, b) => a.name.localeCompare(b.name));
+  const packs    = [...(game.packs ?? [])]
+    .filter(p => p.documentName === "JournalEntry" && p.visible !== false)
+    .sort((a, b) => (a.title ?? "").localeCompare(b.title ?? ""));
+  const packHtml = packs.map(pack => {
+    const entries = [...(pack.index?.values?.() ?? pack.index ?? [])]
+      .sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""));
+    if (!entries.length) return "";
+    return `<div class="cm-picker-group" data-group>${escHtml(pack.title ?? pack.collection)}</div>` +
+      entries.map(e => row(e.uuid ?? `Compendium.${pack.collection}.JournalEntry.${e._id}`, e.name ?? e._id,
+        "fa-book-atlas", pack.locked)).join("");
+  }).join("");
 
   picker.innerHTML = `
     <div class="cm-em-picker-header"><i class="fa-solid fa-book"></i> Select Journal</div>
@@ -52,14 +79,9 @@ export function openJournalEntryPicker(anchorEl, onSelect) {
       <input id="cm-mm-jp-filter" class="cm-em-picker-filter" type="text" placeholder="Filter…">
     </div>
     <div class="cm-em-picker-list" id="cm-mm-jp-list">
-      ${journals.map(j => `
-        <div class="cm-em-picker-row" data-id="${j.id}" data-name="${escHtml(j.name)}">
-          <span class="cm-em-picker-name">
-            <i class="fa-solid fa-book-open" style="margin-right:5px;opacity:0.5;"></i>${escHtml(j.name)}
-          </span>
-          <button class="cm-em-picker-link-btn" title="Select"><i class="fa-solid fa-link"></i></button>
-        </div>`).join("")}
-      ${!journals.length ? `<div class="cm-em-picker-empty">No journal entries found.</div>` : ""}
+      ${journals.map(j => row(j.id, j.name, "fa-book-open")).join("")}
+      ${packHtml ? `<div class="cm-picker-group cm-picker-group--top">${escHtml(game.i18n.localize("CM.Journal.Compendiums"))}</div>${packHtml}` : ""}
+      ${!journals.length && !packHtml ? `<div class="cm-em-picker-empty">No journal entries found.</div>` : ""}
     </div>`;
 
   document.body.appendChild(picker);
@@ -70,6 +92,12 @@ export function openJournalEntryPicker(anchorEl, onSelect) {
     picker.querySelectorAll(".cm-em-picker-row").forEach(row => {
       row.style.display = row.dataset.name.toLowerCase().includes(q) ? "" : "none";
     });
+    // Hide pack headings with no visible rows.
+    picker.querySelectorAll(".cm-picker-group[data-group]").forEach(h => {
+      let n = h.nextElementSibling, any = false;
+      while (n && !n.classList.contains("cm-picker-group")) { if (n.style.display !== "none") any = true; n = n.nextElementSibling; }
+      h.style.display = any ? "" : "none";
+    });
   });
 
   picker.querySelector("#cm-mm-jp-list").addEventListener("click", (e) => {
@@ -77,8 +105,7 @@ export function openJournalEntryPicker(anchorEl, onSelect) {
     if (!btn) return;
     const row = btn.closest(".cm-em-picker-row");
     if (!row) return;
-    const journal = game.journal.get(row.dataset.id);
-    if (journal) onSelect(journal);
+    onSelect({ ref: row.dataset.ref, name: row.dataset.name });
     picker.remove();
   });
 
@@ -181,17 +208,32 @@ export function bindSourceTypeControls(body, { onJournalChange = null } = {}) {
       onJournalChange?.(null);
       return;
     }
+    const name = journalRefName(v);
+    jName.textContent = name ? `✓ ${name}` : "Journal not found";
+    jName.className   = `cm-journal-resolve cm-src-journal-name ${name ? "cm-journal-found" : "cm-journal-error"}`;
     const doc = safeFromUuid(v);
-    jName.textContent = doc?.name ? `✓ ${doc.name}` : "Journal not found";
-    jName.className   = `cm-journal-resolve cm-src-journal-name ${doc ? "cm-journal-found" : "cm-journal-error"}`;
     onJournalChange?.(doc);
+    // Compendium journal not loaded yet — fetch it, then re-run so page lists fill in.
+    if (!doc && name && isCompendiumRef(v)) {
+      loadJournalDoc(v).then(d => { if (d && jInput.value.trim() === v) onJournalChange?.(d); });
+    }
   };
   if (jInput) {
     jInput.addEventListener("input", resolve);
+    // Drag a journal from the sidebar or a compendium onto the field.
+    jInput.addEventListener("dragover", (e) => e.preventDefault());
+    jInput.addEventListener("drop", (e) => {
+      e.preventDefault();
+      let data = null;
+      try { data = JSON.parse(e.dataTransfer?.getData("text/plain") ?? "{}"); } catch { return; }
+      if (data?.type !== "JournalEntry" || !data.uuid) return;
+      jInput.value = isCompendiumRef(data.uuid) ? data.uuid : data.uuid.split(".").pop();
+      resolve();
+    });
     resolve();
     body.querySelector(".cm-src-journal-browse")?.addEventListener("click", (e) => {
       e.stopPropagation();
-      openJournalEntryPicker(e.currentTarget, (journal) => { jInput.value = journal.id; resolve(); });
+      openJournalEntryPicker(e.currentTarget, ({ ref }) => { jInput.value = ref; resolve(); });
     });
     body.querySelector(".cm-src-journal-new")?.addEventListener("click", () => {
       foundry.applications.api.DialogV2.wait({

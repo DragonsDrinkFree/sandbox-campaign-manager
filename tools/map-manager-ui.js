@@ -21,7 +21,10 @@ import {
   DEFAULT_FOG_STATES,
   getFogStates,
 } from "./map-manager.js";
-import { escHtml, makeDraggable, bindCollapsibleSections, safeFromUuid, showInfoPopup, closeInfoPopup, bringToFront, liftAbove, PANEL_SELECTORS } from "./utils.js";
+import {
+  escHtml, escAttr, makeDraggable, bindCollapsibleSections, safeFromUuid, showInfoPopup, closeInfoPopup, bringToFront, liftAbove, PANEL_SELECTORS,
+  isCompendiumRef, loadJournalDoc, journalRefName, isRefLocked,
+} from "./utils.js";
 import { anchorRect } from "./ui-scale.js";
 import {
   getAdditionalSources, sourcesSectionHtml, bindSourcesSection, readSources,
@@ -1409,20 +1412,31 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
           if (!journalInput || !journalName) return;
           const v = journalInput.value.trim();
           if (!v) { journalName.textContent = ""; journalName.className = "cm-journal-resolve"; return; }
-          const doc = safeFromUuid(v);
-          journalName.textContent = doc?.name
-            ? `✓ ${doc.name}`
+          const name = journalRefName(v);   // works for not-yet-loaded compendium journals too
+          journalName.textContent = name
+            ? `✓ ${name}${isCompendiumRef(v) ? ` (${game.i18n.localize("CM.Journal.Compendium")})` : ""}`
             : game.i18n.localize("CM.Config.HexJournalNotFound");
-          journalName.className = `cm-journal-resolve ${doc ? "cm-journal-found" : "cm-journal-error"}`;
+          journalName.className = `cm-journal-resolve ${name ? "cm-journal-found" : "cm-journal-error"}`;
+          if (name && isCompendiumRef(v)) loadJournalDoc(v);   // warm the cache for the hex page picker
         }
         journalInput?.addEventListener("input", resolveJournalName);
+        // Drag a journal from the sidebar or a compendium onto the field.
+        journalInput?.addEventListener("dragover", (e) => e.preventDefault());
+        journalInput?.addEventListener("drop", (e) => {
+          e.preventDefault();
+          let dd = null;
+          try { dd = JSON.parse(e.dataTransfer?.getData("text/plain") ?? "{}"); } catch { return; }
+          if (dd?.type !== "JournalEntry" || !dd.uuid) return;
+          journalInput.value = isCompendiumRef(dd.uuid) ? dd.uuid : dd.uuid.split(".").pop();
+          resolveJournalName();
+        });
         resolveJournalName();
 
         // ── Journal browse/create buttons ────────────────────────────────────
         el.querySelector("#dlg-hex-journal-browse")?.addEventListener("click", (e) => {
           e.stopPropagation();
-          openJournalEntryPicker(e.currentTarget, (journal) => {
-            journalInput.value = journal.id;
+          openJournalEntryPicker(e.currentTarget, ({ ref }) => {
+            journalInput.value = ref;
             resolveJournalName();
           });
         });
@@ -1954,7 +1968,7 @@ function _closeDlgPicker() {
   document.getElementById("cm-dlg-hex-picker")?.remove();
 }
 
-function _showDlgHexPicker(anchorBtn, onSelect) {
+async function _showDlgHexPicker(anchorBtn, onSelect) {
   _closeDlgPicker();
 
   const cfg       = getMapConfig();
@@ -1964,7 +1978,9 @@ function _showDlgHexPicker(anchorBtn, onSelect) {
     return;
   }
 
-  const journal = safeFromUuid(journalId);
+  // Compendium journals load on demand; world journals resolve immediately.
+  const journal = await loadJournalDoc(journalId);
+  const locked  = isRefLocked(journalId);
   if (!journal || journal.documentName !== "JournalEntry") {
     ui.notifications?.warn("Map Config Journal not found.");
     return;
@@ -1987,8 +2003,9 @@ function _showDlgHexPicker(anchorBtn, onSelect) {
     <div class="cm-lv-picker-search-row">
       <i class="fa-solid fa-magnifying-glass cm-lv-picker-search-icon"></i>
       <input class="cm-lv-picker-search" placeholder="Search hex pages…" type="text" autocomplete="off">
-      <button class="cm-lv-picker-new-btn" id="cm-dlg-picker-new-btn" title="Create new hex page">
-        <i class="fa-solid fa-plus"></i>
+      <button class="cm-lv-picker-new-btn" id="cm-dlg-picker-new-btn"
+        title="${escAttr(locked ? game.i18n.localize("CM.Journal.CreateLocked") : "Create new hex page")}" ${locked ? "disabled" : ""}>
+        <i class="fa-solid ${locked ? "fa-lock" : "fa-plus"}"></i>
       </button>
     </div>
     <div class="cm-lv-picker-create-row" id="cm-dlg-picker-create-row" style="display:none">
@@ -2041,6 +2058,7 @@ function _showDlgHexPicker(anchorBtn, onSelect) {
   const confirmBtn = popup.querySelector("#cm-dlg-picker-new-confirm");
 
   newBtn.addEventListener("click", () => {
+    if (newBtn.disabled) return;   // locked compendium — no new pages
     const open = createRow.style.display !== "none";
     createRow.style.display = open ? "none" : "";
     newBtn.classList.toggle("cm-lv-picker-new-btn-active", !open);
