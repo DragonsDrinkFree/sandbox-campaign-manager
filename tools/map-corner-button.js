@@ -16,7 +16,7 @@
    button hides while the map moves and fades back in once it settles.
 
    Opens the Layers menu (GM / Players layer visibility — see
-   layer-visibility.js). Overland scenes only.
+   layer-visibility.js) on overland and exploration scenes.
    ============================================================ */
 
 import { getSceneSettings } from "./map-manager.js";
@@ -55,7 +55,8 @@ let _corner = _CORNERS["top-left"];
 export function initMapCornerButton() {
   destroyMapCornerButton();
   const ss = getSceneSettings();
-  if (!game.user?.isGM || !canvas?.ready || !ss.enabled || ss.sceneType !== "overland") return;
+  if (!game.user?.isGM || !canvas?.ready || !ss.enabled) return;
+  if (ss.sceneType !== "overland" && ss.sceneType !== "exploration") return;
   const location = ss.layersButtonLocation ?? "top-left";
   if (location === "hidden") return;
   _corner = _CORNERS[location] ?? _CORNERS["top-left"];

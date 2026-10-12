@@ -45,7 +45,7 @@ import {
 import {
   initExplorationPainter, destroyExplorationPainter,
   renderExplorationPaint, reloadExplorationPaintFromFlags,
-  refreshPaintVisibility, restoreGmVisibility, getEntityAtPoint,
+  refreshPaintVisibility, restoreGmVisibility, getEntityAtPoint, EXPLORATION_LAYER_FLAG_KEYS,
 } from "./tools/exploration-painter.js";
 import {
   MODULE_ID,
@@ -848,8 +848,10 @@ Hooks.on("updateScene", (scene, changes) => {
     renderExplorationPaint();
     refreshExplorationTagList();
   }
-  if (mf.explorationPaintVisibleToPlayers !== undefined) {
+  if (EXPLORATION_LAYER_FLAG_KEYS.some(k => mf[k] !== undefined)) {
+    restoreGmVisibility();
     refreshPaintVisibility();
+    refreshLayersMenu();
   }
   if (changes.flags[MODULE_ID].sceneSettings !== undefined) {
     const mmEnabled = _isOverlandScene();
@@ -982,6 +984,19 @@ Hooks.on("renderSceneConfig", (app, html) => {
           </select>
         </div>
       </div>
+      <div class="form-group">
+        <label>${game.i18n.localize("CM.SceneConfig.LayersButtonLocation")}</label>
+        <div class="form-fields">
+          <select name="${F}.layersButtonLocation">
+            ${btnLocOpt("top-left",     "LayersButtonTopLeft")}
+            ${btnLocOpt("top-right",    "LayersButtonTopRight")}
+            ${btnLocOpt("bottom-left",  "LayersButtonBottomLeft")}
+            ${btnLocOpt("bottom-right", "LayersButtonBottomRight")}
+            ${btnLocOpt("hidden",       "LayersButtonHidden")}
+          </select>
+        </div>
+        <p class="hint">${game.i18n.localize("CM.SceneConfig.LayersButtonLocationHint")}</p>
+      </div>
       <div class="cm-ss-overland" ${sType !== "overland"   ? 'style="display:none"' : ""}>
         <div class="form-group">
           <label>${game.i18n.localize("CM.SceneConfig.MovementLimits")}</label>
@@ -991,19 +1006,6 @@ Hooks.on("renderSceneConfig", (app, html) => {
               <option value="tracked"   ${movLims === "tracked"   ? "selected" : ""}>${game.i18n.localize("CM.SceneConfig.MovementLimitsTracked")}</option>
             </select>
           </div>
-        </div>
-        <div class="form-group">
-          <label>${game.i18n.localize("CM.SceneConfig.LayersButtonLocation")}</label>
-          <div class="form-fields">
-            <select name="${F}.layersButtonLocation">
-              ${btnLocOpt("top-left",     "LayersButtonTopLeft")}
-              ${btnLocOpt("top-right",    "LayersButtonTopRight")}
-              ${btnLocOpt("bottom-left",  "LayersButtonBottomLeft")}
-              ${btnLocOpt("bottom-right", "LayersButtonBottomRight")}
-              ${btnLocOpt("hidden",       "LayersButtonHidden")}
-            </select>
-          </div>
-          <p class="hint">${game.i18n.localize("CM.SceneConfig.LayersButtonLocationHint")}</p>
         </div>
       </div>
       <div class="cm-ss-exploration" ${sType !== "exploration" ? 'style="display:none"' : ""}>

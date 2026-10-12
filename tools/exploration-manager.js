@@ -8,6 +8,7 @@
 
 import { MODULE_ID, getSceneSettings, getTagTypes, getTagEncounters } from "./map-manager.js";
 import { createTag, deleteTag, editTag, findTagByName, nextTagColor } from "./tags.js";
+import { openLayersMenu, closeLayersMenuIfDetached, refreshLayersMenu } from "./layer-visibility.js";
 import { escHtml, makeDraggable, bindCollapsibleSections, safeFromUuid, uid, showInfoPopup, bringToFront, liftAbove, PANEL_SELECTORS } from "./utils.js";
 import { anchorRect } from "./ui-scale.js";
 import {
@@ -18,7 +19,6 @@ import { getActiveParty, getPartyConfig, aggregationDerivation, resolveMemberMov
 import {
   EP,
   activatePainting, deactivatePainting,
-  setZonesVisible, setLocationsVisible, setTagsVisible,
   clearEntityCells, clearLayerCells, renderExplorationPaint,
 } from "./exploration-painter.js";
 import {
@@ -38,7 +38,7 @@ const _INFO_PANEL = {
   "cm-em-panel-info-btn": `
     <p><strong>Exploration Manager</strong></p>
     <ul>
-      <li><strong>Toggles (top icons)</strong> — Toggle GM visibility of zone and location painting, and whether those paints are visible to players.</li>
+      <li><strong>Layers</strong> (<i class="fa-solid fa-layer-group"></i> in the header, and the button just outside the map's corner) — Choose which painted layers (Zones, Locations, Tags) the <strong>GM</strong> and the <strong>Players</strong> see. Lock a column to stop accidental changes. Same menu as on overland maps.</li>
       <li><strong>Map Config</strong> — Opens the configuration dialog for this Adventure Map (journal, additional sources, encounter tables).</li>
       <li><strong>Zones and Locations</strong> — Created from the journal selected in Map Config. The manager will automatically import any journal pages with a category of <em>Zones</em> or <em>Locations</em>.
         <ul><li><em>Recommended:</em> set up your journal first and use it to import your zones and locations.</li></ul>
@@ -616,6 +616,7 @@ export function toggleExplorationManagerUI() {
 
 export function closeExplorationManagerUI() {
   document.getElementById("cm-exploration-manager")?.remove();
+  closeLayersMenuIfDetached();   // only a menu opened from this panel's button
   if (_dirtyHookId !== null) {
     Hooks.off("cmEPDirtyChanged", _dirtyHookId);
     _dirtyHookId = null;
@@ -663,43 +664,19 @@ function _buildPanel() {
     _syncFromJournal(p);
     activatePainting();
     _updatePaintStatus(p, EP._dirty);
-    // Sync all header visibility buttons to the new scene's saved state.
-    const zBtn  = p.querySelector("#cm-em-zones-vis");
-    const lBtn  = p.querySelector("#cm-em-locs-vis");
-    const tBtn  = p.querySelector("#cm-em-tags-vis");
-    const pvBtn = p.querySelector("#cm-em-players-vis");
-    if (zBtn)  zBtn.classList.toggle("active",  EP.zonesVisible);
-    if (lBtn)  lBtn.classList.toggle("active",  EP.locationsVisible);
-    if (tBtn)  tBtn.classList.toggle("active",  EP.tagsVisible);
-    if (pvBtn) {
-      const on = canvas.scene?.getFlag(MODULE_ID, "explorationPaintVisibleToPlayers") ?? false;
-      pvBtn.classList.toggle("active", on);
-      pvBtn.title = on ? "Hide overlay from players" : "Show overlay to players (currently hidden)";
-    }
+    refreshLayersMenu();   // an open Layers menu now shows the new scene's layers
   });
 }
 
 // ── HTML ──────────────────────────────────────────────────────────────────────
 
 function _panelHTML() {
-  const zonesOn = EP.zonesVisible;
-  const locsOn  = EP.locationsVisible;
-  const tagsOn  = EP.tagsVisible;
   return `
     <div class="cm-panel-header">
       <span><i class="fa-solid fa-dungeon"></i> Exploration Manager</span>
       <div class="cm-header-actions">
-        <button id="cm-em-zones-vis" class="${zonesOn ? "active" : ""}" title="Toggle zone layer visibility">
+        <button id="cm-em-layers-btn" title="${game.i18n.localize("CM.Layers.Title")}">
           <i class="fa-solid fa-layer-group"></i>
-        </button>
-        <button id="cm-em-locs-vis" class="${locsOn ? "active" : ""}" title="Toggle location layer visibility">
-          <i class="fa-solid fa-location-dot"></i>
-        </button>
-        <button id="cm-em-tags-vis" class="${tagsOn ? "active" : ""}" title="Toggle tag layer visibility">
-          <i class="fa-solid fa-tags"></i>
-        </button>
-        <button id="cm-em-players-vis" title="Show overlay to players (currently hidden)">
-          <i class="fa-solid fa-eye"></i>
         </button>
         <button id="cm-em-close" title="Close"><i class="fa-solid fa-xmark"></i></button>
       </div>
@@ -978,43 +955,11 @@ function _bindEvents(panel) {
     });
   });
 
-  // Header layer visibility toggles
-  panel.querySelector("#cm-em-zones-vis")?.addEventListener("click", function() {
-    EP.zonesVisible = !EP.zonesVisible;
-    setZonesVisible(EP.zonesVisible);
-    this.classList.toggle("active", EP.zonesVisible);
-    canvas.scene?.setFlag(MODULE_ID, "explorationGmZonesVisible", EP.zonesVisible);
+  // Layers menu — Zones / Locations / Tags for GM and Players (shared with overland).
+  panel.querySelector("#cm-em-layers-btn")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    openLayersMenu(e.currentTarget);
   });
-  panel.querySelector("#cm-em-locs-vis")?.addEventListener("click", function() {
-    EP.locationsVisible = !EP.locationsVisible;
-    setLocationsVisible(EP.locationsVisible);
-    this.classList.toggle("active", EP.locationsVisible);
-    canvas.scene?.setFlag(MODULE_ID, "explorationGmLocationsVisible", EP.locationsVisible);
-  });
-  panel.querySelector("#cm-em-tags-vis")?.addEventListener("click", function() {
-    EP.tagsVisible = !EP.tagsVisible;
-    setTagsVisible(EP.tagsVisible);
-    this.classList.toggle("active", EP.tagsVisible);
-    canvas.scene?.setFlag(MODULE_ID, "explorationGmTagsVisible", EP.tagsVisible);
-  });
-
-  // Player overlay visibility toggle
-  const playersVisBtn = panel.querySelector("#cm-em-players-vis");
-  const _syncPlayersVisBtn = (btn) => {
-    const on = canvas.scene?.getFlag(MODULE_ID, "explorationPaintVisibleToPlayers") ?? false;
-    btn.classList.toggle("active", on);
-    btn.title = on ? "Hide overlay from players" : "Show overlay to players (currently hidden)";
-  };
-  if (playersVisBtn) {
-    _syncPlayersVisBtn(playersVisBtn);
-    playersVisBtn.addEventListener("click", async function() {
-      const cur = canvas.scene?.getFlag(MODULE_ID, "explorationPaintVisibleToPlayers") ?? false;
-      await canvas.scene.setFlag(MODULE_ID, "explorationPaintVisibleToPlayers", !cur);
-      // updateScene fires on all clients and calls refreshPaintVisibility() there;
-      // sync the button immediately for the GM without waiting.
-      _syncPlayersVisBtn(this);
-    });
-  }
 
   // Map Config
   panel.querySelector("#cm-em-map-config-btn").addEventListener("click", () => _openMapConfig(panel));

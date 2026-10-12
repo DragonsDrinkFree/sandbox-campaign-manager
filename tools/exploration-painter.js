@@ -806,10 +806,41 @@ export function getTagIdsOverlappingLocation(locationId) {
 
 // ── Visibility ────────────────────────────────────────────────────────────────
 
+// ── Layer visibility (Layers menu — see layer-visibility.js) ──────────────────
+// Per-scene flags, GM and Players columns. Layer ids match the Layers menu.
+// The Players column used to be a single "visible to players" flag
+// (explorationPaintVisibleToPlayers); it's the fallback for unset layers.
+
+export const EXPLORATION_LAYER_FLAGS = {
+  gm:      { zones: "explorationGmZonesVisible",      locations: "explorationGmLocationsVisible",      fieldTags: "explorationGmTagsVisible" },
+  players: { zones: "explorationPlayersZonesVisible", locations: "explorationPlayersLocationsVisible", fieldTags: "explorationPlayersTagsVisible" },
+};
+const LEGACY_PLAYERS_FLAG = "explorationPaintVisibleToPlayers";
+
+/** Every scene flag key that affects exploration layer visibility (for updateScene). */
+export const EXPLORATION_LAYER_FLAG_KEYS = [
+  ...Object.values(EXPLORATION_LAYER_FLAGS.gm),
+  ...Object.values(EXPLORATION_LAYER_FLAGS.players),
+  LEGACY_PLAYERS_FLAG,
+];
+
+export function explorationLayerVisible(column, layer) {
+  const v = canvas.scene?.getFlag(MODULE_ID, EXPLORATION_LAYER_FLAGS[column]?.[layer]);
+  if (v !== undefined && v !== null) return !!v;
+  return column === "gm" ? true : !!(canvas.scene?.getFlag(MODULE_ID, LEGACY_PLAYERS_FLAG) ?? false);
+}
+
+export async function setExplorationLayerVisible(column, layer, value) {
+  const key = EXPLORATION_LAYER_FLAGS[column]?.[layer];
+  if (!key || !canvas.scene) return;
+  await canvas.scene.setFlag(MODULE_ID, key, !!value);
+  if (column === "gm") restoreGmVisibility();
+  refreshPaintVisibility();
+}
+
 /**
- * Apply the correct PIXI visibility for the current user.
- * GMs see layers according to their own EP.zonesVisible / EP.locationsVisible toggles.
- * Non-GMs see the overlay only when the GM has enabled the "visible to players" scene flag.
+ * Apply the correct PIXI visibility for the current user: GMs use the GM
+ * column (EP.*Visible, restored from the scene flags), players the Players column.
  */
 export function refreshPaintVisibility() {
   if (!EP.zonesGfx || !EP.locationsGfx) return;
@@ -818,10 +849,9 @@ export function refreshPaintVisibility() {
     EP.locationsGfx.visible = EP.locationsVisible;
     if (EP.tagsGfx) EP.tagsGfx.visible = EP.tagsVisible;
   } else {
-    const show = canvas.scene?.getFlag(MODULE_ID, "explorationPaintVisibleToPlayers") ?? false;
-    EP.zonesGfx.visible     = show;
-    EP.locationsGfx.visible = show;
-    if (EP.tagsGfx) EP.tagsGfx.visible = show;
+    EP.zonesGfx.visible     = explorationLayerVisible("players", "zones");
+    EP.locationsGfx.visible = explorationLayerVisible("players", "locations");
+    if (EP.tagsGfx) EP.tagsGfx.visible = explorationLayerVisible("players", "fieldTags");
   }
 }
 
@@ -843,9 +873,9 @@ export function setLocationsVisible(v) {
 /** Restore GM overlay visibility from scene flags (called on canvasReady). */
 export function restoreGmVisibility() {
   if (!game.user.isGM) return;
-  EP.zonesVisible     = canvas.scene?.getFlag(MODULE_ID, "explorationGmZonesVisible")     ?? true;
-  EP.locationsVisible = canvas.scene?.getFlag(MODULE_ID, "explorationGmLocationsVisible") ?? true;
-  EP.tagsVisible      = canvas.scene?.getFlag(MODULE_ID, "explorationGmTagsVisible")      ?? true;
+  EP.zonesVisible     = explorationLayerVisible("gm", "zones");
+  EP.locationsVisible = explorationLayerVisible("gm", "locations");
+  EP.tagsVisible      = explorationLayerVisible("gm", "fieldTags");
   if (EP.zonesGfx)     EP.zonesGfx.visible     = EP.zonesVisible;
   if (EP.locationsGfx) EP.locationsGfx.visible = EP.locationsVisible;
   if (EP.tagsGfx)      EP.tagsGfx.visible      = EP.tagsVisible;

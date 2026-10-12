@@ -1,9 +1,12 @@
 /* ============================================================
    Campaign Master — Layer Visibility
-   One place for the overland layer toggles (Fog / Terrain /
-   Region / Tags) for the GM and for Players, plus the "Layers"
-   dropdown menu used by the map-corner button and the Overland
-   Map Manager header.
+   One place for the map layer toggles for the GM and for Players,
+   plus the "Layers" dropdown menu used by the map-corner button and
+   the Overland Map Manager / Exploration Manager headers. The menu
+   shows the current scene type's layers:
+     Overland    — Fog / Terrain / Region / Tags / Tag: Routes / Tiles
+     Exploration — Zones / Locations / Tags (painted fields), stored as
+                   per-scene flags in exploration-painter.js
 
    Settings (registered in sandbox-campaign-manager.js):
      GM column      — client:  fogVisible, terrainVisible, regionVisible, tagVisible
@@ -23,9 +26,22 @@
 import { MODULE_ID, MM, getSceneSettings, renderFogOverlay, renderTerrainOverlay, renderRegionOverlay } from "./map-manager.js";
 import { escHtml, liftAbove } from "./utils.js";
 import { anchorRect, toPanelSpace } from "./ui-scale.js";
+import { explorationLayerVisible, setExplorationLayerVisible } from "./exploration-painter.js";
 
-export const LAYERS  = ["fog", "terrain", "region", "tags", "routes", "tiles"];
-export const COLUMNS = ["gm", "players"];
+export const LAYERS             = ["fog", "terrain", "region", "tags", "routes", "tiles"];
+export const EXPLORATION_LAYERS = ["zones", "locations", "fieldTags"];
+export const COLUMNS            = ["gm", "players"];
+
+/** Layers for the current scene type (exploration scenes have their own set). */
+export function activeLayers() {
+  return getSceneSettings().sceneType === "exploration" ? EXPLORATION_LAYERS : LAYERS;
+}
+
+/** Menu label key per layer (CM.Layers.<key>). */
+const _LABEL = {
+  fog: "Fog", terrain: "Terrain", region: "Region", tags: "Tags", routes: "Routes", tiles: "Tiles",
+  zones: "Zones", locations: "Locations", fieldTags: "Tags",
+};
 
 const _KEYS = {
   gm:      { fog: "fogVisible",        terrain: "terrainVisible",        region: "regionVisible",        tags: "tagVisible",        routes: "routeVisible",        tiles: "tileVisible" },
@@ -43,12 +59,19 @@ const _L = (k) => game.i18n.localize(`CM.Layers.${k}`);
 // ── State ─────────────────────────────────────────────────────────────────────
 
 export function getLayerVisible(column, layer) {
+  if (EXPLORATION_LAYERS.includes(layer)) return explorationLayerVisible(column, layer);
   return !!game.settings.get(MODULE_ID, _KEYS[column][layer]);
 }
 
 /** Persist a layer toggle and apply it. GM-column changes apply immediately
- *  on this client; world (Players) changes reach players via updateSetting. */
+ *  on this client; Players changes reach players via updateSetting (overland,
+ *  world settings) or updateScene (exploration, scene flags). */
 export async function setLayerVisible(column, layer, value) {
+  if (EXPLORATION_LAYERS.includes(layer)) {
+    await setExplorationLayerVisible(column, layer, value);
+    _refreshMenu();
+    return;
+  }
   await game.settings.set(MODULE_ID, _KEYS[column][layer], !!value);
   if (column === "gm") applyLayerVisibility();
 }
@@ -96,8 +119,8 @@ const MENU_ID = "cm-layers-menu";
 let _menuAnchor = null;
 
 function _menuHtml() {
-  const rows = LAYERS.map(layer => `
-    <div class="cm-layers-label">${escHtml(_L(layer[0].toUpperCase() + layer.slice(1)))}${
+  const rows = activeLayers().map(layer => `
+    <div class="cm-layers-label">${escHtml(_L(_LABEL[layer] ?? layer))}${
       layer === "tiles" ? ` <i class="fa-solid fa-circle-info cm-layers-note" title="${escHtml(_L("TilesInfo"))}"></i>` : ""}</div>
     ${COLUMNS.map(col => `
       <label class="cm-layers-cell">
