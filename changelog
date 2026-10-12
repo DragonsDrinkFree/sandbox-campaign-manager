@@ -1,4 +1,4 @@
-# v0.11.0
+# v1.0.0
 ## Major
 - Developed additional fog overlay settings. No longer static fog/no fog checkbox for each Hex status. can now create custom Fog states with various levels of opacity, color overlay, and Striped state.
 - Additional tabs can now be added to the campaign overview by adding additional "sources" into the map config. These can be additional journals Sources, or PDF's as desired.

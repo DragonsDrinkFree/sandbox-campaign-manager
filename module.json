@@ -2,7 +2,7 @@
   "id": "sandbox-campaign-manager",
   "title": "Sandbox Campaign Manager",
   "description": "A Campaign Management Suit focusing on easing Hex crawl/Sandbox styled OSR play.",
-  "version": "0.10.1",
+  "version": "1.0.0",
   "compatibility": {
     "minimum": "13",
     "verified": "14.367"
