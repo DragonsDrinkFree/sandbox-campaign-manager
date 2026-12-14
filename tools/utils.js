@@ -397,6 +397,15 @@ export function closeInfoPopup() {
 }
 
 /** Absolute URL of a PDF file path (as stored in config). */
+/**
+ * A PDF page offset as an integer. Offsets saved by older configs / the v7
+ * migration can be strings ("2"), which `+` would concatenate (246 + "2" →
+ * "2462") instead of adding — always run stored offsets through this.
+ */
+export function pdfOffsetNumber(offset) {
+  return parseInt(offset, 10) || 0;
+}
+
 export function pdfFileUrl(pdfSrc) {
   return pdfSrc.startsWith("http") ? pdfSrc : `${location.origin}/${pdfSrc.replace(/^\//, "")}`;
 }
@@ -409,7 +418,8 @@ export function pdfFileUrl(pdfSrc) {
  * pdfOffset: added to the logical page number to get the physical PDF page.
  */
 export function pdfViewerUrl(pdfSrc, logicalPage, pdfOffset = 0) {
-  const physPage = Math.max(1, logicalPage + pdfOffset);
+  // Coerce both: a stored offset can be the string "2", and 246 + "2" is "2462".
+  const physPage = Math.max(1, (parseInt(logicalPage, 10) || 1) + pdfOffsetNumber(pdfOffset));
   const absFile = pdfFileUrl(pdfSrc);
   // ?page=N makes each page URL unique so the browser does a full iframe reload
   // (hash-only changes are treated as same-document navigation and ignored by

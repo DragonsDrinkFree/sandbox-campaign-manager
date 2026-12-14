@@ -387,7 +387,7 @@ export function tagSourcesFor(tagIds) {
     } else {
       src.pdfSrc           = effect.pdfSrc ?? "";
       src.pdfOffsetEnabled = !!effect.pdfOffsetEnabled;
-      src.pdfOffset        = effect.pdfOffset ?? 0;
+      src.pdfOffset        = parseInt(effect.pdfOffset, 10) || 0;
       src.defaultPdfPages  = effect.defaultPdfPages ?? "";
     }
     out.push(src);

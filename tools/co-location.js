@@ -11,7 +11,7 @@ import {
 import { getCurrentLevelCells, getTagIdsOverlappingLocation } from "./exploration-painter.js";
 import { tagSourcesFor, describeTagEffectsHtml } from "./tag-effects.js";
 import {
-  escHtml, escAttr, liftAbove, safeFromUuid, enterToSave, parsePdfPages, pdfViewerUrl, pdfFileUrl,
+  escHtml, escAttr, liftAbove, safeFromUuid, enterToSave, parsePdfPages, pdfViewerUrl, pdfFileUrl, pdfOffsetNumber,
   loadJournalDoc, isRefLocked,
 } from "./utils.js";
 import { renderPdfPage } from "./pdf-render.js";
@@ -1220,7 +1220,7 @@ function _locSourcePdfPages(src, entities) {
 }
 
 function _locSourcePdfOffset(src) {
-  return src.pdfOffsetEnabled ? (src.pdfOffset ?? 0) : 0;
+  return src.pdfOffsetEnabled ? pdfOffsetNumber(src.pdfOffset) : 0;
 }
 
 // Zoom is a multiplier on fit-to-width, kept per source for the session so it
@@ -1298,7 +1298,17 @@ async function _locDrawPdfPage(view, src, physPage, zoom = 1) {
   if (view._cmRenderKey === key) return;
   view._cmRenderKey = key;
 
-  if (view.tagName !== "IFRAME" && await renderPdfPage(view, url, physPage, zoom)) return;
+  if (view.tagName !== "IFRAME") {
+    const result = await renderPdfPage(view, url, physPage, zoom);
+    // Only a drawn page (or a newer render taking over) settles this key. A
+    // render that was hidden mid-load or failed must not stay "current", or
+    // every later refresh would skip it and leave "Loading…" up forever.
+    if (result === "hidden" || result === "failed") {
+      if (view._cmRenderKey === key) view._cmRenderKey = null;
+      return;
+    }
+    if (result) return;
+  }
 
   // Fallback: pdf.js unavailable — use the browser's native viewer in an iframe.
   // Replace the element rather than mutating src — Electron's sandboxed renderer

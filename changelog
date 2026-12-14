@@ -1,3 +1,8 @@
+# v1.0.2
+## Minor
+- Fixed bug that was causing certain PDF pages not to load properly.
+
+
 # v1.0.1
 ## Major
 - Developed additional fog overlay settings. No longer static fog/no fog checkbox for each Hex status. can now create custom Fog states with various levels of opacity, color overlay, and Striped state.
