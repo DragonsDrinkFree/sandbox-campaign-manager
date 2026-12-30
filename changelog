@@ -1,3 +1,9 @@
+# v1.0.4
+## Minor
+- Fixed some potential security problems pertaining to malicious players injecting code and allowing modifications to data they otherwise would be read only.
+- Fixed a bug allowing players to see the campaign overview
+- hid some additional information from players that could be used to glean unknown campaign info.
+
 # v1.0.3
 ## Minor
 - Fixed bug that was causing certain PDF pages not to load properly.
