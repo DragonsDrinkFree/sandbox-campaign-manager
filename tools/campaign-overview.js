@@ -127,6 +127,9 @@ function _applyTabOrder(el) {
 
 // ── Public API ────────────────────────────────────────────────────────────────
 
+// The Campaign Overview is a GM tool. Hidden buttons and restricted menus are
+// only UI, so every function that opens part of it checks for a GM itself.
+
 export function toggleCampaignOverview() {
   if (CO.visible) _hide(); else _show();
 }
@@ -169,6 +172,7 @@ export function refreshCampaignOverview() {
 // ── Show / Hide ───────────────────────────────────────────────────────────────
 
 function _show() {
+  if (!game.user.isGM) return;
   const el = _ensurePanel();
   el.style.display = "flex";
   bringToFront(el, PANEL_SELECTORS);
@@ -492,7 +496,7 @@ function _showTrackerTip(anchor, encs) {
     const color  = e.color ?? "#8a7a2a";
     const label  = e.name ?? e.uuid ?? "Encounter";
     const prefix = e._timer ? `<i class="fa-solid fa-clock"></i> ` : "";
-    return `<div class="cm-co-tracker-tip-row" style="--encounter-color:${color}">${prefix}${escHtml(label)}</div>`;
+    return `<div class="cm-co-tracker-tip-row" style="--encounter-color:${escAttr(color)}">${prefix}${escHtml(label)}</div>`;
   }).join("");
   document.body.appendChild(el);
 
@@ -798,7 +802,7 @@ function _renderPartySelector() {
 
   const none = `<option value="">${game.i18n.localize("CM.PartyManager.NoActiveParty")}</option>`;
   const opts = entries.map(p =>
-    `<option value="${p.id}" ${p.id === activeId ? "selected" : ""}>${p.name}</option>`
+    `<option value="${p.id}" ${p.id === activeId ? "selected" : ""}>${escHtml(p.name)}</option>`
   ).join("");
   sel.innerHTML = none + opts;
 }
@@ -878,6 +882,7 @@ function _updateTrackerTab(el) {
 // ── Config dialog ─────────────────────────────────────────────────────────────
 
 function _openConfig() {
+  if (!game.user.isGM) return;
   // Toggle: close if already open
   const existing = document.getElementById("cm-co-config-dialog");
   if (existing) { existing.remove(); return; }
@@ -931,7 +936,7 @@ function _openConfig() {
             class="cm-co-cfg-input"
             type="text"
             placeholder="${game.i18n.localize("CM.CampaignOverview.JournalPlaceholder")}"
-            value="${journalId}">
+            value="${escAttr(journalId)}">
           <button id="cm-co-cfg-journal-browse" class="cm-co-cfg-icon-btn" title="${game.i18n.localize("CM.CampaignOverview.BrowseJournals")}">
             <i class="fa-solid fa-eye"></i>
           </button>
@@ -940,7 +945,7 @@ function _openConfig() {
           </button>
         </div>
         <div id="cm-co-cfg-journal-name" class="cm-co-cfg-name-hint">
-          ${journalName ? `<i class="fa-solid fa-book" style="margin-right:4px;"></i>${journalName}` : ""}
+          ${journalName ? `<i class="fa-solid fa-book" style="margin-right:4px;"></i>${escHtml(journalName)}` : ""}
         </div>
         <div class="cm-co-cfg-hint-row">${game.i18n.localize("CM.CampaignOverview.JournalHint")}</div>
       </div>
@@ -987,7 +992,7 @@ function _openConfig() {
     const val = id ?? uuidInput.value.trim();
     const doc = val ? game.journal.get(val) : null;
     nameHint.innerHTML = doc
-      ? `<i class="fa-solid fa-book" style="margin-right:4px;"></i>${doc.name}`
+      ? `<i class="fa-solid fa-book" style="margin-right:4px;"></i>${escHtml(doc.name)}`
       : (val ? `<span style="color:#c77;">${game.i18n.localize("CM.Config.HexJournalNotFound")}</span>` : "");
   }
   uuidInput.addEventListener("input", () => _previewJournal());
@@ -1107,8 +1112,8 @@ function _openJournalPicker(anchorEl, uuidInput, previewFn) {
     </div>
     <div class="cm-co-jp-list" id="cm-co-jp-list">
       ${journals.map(j => `
-        <div class="cm-co-jp-row" data-id="${j.id}" data-name="${j.name.replace(/"/g, "&quot;")}">
-          <span class="cm-co-jp-name"><i class="fa-solid fa-book-open" style="margin-right:5px;opacity:0.5;"></i>${j.name}</span>
+        <div class="cm-co-jp-row" data-id="${j.id}" data-name="${escHtml(j.name)}">
+          <span class="cm-co-jp-name"><i class="fa-solid fa-book-open" style="margin-right:5px;opacity:0.5;"></i>${escHtml(j.name)}</span>
           <button class="cm-co-jp-link-btn" title="${game.i18n.localize("CM.CampaignOverview.JournalPickerLink")}">
             <i class="fa-solid fa-link"></i>
           </button>
@@ -1198,6 +1203,7 @@ Hooks.on("cm:uiScaleChanged", clampCampaignOverviewSize);
  * it works even when the header itself is unreachable.
  */
 export function resetCampaignOverviewPosition() {
+  if (!game.user.isGM) return;
   game.settings.set(MODULE_ID, "campaignOverviewPos", {});
   if (CO.panelEl) {
     CO.panelEl.style.left   = `${CO_DEFAULT_POS.left}px`;

@@ -21,7 +21,7 @@ Adds a note to the currently active session.
 | `text` | `string` | Note body (required, non-empty) |
 | `tags` | `string[]` | Optional tag list |
 
-Returns `true` if the note was saved. Returns `false` silently when there is no selected session or the session is `"completed"` — no error is thrown and no UI is shown.
+Returns `true` if the note was saved. Returns `false` silently when there is no selected session, the session is `"completed"`, or the current user is not a GM — no error is thrown and no UI is shown.
 
 Works for sessions in both `"active"` and `"prep"` status. Notes added to a prep-status session automatically receive a `"prep"` tag (appended if not already present).
 

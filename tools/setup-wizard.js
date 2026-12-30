@@ -154,6 +154,7 @@ function _buildContent() {
 
 /** Open the multi-step setup wizard. Resolves when it closes. */
 export function showSetupWizard() {
+  if (!game.user.isGM) return;
   if (document.querySelector(".cm-wiz")) return;   // already open — one at a time
 
   let wizEl = null;

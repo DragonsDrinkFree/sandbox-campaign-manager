@@ -160,7 +160,7 @@ export function sourceTypeControlsHtml(src) {
         <input type="checkbox" class="cm-src-pdf-offset-enabled" ${src.pdfOffsetEnabled ? "checked" : ""}>
         Page Offset
       </label>
-      <input class="cm-src-pdf-offset cm-pdf-offset-input" type="number" value="${src.pdfOffset ?? 0}"
+      <input class="cm-src-pdf-offset cm-pdf-offset-input" type="number" value="${escAttr(src.pdfOffset ?? 0)}"
         ${src.pdfOffsetEnabled ? "" : "disabled"}
         title="Added to logical page numbers to get the PDF page. E.g. if PDF page 5 = book page 1, set offset to 4.">
     </div>`;

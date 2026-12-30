@@ -270,11 +270,11 @@ function _showSessionSearchDialog(panel) {
     const dateStr = sessionDates[s.id]
       ? sessionDates[s.id].toLocaleDateString(undefined, { year:"numeric", month:"short", day:"numeric" })
       : (s.dateRan ?? "");
-    const dateSpan = dateStr ? `<span class="cm-ss-date">${dateStr}</span>` : "";
+    const dateSpan = dateStr ? `<span class="cm-ss-date">${escHtml(dateStr)}</span>` : "";
     return `<div class="cm-ss-row" data-id="${s.id}">
       <input type="checkbox" class="cm-ss-check" data-id="${s.id}">
       <span class="cm-ss-pill cm-ss-pill--${s.status}">${label}</span>
-      <span class="cm-ss-title">${s.title}</span>
+      <span class="cm-ss-title">${escHtml(s.title)}</span>
       ${dateSpan}
     </div>`;
   }).join("") || `<div class="cm-ss-empty">No sessions match.</div>`;
@@ -295,8 +295,8 @@ function _showSessionSearchDialog(panel) {
     const notes = sess.notes ?? [];
     if (!notes.length) return `<div class="cm-ss-preview-empty">No notes yet.</div>`;
     return notes.map(n => {
-      const tags = n.tags?.length ? `<div class="cm-ss-preview-tags">${n.tags.map(t => `<span class="cm-ss-preview-tag">${t}</span>`).join("")}</div>` : "";
-      return `<div class="cm-ss-preview-note">${tags}<div class="cm-ss-preview-note-text">${n.text ?? ""}</div></div>`;
+      const tags = n.tags?.length ? `<div class="cm-ss-preview-tags">${n.tags.map(t => `<span class="cm-ss-preview-tag">${escHtml(t)}</span>`).join("")}</div>` : "";
+      return `<div class="cm-ss-preview-note">${tags}<div class="cm-ss-preview-note-text">${escHtml(n.text ?? "")}</div></div>`;
     }).join("");
   };
 
@@ -641,9 +641,9 @@ function _refreshInfoBar(panel) {
   if (!sess) { bar.style.display = "none"; return; }
 
   const parts = [];
-  if (sess.dateRan)        parts.push(`<i class="fa-solid fa-calendar-day"></i> ${sess.dateRan}`);
+  if (sess.dateRan)        parts.push(`<i class="fa-solid fa-calendar-day"></i> ${escHtml(sess.dateRan)}`);
   if (sess.worldTimestamp != null) parts.push(`<i class="fa-solid fa-hourglass-start"></i> ${game.i18n.localize("CM.Sessions.WorldStartLabel")}: ${_formatWorldTime(sess.worldTimestamp)}`);
-  if (sess.worldDate)      parts.push(`<i class="fa-solid fa-scroll"></i> ${sess.worldDate}`);
+  if (sess.worldDate)      parts.push(`<i class="fa-solid fa-scroll"></i> ${escHtml(sess.worldDate)}`);
 
   if (parts.length) {
     bar.innerHTML = parts.join('<span class="cm-sess-info-sep">·</span>');
@@ -1276,6 +1276,7 @@ function _formatWorldTimeOnly(secs) {
  * no selected session or the session is "completed".
  */
 export async function addSessionNote({ text, tags = [] } = {}) {
+  if (!game.user.isGM) return false;
   const sess = getActiveSession();
   if (!sess || sess.status === "completed") return false;
 

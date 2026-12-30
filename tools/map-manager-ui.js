@@ -23,7 +23,7 @@ import {
 } from "./map-manager.js";
 import {
   escHtml, escAttr, makeDraggable, bindCollapsibleSections, safeFromUuid, showInfoPopup, closeInfoPopup, bringToFront, liftAbove, PANEL_SELECTORS,
-  isCompendiumRef, loadJournalDoc, journalRefName, isRefLocked,
+  isCompendiumRef, loadJournalDoc, journalRefName, isRefLocked, sanitizeImportedData,
 } from "./utils.js";
 import { anchorRect } from "./ui-scale.js";
 import {
@@ -667,7 +667,7 @@ function _bindEvents(panel) {
     const reader = new FileReader();
     reader.onload = async (ev) => {
       try {
-        const data = JSON.parse(ev.target.result);
+        const data = sanitizeImportedData(JSON.parse(ev.target.result));
         e.target.value = "";
         await _ieApplyImport(data, panel);
       } catch (err) {
@@ -698,7 +698,7 @@ function _refreshFogStatusDropdown(panel) {
   const opts = getMapStatusOptions();
   const current = MM.activeFogStatusId;
   sel.innerHTML = `<option value="">— None —</option>` +
-    opts.map(s => `<option value="${s.id}"${s.id === current ? " selected" : ""}>${s.label}</option>`).join("");
+    opts.map(s => `<option value="${escAttr(s.id)}"${s.id === current ? " selected" : ""}>${escHtml(s.label)}</option>`).join("");
 }
 
 function _resetFogStatusDropdown(panel) {
@@ -746,8 +746,8 @@ function _deselectTag(panel) {
 function _typeRowHTML(item, activeId) {
   const sel = item.id === activeId ? " selected" : "";
   return `
-    <div class="cm-type-row${sel}" data-id="${item.id}">
-      <span class="cm-type-swatch" style="background:${item.color}"></span>
+    <div class="cm-type-row${sel}" data-id="${escAttr(item.id)}">
+      <span class="cm-type-swatch" style="background:${escAttr(item.color)}"></span>
       <span class="cm-type-name">${escHtml(item.name)}</span>
       <button class="cm-edit-type"   title="${game.i18n.localize("CM.MapManager.Edit")}"><i class="fa-solid fa-pen"></i></button>
       <button class="cm-delete-type" title="${game.i18n.localize("CM.MapManager.Delete")}"><i class="fa-solid fa-trash"></i></button>
@@ -787,13 +787,13 @@ function _refreshActiveLabel(panel) {
   } else if (MM.activeFogStatusId) {
     const s = getMapStatusOptions().find(o => o.id === MM.activeFogStatusId);
     label.innerHTML = s
-      ? `Mode: Painting status <b style="color:#88aaff">${s.label}</b>`
+      ? `Mode: Painting status <b style="color:#88aaff">${escHtml(s.label)}</b>`
       : game.i18n.localize("CM.MapManager.SelectHint");
   } else if (t || r || tg) {
     const parts = [];
-    if (t)  parts.push(`<b style="color:${t.color}">${t.name}</b>`);
-    if (r)  parts.push(`<span style="color:${r.color};border-bottom:2px solid ${r.color}">${r.name}</span>`);
-    if (tg) parts.push(`<i class="fa-solid fa-tag" style="color:${tg.color}"></i> <b style="color:${tg.color}">${escHtml(tg.name)}</b>`);
+    if (t)  parts.push(`<b style="color:${escAttr(t.color)}">${escHtml(t.name)}</b>`);
+    if (r)  parts.push(`<span style="color:${escAttr(r.color)};border-bottom:2px solid ${escAttr(r.color)}">${escHtml(r.name)}</span>`);
+    if (tg) parts.push(`<i class="fa-solid fa-tag" style="color:${escAttr(tg.color)}"></i> <b style="color:${escAttr(tg.color)}">${escHtml(tg.name)}</b>`);
     label.innerHTML = game.i18n.format("CM.MapManager.PaintingLabel", {items: parts.join(" &nbsp;|&nbsp; ")});
   } else {
     label.innerHTML = game.i18n.localize("CM.MapManager.SelectHint");
@@ -816,7 +816,7 @@ function _showEditDialog(title, currentName, currentColor) {
         <label>${game.i18n.localize("CM.Config.Name")}</label>
         <input id="dlg-edit-name" type="text" value="${currentName.replace(/"/g, "&quot;")}" style="width:100%">
         <label>${game.i18n.localize("CM.Config.Color")}</label>
-        <input id="dlg-edit-color" type="color" value="${currentColor}">
+        <input id="dlg-edit-color" type="color" value="${escAttr(currentColor)}">
       </div>`,
       buttons: {
         save: {
@@ -934,7 +934,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
       <input id="dlg-cfg-name" type="text" value="${escHtml(name)}">
     </div>
     <div class="cm-config-row"><label>${game.i18n.localize("CM.Config.Color")}</label>
-      <input id="dlg-cfg-color" type="color" value="${color ?? "#44aa44"}">
+      <input id="dlg-cfg-color" type="color" value="${escAttr(color ?? "#44aa44")}">
     </div>` : "";
 
   const hexLinkState = isHexLevel ? {
@@ -983,7 +983,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
     </div>
     <div class="cm-config-row">
       <label>Region Outline Width</label>
-      <input type="number" id="dlg-region-line-width" min="1" max="40" value="${data.regionLineWidth ?? 12}" style="width:60px"> px
+      <input type="number" id="dlg-region-line-width" min="1" max="40" value="${escAttr(data.regionLineWidth ?? 12)}" style="width:60px"> px
     </div>
   ` : "";
 
@@ -1029,8 +1029,8 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
     <div class="cm-config-row cm-fog-opacity-row">
       <label>GM Opacity</label>
       <div class="cm-fog-opacity-group">
-        <input type="range"  id="dlg-fog-gm-opacity-slider" min="0" max="100" value="${data.fogGmOpacity ?? 50}">
-        <input type="number" id="dlg-fog-gm-opacity-input"  min="0" max="100" value="${data.fogGmOpacity ?? 50}" class="cm-fog-opacity-input">
+        <input type="range"  id="dlg-fog-gm-opacity-slider" min="0" max="100" value="${escAttr(data.fogGmOpacity ?? 50)}">
+        <input type="number" id="dlg-fog-gm-opacity-input"  min="0" max="100" value="${escAttr(data.fogGmOpacity ?? 50)}" class="cm-fog-opacity-input">
         <span>%</span>
       </div>
     </div>
@@ -1044,7 +1044,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
     </div>
     <div id="dlg-fog-color-row" class="cm-config-row"${data.fogOverlayType === "image" ? ' style="display:none"' : ""}>
       <label>Color</label>
-      <input type="color" id="dlg-fog-color" value="${data.fogOverlayColor ?? "#000000"}">
+      <input type="color" id="dlg-fog-color" value="${escAttr(data.fogOverlayColor ?? "#000000")}">
     </div>
     <div id="dlg-fog-image-row" class="cm-config-row"${data.fogOverlayType !== "image" ? ' style="display:none"' : ""}>
       <label>Image</label>
@@ -1059,7 +1059,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
     <div class="cm-fogstate-row" data-id="${escHtml(fs.id)}">
       <span class="cm-status-drag-handle" title="Drag to reorder">⠿</span>
       <span class="cm-fogstate-name">${escHtml(fs.label)}</span>
-      <span class="cm-fogstate-detail">${fs.opacity}%${fs.striped ? " · striped" : ""}${fs.color?.enabled ? " · color" : ""}</span>
+      <span class="cm-fogstate-detail">${escHtml(fs.opacity)}%${fs.striped ? " · striped" : ""}${fs.color?.enabled ? " · color" : ""}</span>
       <button class="cm-fogstate-edit" type="button" title="${game.i18n.localize("CM.Config.Edit")}"><i class="fa-solid fa-pen"></i></button>
       <button class="cm-fogstate-delete" type="button" title="${game.i18n.localize("CM.Config.Delete")}"><i class="fa-solid fa-trash"></i></button>
     </div>`;
@@ -1130,7 +1130,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
       <div class="cm-config-row">
         <label>Vision Distance</label>
         <input type="number" id="dlg-vision-distance" min="0" max="20"
-               value="${data.visionDistance ?? 1}" class="cm-vision-distance-input">
+               value="${escAttr(data.visionDistance ?? 1)}" class="cm-vision-distance-input">
       </div>
     </div>
     <div id="dlg-vision-status-opts" class="cm-vision-basic-opts"${!showStatus ? ' style="display:none"' : ""}>
@@ -1153,19 +1153,19 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
     <div class="cm-config-section-title">${game.i18n.localize("CM.Config.MovementCost")}</div>
     <div class="cm-config-row"><label>${game.i18n.localize("CM.Config.MovementCost")}</label>
       <input id="dlg-movement-cost" type="number" min="0" step="0.5"
-        value="${data.movementCost ?? 1}" style="width:60px"
+        value="${escAttr(data.movementCost ?? 1)}" style="width:60px"
         title="${game.i18n.localize("CM.Config.MovementCostTitle")}">
     </div>
     <div class="cm-config-section-title">Overland Vision</div>
     <div class="cm-config-row">
       <label>Vision Distance</label>
       <input type="number" id="dlg-terrain-vision-distance" min="0" max="20"
-             value="${data.visionDistance ?? 1}" class="cm-vision-distance-input">
+             value="${escAttr(data.visionDistance ?? 1)}" class="cm-vision-distance-input">
     </div>
     <div class="cm-config-row">
       <label>Obstruction Tier</label>
       <input type="number" id="dlg-terrain-obstruction-tier" min="0" max="99"
-             value="${data.obstructionTier ?? 0}" class="cm-vision-distance-input">
+             value="${escAttr(data.obstructionTier ?? 0)}" class="cm-vision-distance-input">
     </div>
   ` : "";
 
@@ -1367,7 +1367,7 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
             const det  = [inheritedPrimary.die, inheritedPrimary.threshold].filter(Boolean).join(" / ");
             ipEl.innerHTML = `<div class="cm-enc-inherited-row">
               <span class="cm-enc-inherited-label">${game.i18n.format("CM.Config.InheritedFrom", {from: escHtml(inheritedPrimary.inheritedFrom)})}</span>
-              <span class="cm-enc-inherited-detail">${det ? `${escHtml(det)} · ` : ""}${freq}</span>
+              <span class="cm-enc-inherited-detail">${det ? `${escHtml(det)} · ` : ""}${escHtml(freq)}</span>
             </div>`;
           } else {
             ipEl.innerHTML = `<div class="cm-enc-inherited-row cm-enc-no-inherit">${game.i18n.localize("CM.Config.NoInheritedPrimary")}</div>`;
@@ -1719,8 +1719,8 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
             <div class="cm-config-row cm-fog-opacity-row">
               <label>${game.i18n.localize("CM.Config.FogStateOpacity")}</label>
               <div class="cm-fog-opacity-group">
-                <input type="range"  id="dlg-fs-opacity-slider" min="0" max="100" value="${fogState.opacity}">
-                <input type="number" id="dlg-fs-opacity-input"  min="0" max="100" value="${fogState.opacity}" class="cm-fog-opacity-input">
+                <input type="range"  id="dlg-fs-opacity-slider" min="0" max="100" value="${escAttr(fogState.opacity)}">
+                <input type="number" id="dlg-fs-opacity-input"  min="0" max="100" value="${escAttr(fogState.opacity)}" class="cm-fog-opacity-input">
                 <span>%</span>
               </div>
             </div>
@@ -1734,13 +1734,13 @@ function _showConfigDialog(title, name, color, data = {}, parentChain = [], curr
             </div>
             <div id="dlg-fs-color-row" class="cm-config-row"${colorShown}>
               <label>${game.i18n.localize("CM.Config.Color")}</label>
-              <input type="color" id="dlg-fs-color" value="${fogState.color?.hex ?? "#000000"}">
+              <input type="color" id="dlg-fs-color" value="${escAttr(fogState.color?.hex ?? "#000000")}">
             </div>
             <div id="dlg-fs-color-opacity-row" class="cm-config-row cm-fog-opacity-row"${colorShown}>
               <label>${game.i18n.localize("CM.Config.FogStateColorOpacity")}</label>
               <div class="cm-fog-opacity-group">
-                <input type="range"  id="dlg-fs-color-opacity-slider" min="0" max="100" value="${fogState.color?.opacity ?? 50}">
-                <input type="number" id="dlg-fs-color-opacity-input"  min="0" max="100" value="${fogState.color?.opacity ?? 50}" class="cm-fog-opacity-input">
+                <input type="range"  id="dlg-fs-color-opacity-slider" min="0" max="100" value="${escAttr(fogState.color?.opacity ?? 50)}">
+                <input type="number" id="dlg-fs-color-opacity-input"  min="0" max="100" value="${escAttr(fogState.color?.opacity ?? 50)}" class="cm-fog-opacity-input">
                 <span>%</span>
               </div>
             </div>`;
@@ -2482,7 +2482,7 @@ async function _ieImportFromScene(panel) {
   // Build dialog content: list of scene buttons
   const listHtml = scenes.map(s =>
     `<button class="cm-ie-scene-btn" data-id="${s.id}" style="display:block;width:100%;margin-bottom:4px;padding:6px 10px;background:#1a1a2a;border:1px solid #3a4a70;border-radius:4px;color:#7090cc;cursor:pointer;text-align:left;font-size:13px;">
-      <i class="fa-solid fa-map"></i> ${s.name}
+      <i class="fa-solid fa-map"></i> ${escHtml(s.name)}
     </button>`
   ).join("");
 

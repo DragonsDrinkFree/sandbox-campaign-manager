@@ -1068,7 +1068,7 @@ function _srcPanelsHtml(sources) {
   return sources.map(src => {
     const key    = `src:${src.id}`;
     const hidden = CO.loc.activeSubTab === key ? "" : "cm-lv-hidden";
-    const attrs  = `class="cm-lv-panel cm-lv-src-panel ${hidden}" data-co-lv-panel="${escAttr(key)}" data-src-id="${escAttr(src.id)}" data-src-type="${src.type}"`;
+    const attrs  = `class="cm-lv-panel cm-lv-src-panel ${hidden}" data-co-lv-panel="${escAttr(key)}" data-src-id="${escAttr(src.id)}" data-src-type="${escAttr(src.type)}"`;
     if (src.type === "pdf") {
       return `
         <div ${attrs}>

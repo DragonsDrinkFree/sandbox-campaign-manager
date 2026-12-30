@@ -260,7 +260,8 @@
       "ViaRoute": "via {label}",
       "OverlapTitle": "{name}: Overlapping Movement Effects",
       "OverlapHint": "This move crosses overlapping movement effects. Choose which one applies where they overlap \u2014 each option shows the total movement cost.",
-      "WaitingForGm": "This move crosses overlapping movement effects \u2014 waiting for the GM to choose which applies."
+      "WaitingForGm": "This move crosses overlapping movement effects \u2014 waiting for the GM to choose which applies.",
+      "RequestDenied": "Move request ignored \u2014 the player who sent it doesn't own that token."
     },
     "TokenTracker": {
       "Speaker": "Campaign Manager",
@@ -336,7 +337,7 @@
       "ExplorationLabel": "Explore",
       "DerivedResources": "Derived Party Resources",
       "SelectTokenFirst": "Select a token on the canvas first to browse its attributes.",
-      "RestMacroNotFound": "Campaign Manager | Rest macro \"{name}\" not found.",
+      "RestMacroNotFound": "Campaign Manager | Rest macro \"{name}\" not found among GM-created macros. Pick it again in the Party Manager configuration.",
       "RestSuccess": "Campaign Manager | {party} rested \u2014 movement refreshed{budget}.",
       "RestBudget": " to {budget}",
       "NameBlank": "Party name cannot be blank.",

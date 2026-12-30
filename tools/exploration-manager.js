@@ -9,7 +9,7 @@
 import { MODULE_ID, getSceneSettings, getTagTypes, getTagEncounters } from "./map-manager.js";
 import { createTag, deleteTag, editTag, findTagByName, nextTagColor } from "./tags.js";
 import { openLayersMenu, closeLayersMenuIfDetached, refreshLayersMenu } from "./layer-visibility.js";
-import { escHtml, makeDraggable, bindCollapsibleSections, safeFromUuid, uid, showInfoPopup, bringToFront, liftAbove, PANEL_SELECTORS } from "./utils.js";
+import { escHtml, makeDraggable, bindCollapsibleSections, safeFromUuid, uid, showInfoPopup, bringToFront, liftAbove, PANEL_SELECTORS, sanitizeImportedData } from "./utils.js";
 import { anchorRect } from "./ui-scale.js";
 import {
   getAdditionalSources, sourcesSectionHtml, bindSourcesSection, readSources,
@@ -1287,7 +1287,7 @@ function _refreshZones(panel) {
 
   list.innerHTML = entries.length
     ? entries.map(([id, z]) => `
-        <div class="cm-type-row${EP.activeId === id && EP.layerType === "zone" ? " selected" : ""}" data-id="${id}" data-name="${escHtml(z.name)}" data-page-id="${escHtml(z.journalPageId ?? "")}">
+        <div class="cm-type-row${EP.activeId === id && EP.layerType === "zone" ? " selected" : ""}" data-id="${escHtml(id)}" data-name="${escHtml(z.name)}" data-page-id="${escHtml(z.journalPageId ?? "")}">
           <span class="cm-type-swatch" style="background:${escHtml(z.color ?? "#888")};"></span>
           <span class="cm-type-name">${escHtml(z.name)}</span>
           ${(z.encounters?.length ?? 0) > 0
@@ -1315,7 +1315,7 @@ function _refreshRooms(panel) {
 
   list.innerHTML = entries.length
     ? entries.map(([id, r]) => `
-        <div class="cm-type-row${EP.activeId === id && EP.layerType === "location" ? " selected" : ""}" data-id="${id}" data-name="${escHtml(r.name)}" data-page-id="${escHtml(r.journalPageId ?? "")}">
+        <div class="cm-type-row${EP.activeId === id && EP.layerType === "location" ? " selected" : ""}" data-id="${escHtml(id)}" data-name="${escHtml(r.name)}" data-page-id="${escHtml(r.journalPageId ?? "")}">
           <span class="cm-type-swatch" style="background:${escHtml(r.color ?? "#888")};"></span>
           <span class="cm-type-name">${escHtml(r.name)}</span>
           ${(r.encounters?.length ?? 0) > 0
@@ -1498,7 +1498,7 @@ function _editZone(panel, id) {
         </div>
         <div class="cm-config-row">
           <label>Color</label>
-          <input id="em-zone-color" type="color" value="${z.color ?? "#6688aa"}">
+          <input id="em-zone-color" type="color" value="${escHtml(z.color ?? "#6688aa")}">
         </div>
         ${journalLinkHtml}
         ${entitySourcesHtml(getAdditionalSources(getExplorationConfig()), z.sources)}
@@ -1599,7 +1599,7 @@ function _editRoom(panel, id) {
 
   const inherited = getRoomInheritedPrimary(r.zoneId, id);
   const inheritLabel = inherited
-    ? game.i18n.localize("CM.Config.InheritedFrom").replace("{from}", inherited.from)
+    ? game.i18n.localize("CM.Config.InheritedFrom").replace("{from}", escHtml(inherited.from))
     : null;
   const inheritHtml = inherited
     ? `<div class="cm-enc-inherited">
@@ -1627,7 +1627,7 @@ function _editRoom(panel, id) {
         </div>
         <div class="cm-config-row">
           <label>Color</label>
-          <input id="em-room-color" type="color" value="${r.color ?? "#aa8866"}">
+          <input id="em-room-color" type="color" value="${escHtml(r.color ?? "#aa8866")}">
         </div>
         ${journalLinkHtml}
         ${entitySourcesHtml(getAdditionalSources(getExplorationConfig()), r.sources)}
@@ -1937,7 +1937,7 @@ async function _importFromFile(panel) {
   input.addEventListener("change", async () => {
     const file = input.files[0]; if (!file) return;
     try {
-      const data = JSON.parse(await file.text());
+      const data = sanitizeImportedData(JSON.parse(await file.text()));
       if (data._type !== "cm-exploration-export") {
         ui.notifications.error("This file is not a valid Exploration Manager export.");
         return;

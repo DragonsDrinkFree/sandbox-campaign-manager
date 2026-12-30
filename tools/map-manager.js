@@ -5,7 +5,7 @@
 
 import { MODULE_ID } from "./const.js";
 import { toPanelSpace } from "./ui-scale.js";
-import { escHtml } from "./utils.js";
+import { escHtml, escAttr } from "./utils.js";
 
 // Re-exported so existing `import { MODULE_ID } from "./map-manager.js"`
 // callers keep working; the constant itself now lives in const.js to keep
@@ -438,6 +438,12 @@ function _buildFogFilter() {
     const hasFog   = statusId !== undefined ? (fogByStatus[statusId] ?? defaultHasFog) : defaultHasFog;
     return !hasFog; // true = visible
   };
+}
+
+/** False when fog hides this cell from the current user (always true for a GM). */
+export function isCellRevealed(i, j) {
+  const fogFilter = _buildFogFilter();
+  return !fogFilter || fogFilter(cellKey(i, j));
 }
 
 // ── Terrain overlay ───────────────────────────────────────────────────────────
@@ -1068,11 +1074,11 @@ function _updateHoverTooltip(worldX, worldY, screenX, screenY) {
 
   const tip = _ensureTooltip();
   let html = "";
-  if (terrain) html += `<div class="cm-tip-row"><span class="cm-tip-swatch" style="background:${terrain.color}"></span>${terrain.name}</div>`;
-  if (region)  html += `<div class="cm-tip-row"><span class="cm-tip-swatch" style="background:${region.color}"></span>${region.name}</div>`;
+  if (terrain) html += `<div class="cm-tip-row"><span class="cm-tip-swatch" style="background:${escAttr(terrain.color)}"></span>${escHtml(terrain.name)}</div>`;
+  if (region)  html += `<div class="cm-tip-row"><span class="cm-tip-swatch" style="background:${escAttr(region.color)}"></span>${escHtml(region.name)}</div>`;
   if (tags.length) {
     html += `<div class="cm-tip-row cm-tip-tags"><i class="fa-solid fa-tag"></i>${tags.map(t =>
-      `<span class="cm-tip-tag"><span class="cm-tip-swatch" style="background:${t.color}"></span>${escHtml(t.name)}</span>`
+      `<span class="cm-tip-tag"><span class="cm-tip-swatch" style="background:${escAttr(t.color)}"></span>${escHtml(t.name)}</span>`
     ).join("")}</div>`;
   }
   tip.innerHTML      = html;

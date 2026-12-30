@@ -279,7 +279,7 @@ Hooks.once("init", () => {
     hint:       "CM.Settings.SetupWizardHint",
     icon:       "fa-solid fa-wand-magic-sparkles",
     type:       SetupWizardApp,
-    restricted: false,
+    restricted: true,
   });
   game.settings.registerMenu(MODULE_ID, "campaignConfiguration", {
     name:       "CM.Settings.CampaignConfiguration",
@@ -287,7 +287,7 @@ Hooks.once("init", () => {
     hint:       "CM.CampaignOverview.ConfigureHint",
     icon:       "fa-solid fa-book-open",
     type:       CampaignConfigApp,
-    restricted: false,
+    restricted: true,
   });
   game.settings.registerMenu(MODULE_ID, "partyConfiguration", {
     name:       "CM.Settings.PartyConfiguration",
@@ -295,7 +295,7 @@ Hooks.once("init", () => {
     hint:       "CM.Settings.PartyConfigurationHint",
     icon:       "fa-solid fa-users",
     type:       PartyConfigApp,
-    restricted: false,
+    restricted: true,
   });
   // Escape hatch for a Campaign Overview window dragged out of the visible
   // viewport (and thus persisted somewhere unreachable). Lives in Module
@@ -307,7 +307,7 @@ Hooks.once("init", () => {
     hint:       "CM.Settings.ResetCampaignOverviewPositionHint",
     icon:       "fa-solid fa-arrows-to-dot",
     type:       ResetCampaignOverviewPositionApp,
-    restricted: false,
+    restricted: true,
   });
   // ── Keybindings ─────────────────────────────────────────────────────────────
   game.keybindings.register(MODULE_ID, "toggleCampaignOverview", {
@@ -1618,7 +1618,7 @@ Hooks.on("updateToken", async (tokenDoc, changes, options = {}) => {
 // hook is deprecated) so listeners are attached to the actual DOM node — event
 // delegation on #chat-log is unreliable in Foundry.
 
-Hooks.on("renderChatMessageHTML", (_message, html) => {
+Hooks.on("renderChatMessageHTML", (message, html) => {
   const root = html instanceof HTMLElement ? html : html[0];
   if (!root) return;
 
@@ -1687,7 +1687,17 @@ Hooks.on("renderChatMessageHTML", (_message, html) => {
       moveEffectBtns.forEach(b => { b.disabled = true; b.style.opacity = "0.4"; });
       const tokenDoc = game.scenes.get(btn.dataset.scene)?.tokens.get(btn.dataset.token);
       if (!tokenDoc) return;
-      await tokenDoc.update({ x: Number(btn.dataset.x), y: Number(btn.dataset.y) },
+      // The card comes from a player's client, so its data can be forged. Only
+      // honour it for a token its author could have moved themselves.
+      const x      = Number(btn.dataset.x);
+      const y      = Number(btn.dataset.y);
+      const author = message.author;
+      const allowed = author && (author.isGM || tokenDoc.testUserPermission(author, "OWNER"));
+      if (!allowed || !Number.isFinite(x) || !Number.isFinite(y)) {
+        ui.notifications.warn(game.i18n.localize("CM.Movement.RequestDenied"));
+        return;
+      }
+      await tokenDoc.update({ x, y },
         { cmMoveEffect: btn.dataset.cmMoveEffect });
     });
   });

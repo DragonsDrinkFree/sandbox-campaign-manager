@@ -2,6 +2,10 @@
    Campaign Master — Token Movement Tracker tool
    ============================================================ */
 
+import { isCellRevealed } from "./map-manager.js";
+import { effectiveLayerVisible } from "./layer-visibility.js";
+import { escHtml, escAttr } from "./utils.js";
+
 const CM_TT = { tracker: null };
 
 function _hexesBetween(x0, y0, x1, y1) {
@@ -56,31 +60,40 @@ export function startTracker({ getTerrainAtPoint, getRegionAtPoint, getResolvedC
       resolved    = getResolvedConfig(toOffset.i, toOffset.j);
     }
 
+    // This card also goes to players for their own moves. They only get what
+    // the Players column of the Layers menu and the fog already show them;
+    // hex names and encounter tables are GM-only.
+    const isGM     = game.user.isGM;
+    const revealed = isGM || isCellRevealed(toOffset.i, toOffset.j);
+    const canSee   = (layer) => isGM || (revealed && effectiveLayerVisible(layer));
+    if (!canSee("terrain")) destTerrain = null;
+    if (!canSee("region"))  destRegion  = null;
+
     // Hex name from hex config, or coordinates fallback
-    const hexCfgName = resolved?.hexName ?? null;
+    const hexCfgName = isGM ? (resolved?.hexName ?? null) : null;
     const hexLabel   = hexCfgName
-      ? `<b>${hexCfgName}</b> <span style="color:#555;font-size:11px;">[${toOffset.i},${toOffset.j}]</span>`
+      ? `<b>${escHtml(hexCfgName)}</b> <span style="color:#555;font-size:11px;">[${toOffset.i},${toOffset.j}]</span>`
       : `<code>[${toOffset.i},${toOffset.j}]</code>`;
 
     const regionLine  = destRegion
-      ? `<div><span style="color:#777;">${game.i18n.localize("CM.TokenTracker.Region")}</span> <b style="color:${destRegion.color}">${destRegion.name}</b></div>`
+      ? `<div><span style="color:#777;">${game.i18n.localize("CM.TokenTracker.Region")}</span> <b style="color:${escAttr(destRegion.color)}">${escHtml(destRegion.name)}</b></div>`
       : "";
     const terrainLine = destTerrain
-      ? `<div><span style="color:#777;">${game.i18n.localize("CM.TokenTracker.Terrain")}</span> <b style="color:${destTerrain.color}">${destTerrain.name}</b></div>`
+      ? `<div><span style="color:#777;">${game.i18n.localize("CM.TokenTracker.Terrain")}</span> <b style="color:${escAttr(destTerrain.color)}">${escHtml(destTerrain.name)}</b></div>`
       : "";
 
-    const tags = resolved?.tags ?? [];
+    const tags = canSee("tags") ? (resolved?.tags ?? []) : [];
     const tagsLine = tags.length
-      ? `<div><span style="color:#777;">${game.i18n.localize("CM.TokenTracker.Tags")}</span> ${tags.map(t => `<span style="background:#1a2a3a;border:1px solid #3a5a7a;border-radius:10px;padding:1px 7px;font-size:11px;color:#7ab0dd;">${t}</span>`).join(" ")}</div>`
+      ? `<div><span style="color:#777;">${game.i18n.localize("CM.TokenTracker.Tags")}</span> ${tags.map(t => `<span style="background:#1a2a3a;border:1px solid #3a5a7a;border-radius:10px;padding:1px 7px;font-size:11px;color:#7ab0dd;">${escHtml(t)}</span>`).join(" ")}</div>`
       : "";
 
-    const enc = resolved?.primary ?? null;
+    const enc = isGM ? (resolved?.primary ?? null) : null;
     let encLine = "";
     if (enc?.uuid) {
       const doc      = fromUuidSync(enc.uuid);
       const docName  = doc?.name ?? enc.uuid;
       const details  = [enc.die, enc.threshold].filter(Boolean).join(" / ");
-      encLine = `<div><span style="color:#777;">${game.i18n.localize("CM.TokenTracker.EncTable")}</span> <b>${docName}</b>${details ? ` <span style="color:#777;font-size:11px;">(${details})</span>` : ""} <span style="color:#555;font-size:11px;">via ${enc.inheritedFrom}</span></div>`;
+      encLine = `<div><span style="color:#777;">${game.i18n.localize("CM.TokenTracker.EncTable")}</span> <b>${escHtml(docName)}</b>${details ? ` <span style="color:#777;font-size:11px;">(${escHtml(details)})</span>` : ""} <span style="color:#555;font-size:11px;">via ${escHtml(enc.inheritedFrom)}</span></div>`;
     }
 
     // Movement cost — only on MM-enabled scenes with tracked movement
@@ -106,7 +119,7 @@ export function startTracker({ getTerrainAtPoint, getRegionAtPoint, getResolvedC
     ChatMessage.create({
       content: `<div style="border:1px solid #4a7c4e;border-radius:6px;padding:8px 12px;
                   background:#f4f9f4;font-family:sans-serif;font-size:13px;line-height:1.9;">
-        <b>🗺️ ${game.i18n.format("CM.TokenTracker.MovedLabel", {name})}</b>
+        <b>🗺️ ${game.i18n.format("CM.TokenTracker.MovedLabel", {name: escHtml(name)})}</b>
         <div><span style="color:#777;">${game.i18n.localize("CM.TokenTracker.Hex")}</span> ${hexLabel}</div>
         ${regionLine}${terrainLine}${tagsLine}${encLine}
         <div style="border-top:1px solid #ddd;margin-top:4px;padding-top:4px;">

@@ -60,6 +60,38 @@ export function escAttr(str) {
   return String(str ?? "").replace(/"/g, "&quot;");
 }
 
+// ── Imported data ────────────────────────────────────────────────────────────
+
+const _IMPORT_COLOR_KEYS  = new Set(["color", "hex", "fogOverlayColor"]);
+const _IMPORT_NUMBER_KEYS = new Set([
+  "opacity", "fogGmOpacity", "visionDistance", "obstructionTier", "movementCost", "pdfOffset",
+]);
+
+/**
+ * Clean parsed JSON from an import file before it is stored. Export files get
+ * shared between GMs, so they are untrusted: colors must be hex, numeric
+ * fields must be numbers, and object keys (used as ids in markup) can't hold
+ * HTML characters. Anything invalid is dropped so the caller's default
+ * applies. Free text (names, labels) is kept as is — escape it on render.
+ */
+export function sanitizeImportedData(value) {
+  if (Array.isArray(value)) return value.map(sanitizeImportedData);
+  if (!value || typeof value !== "object") return value;
+  const result = {};
+  for (const [k, v] of Object.entries(value)) {
+    if (k === "__proto__" || /[<>"'`&]/.test(k)) continue;
+    const isScalar = v !== null && v !== "" && typeof v !== "object";
+    if (isScalar && _IMPORT_COLOR_KEYS.has(k)) {
+      if (/^#[0-9a-f]{3,8}$/i.test(v)) result[k] = v;
+    } else if (isScalar && _IMPORT_NUMBER_KEYS.has(k)) {
+      if (Number.isFinite(Number(v))) result[k] = Number(v);
+    } else {
+      result[k] = sanitizeImportedData(v);
+    }
+  }
+  return result;
+}
+
 // ── Unique ID ────────────────────────────────────────────────────────────────
 
 export function uid() {

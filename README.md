@@ -13,6 +13,11 @@ Campaign Master is a FoundryVTT module for managing OSR style Sandbox campaigns.
   - Sub-tables can be defined that will roll only when specific results are rolled. IE your map level may define a generic encounter table with a specific text entry "region" at some point. You then define in the Overland Map manager different regions to be painted on your map which each have their own sub-tables using the 'region' key word. When the generic table rolls the result "region" it will trigger it to roll a defined sub-table based on where the party token is located when the check occured. 
 
 
+## What players can see
+The Campaign Overview and its configuration are GM only. The movement card players get when they move a token only shows terrain, regions and tags you have made visible to players in the Layers menu, and only on hexes that fog doesn't hide.
+
+**NOTE**: Hiding something in the interface does not make it secret. Session notes, hex notes, encounter setup and map configuration are stored in Foundry world settings and scene flags, which Foundry sends to every connected player. A player who knows how to use the browser console can read them, so don't store anything there that would ruin the game if a player found it.
+
 ## Getting Started
 All tools are located in the "Campaign Master" toolbox in foundry's scene tools on the left.
 

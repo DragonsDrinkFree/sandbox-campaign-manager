@@ -144,10 +144,10 @@ export function makeEncounterRow(enc, opts = {}) {
   if (isSubtable) {
     detail = `keyword: <em class="cm-enc-row-keyword">${escHtml(enc.keyword ?? "—")}</em>`;
   } else {
-    detail = eventTypeLabel(eventType);
+    detail = escHtml(eventTypeLabel(eventType));
     if (enc.die?.trim())       detail += ` · ${escHtml(enc.die)}`;
     if (enc.threshold?.trim()) detail += ` on ${escHtml(enc.threshold)}`;
-    if (eventType === "turn" && (enc.frequency ?? 1) > 1) detail += ` (×${enc.frequency})`;
+    if (eventType === "turn" && (enc.frequency ?? 1) > 1) detail += ` (×${escHtml(enc.frequency)})`;
   }
 
   const editBtn   = `<button class="cm-enc-edit"   type="button" title="${game.i18n.localize("CM.Config.EditEncounterEntry")}"><i class="fa-solid fa-pencil"></i></button>`;
@@ -311,13 +311,13 @@ export function showAddEncounterDialog(opts = {}) {
         <div class="cm-add-enc-row" id="cm-add-enc-hour-row">
           <label class="cm-add-enc-label">${game.i18n.localize("CM.Config.DailyHour")}</label>
           <input id="cm-add-enc-checkhour" type="number"
-            value="${initEnc.checkHour ?? 6}" min="0" max="47" class="cm-add-enc-short"
+            value="${escAttr(initEnc.checkHour ?? 6)}" min="0" max="47" class="cm-add-enc-short"
             title="${game.i18n.localize("CM.Config.DailyHourTitle")}">
         </div>
         <div class="cm-add-enc-row" id="cm-add-enc-freq-row" style="display:none">
           <label class="cm-add-enc-label">Every N turns</label>
           <input id="cm-add-enc-frequency" type="number"
-            value="${initEnc.frequency ?? 1}" min="1" class="cm-add-enc-short"
+            value="${escAttr(initEnc.frequency ?? 1)}" min="1" class="cm-add-enc-short"
             title="Roll every Nth turn (1 = every turn, 2 = every 2nd turn, etc.)">
           <label class="cm-add-enc-color-label" title="Color used to highlight matching cells on the turn tracker.">
             <input id="cm-add-enc-color" type="color"

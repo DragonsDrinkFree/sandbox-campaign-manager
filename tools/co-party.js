@@ -4,7 +4,7 @@
 
 import { CO } from "./co-state.js";
 import { MODULE_ID, getMapConfig } from "./map-manager.js";
-import { escHtml } from "./utils.js";
+import { escHtml, escAttr } from "./utils.js";
 import { anchorRect, panelViewport } from "./ui-scale.js";
 import {
   getParties, getActiveParty, getActivePartyId, saveActivePartyId,
@@ -387,8 +387,8 @@ function _pmRenderToken() {
 
         return `<div class="cm-pm-derived-row" style="color:${f.color || "#8899bb"}">
           ${dotHtml}
-          <span class="cm-pm-derived-lbl">${f.label}</span>
-          <span class="cm-pm-derived-val">${valStr}</span>
+          <span class="cm-pm-derived-lbl">${escHtml(f.label)}</span>
+          <span class="cm-pm-derived-val">${escHtml(valStr)}</span>
           ${adjustHtml}
           <span class="cm-pm-derived-deriv">${f.derivation}</span>
         </div>`;
@@ -434,7 +434,7 @@ function _pmRetainerChipHtml(actorId, memberId, slotType = "retainer", isPrimary
   const name = actor.name ?? "Unknown";
   return `<div class="cm-pm-retainer-chip${isPrimary ? " cm-pm-chip-primary" : ""}">
     ${isPrimary ? `<i class="fa-solid fa-star cm-pm-chip-primary-badge" title="${game.i18n.localize("CM.PartyManager.PrimaryMountBadge")}"></i>` : ""}
-    <img class="cm-pm-avatar cm-pm-retainer-avatar" src="${img}" title="${escHtml(name)}" data-actorid="${actorId}" draggable="true" />
+    <img class="cm-pm-avatar cm-pm-retainer-avatar" src="${escHtml(img)}" title="${escHtml(name)}" data-actorid="${actorId}" draggable="true" />
     <div class="cm-pm-retainer-chip-name">${escHtml(name)}</div>
     <button class="cm-pm-chip-menu-btn" data-id="${actorId}" data-member="${memberId}" data-slot="${slotType}" data-primary="${isPrimary ? "1" : ""}" title="${game.i18n.localize("CM.PartyManager.ChipMenu")}">
       <i class="fa-solid fa-ellipsis-vertical"></i>
@@ -490,11 +490,11 @@ function _pmMemberRowHtml(actorId, cfg, slot, retainerIds = [], movementMode = "
       const valMax = f.pathMax?.trim() ? getActorStat(actor, f.pathMax) : null;
       if (val == null && valMax == null) return null;
       const maxColor = f.colorMax || "#aa3030";
-      const lbl = f.label ? `<span style="color:${labelColor}">${f.label}: </span>` : "";
+      const lbl = f.label ? `<span style="color:${labelColor}">${escHtml(f.label)}: </span>` : "";
       let s = lbl;
-      if (val    != null) s += `<span style="color:${f.color || "#e04040"};font-weight:600">${val}</span>`;
+      if (val    != null) s += `<span style="color:${f.color || "#e04040"};font-weight:600">${escHtml(val)}</span>`;
       if (val    != null && valMax != null) s += `<span class="cm-pm-stat-sep" style="color:${labelColor}"> / </span>`;
-      if (valMax != null) s += `<span style="color:${maxColor}">${valMax}</span>`;
+      if (valMax != null) s += `<span style="color:${maxColor}">${escHtml(valMax)}</span>`;
       if (f.showPct && val != null && valMax != null && Number(valMax) !== 0) {
         const pct = Math.round(Number(val) / Number(valMax) * 100);
         s += ` <span style="color:${maxColor};font-size:9px">(${pct}%)</span>`;
@@ -503,8 +503,8 @@ function _pmMemberRowHtml(actorId, cfg, slot, retainerIds = [], movementMode = "
     } else {
       const val = getActorStat(actor, f.path);
       if (val == null) return null;
-      const lbl = f.label ? `<span style="color:${labelColor}">${f.label}: </span>` : "";
-      return `${lbl}<span style="color:${f.color || "#aaa"}">${val}</span>`;
+      const lbl = f.label ? `<span style="color:${labelColor}">${escHtml(f.label)}: </span>` : "";
+      return `${lbl}<span style="color:${f.color || "#aaa"}">${escHtml(val)}</span>`;
     }
   }
 
@@ -539,9 +539,9 @@ function _pmMemberRowHtml(actorId, cfg, slot, retainerIds = [], movementMode = "
         <span class="cm-pm-explored-toggle-label">${game.i18n.localize("CM.PartyManager.ToggleExplored")}</span>
       </label>` : "";
     return `<div class="cm-pm-member-row">
-      <img class="cm-pm-avatar" src="${img}" title="${name}" data-actorid="${actorId}" draggable="true" />
+      <img class="cm-pm-avatar" src="${escHtml(img)}" title="${escHtml(name)}" data-actorid="${actorId}" draggable="true" />
       <div class="cm-pm-member-info">
-        <div class="cm-pm-member-name">${name}</div>
+        <div class="cm-pm-member-name">${escHtml(name)}</div>
         ${statsHtml}
       </div>
       ${exploredToggleHtml}
@@ -567,9 +567,9 @@ function _pmMemberRowHtml(actorId, cfg, slot, retainerIds = [], movementMode = "
       <button class="cm-pm-retainer-toggle${expanded ? " cm-pm-expanded" : ""}" data-member="${actorId}" title="${game.i18n.localize("CM.PartyManager.ToggleRetainers")}">
         <i class="fa-solid fa-chevron-right"></i>
       </button>
-      <img class="cm-pm-avatar" src="${img}" title="${name}" data-actorid="${actorId}" draggable="true" />
+      <img class="cm-pm-avatar" src="${escHtml(img)}" title="${escHtml(name)}" data-actorid="${actorId}" draggable="true" />
       <div class="cm-pm-member-info">
-        <div class="cm-pm-member-name">${name}</div>
+        <div class="cm-pm-member-name">${escHtml(name)}</div>
         ${statsHtml}
       </div>
       ${_pmMovementModeSelectHtml(actorId, movementMode, mountIdList)}
@@ -945,13 +945,35 @@ async function _pmLoadTime() {
 
 // ── Party movement refresh (formerly "Rest") ──────────────────────────────────
 
+/**
+ * Resolve the configured rest macro from a UUID or id. Configs saved by older
+ * versions (or typed by hand) hold a name: any player can create a macro with
+ * a matching name and it would run as the GM, so names only match GM-authored
+ * macros.
+ */
+async function _pmResolveRestMacro(ref) {
+  const byId = game.macros.get(ref);
+  if (byId) return byId;
+  const doc = ref.includes(".") ? await fromUuid(ref).catch(() => null) : null;
+  if (doc?.documentName === "Macro") return doc;
+  return game.macros.find(m => m.name === ref && m.author?.isGM) ?? null;
+}
+
+/** Name shown under the rest macro field, which itself holds a UUID. */
+function _pmRestMacroName(ref) {
+  if (!ref) return "";
+  if (game.macros.get(ref)) return game.macros.get(ref).name;
+  try { return fromUuidSync(ref)?.name ?? ""; } catch { return ""; }
+}
+
 async function _pmRefreshMovement() {
+  if (!game.user.isGM) return;
   const party = getActiveParty();
   if (!party) return;
   const cfg = getPartyConfig();
 
   if (cfg.restMacro?.trim()) {
-    const macro = game.macros.getName(cfg.restMacro.trim()) ?? game.macros.get(cfg.restMacro.trim());
+    const macro = await _pmResolveRestMacro(cfg.restMacro.trim());
     if (macro) await macro.execute();
     else ui.notifications.warn(game.i18n.format("CM.PartyManager.RestMacroNotFound", { name: cfg.restMacro }));
   }
@@ -1403,10 +1425,10 @@ function _pmRespawnRowHtml(actorId, entry) {
   const memberName = game.actors.get(entry.memberId)?.name ?? "?";
   return `<label class="cm-pm-respawn-row">
     <input type="checkbox" class="cm-pm-respawn-cb" data-actorid="${actorId}" />
-    <img class="cm-pm-respawn-avatar" src="${img}" />
+    <img class="cm-pm-respawn-avatar" src="${escHtml(img)}" />
     <span class="cm-pm-respawn-name">${escHtml(name)}</span>
     ${entry.tokens.length > 1 ? `<span class="cm-pm-respawn-count">×${entry.tokens.length}</span>` : ""}
-    <span class="cm-pm-respawn-via">${game.i18n.format("CM.PartyManager.RespawnVia", { name: memberName })}</span>
+    <span class="cm-pm-respawn-via">${game.i18n.format("CM.PartyManager.RespawnVia", { name: escHtml(memberName) })}</span>
   </label>`;
 }
 
@@ -1662,9 +1684,9 @@ function _pmOpenAttributeInspector(targetInput) {
     .sort(([a], [b]) => a.localeCompare(b));
 
   const rowsHtml = filtered.map(([path, value]) =>
-    `<div class="cm-attr-row" data-path="${path.replace(/"/g, "&quot;")}">
-      <span class="cm-attr-path">${path}</span>
-      <span class="cm-attr-val">${String(value).slice(0, 30)}</span>
+    `<div class="cm-attr-row" data-path="${escHtml(path)}">
+      <span class="cm-attr-path">${escHtml(path)}</span>
+      <span class="cm-attr-val">${escHtml(String(value).slice(0, 30))}</span>
       <button class="cm-attr-use" type="button" title="${game.i18n.localize("CM.PartyConfig.UseThisPath")}"><i class="fa-solid fa-plus"></i></button>
     </div>`).join("");
 
@@ -1674,7 +1696,7 @@ function _pmOpenAttributeInspector(targetInput) {
       <div class="cm-attr-search-row"><i class="fa-solid fa-magnifying-glass"></i>
         <input id="cm-co-attr-search" type="text" placeholder="${game.i18n.localize("CM.PartyConfig.FilterPlaceholder")}" />
       </div>
-      <div class="cm-attr-actor-name">${game.i18n.localize("CM.PartyConfig.TokenLabel")} <b>${actor.name}</b></div>
+      <div class="cm-attr-actor-name">${game.i18n.localize("CM.PartyConfig.TokenLabel")} <b>${escHtml(actor.name)}</b></div>
       <div id="cm-co-attr-list" class="cm-attr-list">${rowsHtml || `<div class="cm-pm-empty">${game.i18n.localize("CM.PartyConfig.NoAttributes")}</div>`}</div>
     </div>`,
     buttons: { close: { label: game.i18n.localize("CM.PartyManager.Close") } },
@@ -1711,8 +1733,8 @@ function _pmOpenMacroPicker(targetInput) {
   if (!macros.length) { ui.notifications.warn("No macros found in this world."); return; }
 
   const rowsHtml = macros.map(m =>
-    `<div class="cm-attr-row" data-name="${m.name.replace(/"/g, "&quot;")}">
-      <span class="cm-attr-path">${m.name}</span>
+    `<div class="cm-attr-row" data-uuid="${escAttr(m.uuid)}" data-name="${escHtml(m.name)}">
+      <span class="cm-attr-path">${escHtml(m.name)}</span>
       <span class="cm-attr-val" style="color:#666">${m.type ?? "script"}</span>
       <button class="cm-attr-use" type="button" title="Use this macro"><i class="fa-solid fa-plus"></i></button>
     </div>`).join("");
@@ -1745,15 +1767,17 @@ function _pmOpenMacroPicker(targetInput) {
     list?.addEventListener("click", (e) => {
       const btn = e.target.closest(".cm-attr-use");
       if (!btn) return;
-      const name = btn.closest(".cm-attr-row")?.dataset.name;
-      if (!name) return;
-      targetInput.value = name;
+      const uuid = btn.closest(".cm-attr-row")?.dataset.uuid;
+      if (!uuid) return;
+      targetInput.value = uuid;
+      targetInput.dispatchEvent(new Event("input", { bubbles: true }));
       picker.close();
     });
   }, 80);
 }
 
 export function _pmOpenConfigDialog() {
+  if (!game.user.isGM) return;
   const cfg     = getPartyConfig();
   const tracked = foundry.utils.deepClone(cfg.trackedFields ?? []);
 
@@ -1802,12 +1826,13 @@ export function _pmOpenConfigDialog() {
         <div class="cm-cfg-path-row">
           <span class="cm-cfg-field-label">${game.i18n.localize("CM.PartyConfig.RunOnRest")}</span>
           <input type="text" id="cm-cfg-rest-macro" class="cm-cfg-path"
-                 value="${(cfg.restMacro || "").replace(/"/g, "&quot;")}"
-                 placeholder="Macro name or ID (optional)" />
+                 value="${escHtml(cfg.restMacro || "")}"
+                 placeholder="Macro UUID (optional)" />
           <button id="cm-cfg-rest-macro-pick" class="cm-cfg-path-inspect" type="button" title="Pick a macro">
             <i class="fa-solid fa-scroll"></i>
           </button>
         </div>
+        <span class="cm-cfg-hint" id="cm-cfg-rest-macro-name">${escHtml(_pmRestMacroName(cfg.restMacro?.trim()))}</span>
       </div>
     </div>
     <div class="cm-cfg-section">
@@ -2004,6 +2029,9 @@ export function _pmOpenConfigDialog() {
       root.querySelector("#cm-cfg-rest-macro-pick")?.addEventListener("click", (e) => {
         e.preventDefault();
         _pmOpenMacroPicker(root.querySelector("#cm-cfg-rest-macro"));
+      });
+      root.querySelector("#cm-cfg-rest-macro")?.addEventListener("input", (e) => {
+        root.querySelector("#cm-cfg-rest-macro-name").textContent = _pmRestMacroName(e.target.value.trim());
       });
 
       root.addEventListener("click", (e) => {
